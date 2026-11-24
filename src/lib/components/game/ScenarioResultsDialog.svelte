@@ -73,7 +73,10 @@
 			>
 		</header>
 		<h3 class="outcome">{view.outcomeLabel}</h3>
-		<p class="medal-line">{view.medalLabel} · {view.scoreLabel}</p>
+		<p class="medal-line">
+			<strong class="medal">{view.medalLabel}</strong> ·
+			<span class="score">{view.scoreLabel}</span>
+		</p>
 		<p class="meta">{view.bestLabel}</p>
 		{#if view.nextMedalLabel}<p class="meta">{view.nextMedalLabel}</p>{/if}
 		<ScenarioObjectivePanel {view} {i18n} />
@@ -159,8 +162,16 @@
 		color: var(--brass-700);
 		font-family: var(--font-ui);
 		font-size: 0.95rem;
-		font-weight: 700;
 		letter-spacing: 0.06em;
+	}
+	/* Medal: bold brass; score: regular ink numerals — distinct roles in one line. */
+	.medal {
+		font-weight: 700;
+	}
+	.score {
+		color: var(--ink-700);
+		font-weight: 400;
+		font-variant-numeric: tabular-nums lining-nums;
 	}
 	.meta {
 		margin: 0.3rem 0 0;
