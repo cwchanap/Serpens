@@ -432,4 +432,31 @@ describe('RouteHeader', () => {
 		expect(box.x + box.width).toBeLessThanOrEqual(375);
 		await expect.element(page.getByRole('group', { name: 'Audio settings' })).toBeVisible();
 	});
+
+	it('renders localized management panel labels without raw keys', async () => {
+		await page.viewport(1280, 720);
+		const cases = [
+			{ locale: 'en', logisticsLabel: 'Logistics' },
+			{ locale: 'ja', logisticsLabel: '物流' },
+			{ locale: 'zh-Hant', logisticsLabel: '物流' }
+		] as const;
+
+		for (const { locale, logisticsLabel } of cases) {
+			const i18n = createI18n(locale);
+			const mounted = mountHeader(
+				baseLive({ i18n, activeLocale: locale, managementMenu: menuFor(i18n) })
+			);
+
+			await menuTrigger().click();
+			await expect
+				.element(menuPopover().getByRole('button', { name: logisticsLabel, exact: true }))
+				.toBeVisible();
+			const popoverText = (await menuPopover().element())?.textContent ?? '';
+			expect(popoverText).not.toContain('game.managementPanels.');
+
+			await pressEscapeInPopover();
+			await expect.element(menuPopover()).not.toBeInTheDocument();
+			mounted.result.unmount();
+		}
+	});
 });

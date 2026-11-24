@@ -303,7 +303,7 @@ export const zhHant = {
 		dismiss: '關閉存檔',
 		dialog: '存檔',
 		eyebrow: '存檔',
-		title: '桌面存檔',
+		title: '存檔',
 		close: '關閉',
 		autoSection: '自動存檔',
 		autoSave: '自動存檔',
@@ -1535,7 +1535,8 @@ export const zhHant = {
 			decisions: '決策',
 			reports: '報表',
 			productChains: '產品鏈',
-			finance: '財務'
+			finance: '財務',
+			logistics: '物流'
 		},
 		loanPurposes: {
 			founding: '創業貸款',

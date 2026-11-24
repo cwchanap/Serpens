@@ -68,6 +68,12 @@ function renderPanel(
 }
 
 describe('SavePanel', () => {
+	it('titles the saves dialog neutrally without the desktop qualifier', async () => {
+		renderPanel();
+
+		await expect.element(page.getByRole('heading', { name: 'Saves', exact: true })).toBeVisible();
+	});
+
 	it('shows auto-save and manual slots', async () => {
 		expect.assertions(4);
 

@@ -305,7 +305,7 @@ export const ja = {
 		dismiss: 'セーブを閉じる',
 		dialog: 'セーブ',
 		eyebrow: 'セーブ',
-		title: 'デスクトップセーブ',
+		title: 'セーブ',
 		close: '閉じる',
 		autoSection: '自動セーブ',
 		autoSave: '自動セーブ',
@@ -1547,7 +1547,8 @@ export const ja = {
 			decisions: '意思決定',
 			reports: 'レポート',
 			productChains: '製品チェーン',
-			finance: '財務'
+			finance: '財務',
+			logistics: '物流'
 		},
 		loanPurposes: {
 			founding: '創業ローン',

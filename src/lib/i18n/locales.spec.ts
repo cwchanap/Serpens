@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MANAGEMENT_PANEL_SHORTCUTS } from '$lib/game/keyboardShortcuts';
 import {
 	LANGUAGE_PREFERENCE_STORAGE_KEY,
 	readLocalePreference,
 	resolveSupportedLocale,
 	saveLocalePreference
 } from './locales';
+import { createGameLabelLookup } from './gameLabels';
 import { messagesByLocale } from './messages';
-import type { TranslationKey } from './translate';
+import type { TranslationKey, Translator } from './translate';
 
 function storageMock(initial: Record<string, string> = {}) {
 	const data = new Map(Object.entries(initial));
@@ -186,6 +188,39 @@ describe('locale resolution', () => {
 				const value = resolveCatalogValue(catalog, key);
 				expect(value, `${locale} missing ${key}`).toBeDefined();
 				expect(typeof value, `${locale} ${key} is not a string`).toBe('string');
+			}
+		}
+	});
+
+	it('provides every management panel title in every locale without key fallbacks', () => {
+		const panelIds = [...new Set(Object.values(MANAGEMENT_PANEL_SHORTCUTS))];
+		const fallbackLabels = createGameLabelLookup(((key: string) => key) as Translator);
+
+		for (const locale of Object.keys(messagesByLocale) as (keyof typeof messagesByLocale)[]) {
+			const catalog = messagesByLocale[locale];
+			for (const id of panelIds) {
+				const value = resolveCatalogValue(catalog, `game.managementPanels.${id}`);
+				expect(value, `${locale} missing game.managementPanels.${id}`).toBeDefined();
+				expect(typeof value, `${locale} game.managementPanels.${id} is not a string`).toBe(
+					'string'
+				);
+				// A missing key renders the raw id or its humanized form through
+				// gameLabels. English titles legitimately match the humanized form
+				// for real words ('dashboard' → 'Dashboard'), so EN completeness is
+				// enforced by the `satisfies Record<ManagementPanelId, string>`
+				// constraint in en.ts; the localized locales must never show the
+				// Latin fallback.
+				expect(value, `${locale} game.managementPanels.${id} fell back to the raw id`).not.toBe(id);
+				expect(
+					value,
+					`${locale} game.managementPanels.${id} fell back to the translation key`
+				).not.toBe(`game.managementPanels.${id}`);
+				if (locale !== 'en') {
+					expect(
+						value,
+						`${locale} game.managementPanels.${id} fell back to the humanized id`
+					).not.toBe(fallbackLabels.managementPanel(id));
+				}
 			}
 		}
 	});
