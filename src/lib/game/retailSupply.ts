@@ -209,9 +209,10 @@ export function applyWeeklyReplenishment(
 				importSpend += spend;
 				// Build the updated product first: the safe-integer bound in
 				// getEffectiveStockLevels keeps neededUnits within the FIFO
-				// headroom (target - stock <= MAX_SAFE_INTEGER - stock), so the
-				// lot writer never clamps and the report can derive the ACTUAL
-				// post-refill stock from what entered instead of over-claiming.
+				// headroom (target - stock <= MAX_SAFE_INTEGER - 1 - stock, the
+				// largest lot save validation admits), so the lot writer never
+				// clamps and the report can derive the ACTUAL post-refill stock
+				// from what entered instead of over-claiming.
 				const updatedProduct = addStoreProductStockLot(product, {
 					receivedDay: input.game.day,
 					quantity: neededUnits

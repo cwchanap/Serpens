@@ -1756,12 +1756,14 @@ describe('getEffectiveStockLevels', () => {
 	test('lean/generous scaling stays inside the FIFO safe-integer domain', () => {
 		expect.assertions(4);
 		// targetStock 8e15 passes save-codec validation; ×1.25 would order
-		// 1e16 — more than addStoreProductStockLot can hold. The bound caps
-		// both levels at MAX_SAFE_INTEGER (threshold clamps to the target).
+		// 1e16 — more than FIFO can hold. The bound caps both levels at
+		// MAX_SAFE_INTEGER - 1 (threshold clamps to the target): a single lot
+		// of MAX_SAFE_INTEGER itself is rejected by save validation
+		// (requirePositiveSafeInteger), so this is the largest savable refill.
 		const huge = { productId: 'snacks' as ProductId, reorderThreshold: 8e15, targetStock: 8e15 };
 		const generous = getEffectiveStockLevels(huge, 'generous');
-		expect(generous.targetStock).toBe(Number.MAX_SAFE_INTEGER);
-		expect(generous.reorderThreshold).toBe(Number.MAX_SAFE_INTEGER);
+		expect(generous.targetStock).toBe(Number.MAX_SAFE_INTEGER - 1);
+		expect(generous.reorderThreshold).toBe(Number.MAX_SAFE_INTEGER - 1);
 		const lean = getEffectiveStockLevels(huge, 'lean');
 		expect(lean.targetStock).toBe(6e15);
 		expect(lean.reorderThreshold).toBe(6e15);

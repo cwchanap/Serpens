@@ -86,8 +86,10 @@ export interface EffectiveStockLevels {
  * must keep triggering exactly as before policy scaling existed. Stored
  * levels are finite by construction (updateStoreProduct + saveCodec
  * validation), so scaled outputs are finite for the whole real domain; they
- * are additionally bounded to Number.MAX_SAFE_INTEGER so no policy can order
- * more units than addStoreProductStockLot's FIFO headroom can hold.
+ * are additionally bounded to Number.MAX_SAFE_INTEGER - 1: a refill creating
+ * a single lot of MAX_SAFE_INTEGER itself is rejected by save validation
+ * (requirePositiveSafeInteger), so this is the largest lot any policy can
+ * order within addStoreProductStockLot's FIFO headroom.
  */
 export function getEffectiveStockLevels(
 	product: Pick<StoreProduct, 'reorderThreshold' | 'targetStock'>,
@@ -99,7 +101,7 @@ export function getEffectiveStockLevels(
 
 	const factor = inventoryPolicy === 'lean' ? LEAN_STOCK_LEVEL_FACTOR : GENEROUS_STOCK_LEVEL_FACTOR;
 	const targetStock = Math.min(
-		Number.MAX_SAFE_INTEGER,
+		Number.MAX_SAFE_INTEGER - 1,
 		Math.max(0, roundStockDefault(product.targetStock * factor))
 	);
 	const reorderThreshold = Math.min(
