@@ -1743,9 +1743,28 @@ describe('getEffectiveStockLevels', () => {
 	};
 
 	test('balanced reads the stored Par base verbatim', () => {
-		expect.assertions(2);
+		expect.assertions(4);
 		expect(getEffectiveStockLevels(baseProduct, 'balanced').reorderThreshold).toBe(275);
 		expect(getEffectiveStockLevels(baseProduct, 'balanced').targetStock).toBe(550);
+		// Codec-admitted fractional thresholds survive verbatim (no rounding):
+		// round(0.4) = 0 would stop a zero-stock product from ever refilling.
+		const fractional = { productId: 'snacks' as ProductId, reorderThreshold: 0.4, targetStock: 25 };
+		expect(getEffectiveStockLevels(fractional, 'balanced').reorderThreshold).toBe(0.4);
+		expect(getEffectiveStockLevels(fractional, 'balanced').targetStock).toBe(25);
+	});
+
+	test('lean/generous scaling stays inside the FIFO safe-integer domain', () => {
+		expect.assertions(4);
+		// targetStock 8e15 passes save-codec validation; ×1.25 would order
+		// 1e16 — more than addStoreProductStockLot can hold. The bound caps
+		// both levels at MAX_SAFE_INTEGER (threshold clamps to the target).
+		const huge = { productId: 'snacks' as ProductId, reorderThreshold: 8e15, targetStock: 8e15 };
+		const generous = getEffectiveStockLevels(huge, 'generous');
+		expect(generous.targetStock).toBe(Number.MAX_SAFE_INTEGER);
+		expect(generous.reorderThreshold).toBe(Number.MAX_SAFE_INTEGER);
+		const lean = getEffectiveStockLevels(huge, 'lean');
+		expect(lean.targetStock).toBe(6e15);
+		expect(lean.reorderThreshold).toBe(6e15);
 	});
 
 	test('lean scales threshold and target down with the same factor', () => {
@@ -1789,15 +1808,18 @@ describe('getEffectiveStockLevels', () => {
 	});
 
 	test('direct custom base edits are reflected in effective levels', () => {
-		expect.assertions(2);
+		expect.assertions(8);
+		// The fixture starts from the stored Par defaults (275/550) and the
+		// edit moves BOTH levels, so the assertions below fail if
+		// updateStoreProduct dropped the edit.
 		const edited = updateStoreProduct(
 			withOneStoreProducts([
 				{
 					productId: 'snacks',
 					brandId: 'common-ground',
 					lots: [{ receivedDay: 1, quantity: 2 }],
-					reorderThreshold: 100,
-					targetStock: 400,
+					reorderThreshold: 275,
+					targetStock: 550,
 					sellingPrice: 5
 				}
 			]),
@@ -1806,8 +1828,18 @@ describe('getEffectiveStockLevels', () => {
 			{ targetStock: 400, reorderThreshold: 100 }
 		);
 		const stored = edited.stores[0]!.products[0]!;
-		expect(getEffectiveStockLevels(stored, 'lean').targetStock).toBe(300);
-		expect(getEffectiveStockLevels(stored, 'generous').targetStock).toBe(500);
+		expect(stored.reorderThreshold).toBe(100);
+		expect(stored.targetStock).toBe(400);
+		// Both edited levels flow into every policy's effective result.
+		const lean = getEffectiveStockLevels(stored, 'lean');
+		expect(lean.reorderThreshold).toBe(75);
+		expect(lean.targetStock).toBe(300);
+		const balanced = getEffectiveStockLevels(stored, 'balanced');
+		expect(balanced.reorderThreshold).toBe(100);
+		expect(balanced.targetStock).toBe(400);
+		const generous = getEffectiveStockLevels(stored, 'generous');
+		expect(generous.reorderThreshold).toBe(125);
+		expect(generous.targetStock).toBe(500);
 	});
 });
 

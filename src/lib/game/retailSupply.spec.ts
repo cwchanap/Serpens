@@ -24,7 +24,12 @@ import type {
 } from './types';
 import { createOpenedMultiCityFixture } from './cityInventory.testUtils';
 import { resolveEffectivePolicy } from './policyInheritance';
-import { getStoreProductStock, type EffectivePolicyByStoreId } from './stock';
+import {
+	consumeStoreProductStock,
+	getEffectiveStockLevels,
+	getStoreProductStock,
+	type EffectivePolicyByStoreId
+} from './stock';
 import { openWorldCity } from './world';
 
 const scenarioSource: SimulationRuleSource = {
@@ -1205,10 +1210,12 @@ describe('policy-scaled effective stock levels', () => {
 	});
 
 	test('city-supply fallback and FIFO accounting stay intact under scaled quantities', () => {
-		expect.assertions(5);
+		expect.assertions(9);
 		// Only 10 snacks sit in the industry-city warehouse; generous needs 27,
 		// so the shortfall imports and the spend follows the ACTUAL shortage.
-		const game = gameWithPolicy('generous', 292_603);
+		// Day 5 keeps the founding lot (day 1) and the refill lot (day 5)
+		// distinct so FIFO order stays observable.
+		const game = { ...gameWithPolicy('generous', 292_603), day: 5 };
 		const withShortCity = withIndustrySnacks(game, 10);
 		const result = applyWeeklyReplenishment({
 			game: withShortCity,
@@ -1216,6 +1223,7 @@ describe('policy-scaled effective stock levels', () => {
 			storeReports: new Map()
 		});
 		const report = result.productReports.get(result.stores[0]!.id)![0]!;
+		const product = result.stores[0]!.products[0]!;
 		const unitCost = resolveBrandEconomics(
 			getProductDefinition('snacks'),
 			'common-ground'
@@ -1226,6 +1234,99 @@ describe('policy-scaled effective stock levels', () => {
 		expect(report.warehouseValue).toBe(10 * MATERIALS.snacks.localValue);
 		expect(report.importSpend).toBe(17 * unitCost);
 		expect(result.importSpend).toBe(17 * unitCost);
+		// FIFO lot order: founding lot first, day-5 refill lot (warehouse and
+		// import arrivals share the receivedDay and merge) second.
+		expect(product.lots).toEqual([
+			{ receivedDay: 1, quantity: 4 },
+			{ receivedDay: 5, quantity: 27 }
+		]);
+		// Consumption drains the oldest lot first via the shared helper.
+		const consumed = consumeStoreProductStock(product, 5);
+		expect(consumed.lots).toEqual([{ receivedDay: 5, quantity: 26 }]);
+		// The report ends at the stock the resulting product actually holds.
+		expect(report.endingStock).toBe(31);
+		expect(report.endingStock).toBe(getStoreProductStock(product));
+	});
+
+	test('a codec-admitted fractional Par threshold still refills at zero stock', () => {
+		expect.assertions(2);
+		// The codec accepts threshold 0.4; rounding it to 0 under Par used to
+		// make stock 0 >= 0 skip the order entirely.
+		const base = createNewGame('convenience', 292_606);
+		const game: GameState = {
+			...base,
+			stores: [
+				{
+					...base.stores[0]!,
+					products: [
+						{
+							productId: 'snacks',
+							brandId: 'common-ground',
+							lots: [],
+							reorderThreshold: 0.4,
+							targetStock: 25,
+							sellingPrice: 5
+						}
+					]
+				}
+			]
+		};
+
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+
+		expect(getStoreProductStock(result.stores[0]!.products[0]!)).toBe(25);
+		expect(result.productReports.get(result.stores[0]!.id)![0]!.endingStock).toBe(25);
+	});
+
+	test('a codec-admitted extreme target under Deep orders exactly what FIFO can hold', () => {
+		expect.assertions(5);
+		// targetStock 8e15 passes save-codec validation; generous ×1.25 would
+		// scale the order to 1e16 — more than addStoreProductStockLot can
+		// hold. The safe-integer bound caps the order at MAX_SAFE_INTEGER,
+		// and the report derives its ending stock from the updated product,
+		// so ordered == added == reported and spend covers only what entered.
+		const base = createNewGame('convenience', 292_604);
+		const game: GameState = {
+			...base,
+			policy: { ...base.policy, inventory: 'generous' },
+			stores: [
+				{
+					...base.stores[0]!,
+					products: [
+						{
+							productId: 'snacks',
+							brandId: 'common-ground',
+							lots: [],
+							reorderThreshold: 8_000_000_000_000_000,
+							targetStock: 8_000_000_000_000_000,
+							sellingPrice: 5
+						}
+					]
+				}
+			]
+		};
+
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+		const product = result.stores[0]!.products[0]!;
+		const report = result.productReports.get(result.stores[0]!.id)![0]!;
+		const unitCost = resolveBrandEconomics(
+			getProductDefinition('snacks'),
+			'common-ground'
+		).unitCost;
+
+		expect(getEffectiveStockLevels(product, 'generous').targetStock).toBe(Number.MAX_SAFE_INTEGER);
+		expect(report.warehouseUnits + report.importedUnits).toBe(Number.MAX_SAFE_INTEGER);
+		expect(getStoreProductStock(product)).toBe(Number.MAX_SAFE_INTEGER);
+		expect(report.endingStock).toBe(Number.MAX_SAFE_INTEGER);
+		expect(result.importSpend).toBe(Math.round(Number.MAX_SAFE_INTEGER * unitCost));
 	});
 
 	test('policy scaling never draws RNG: identical seeds keep identical rngState', () => {

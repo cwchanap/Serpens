@@ -22,7 +22,11 @@ import { claimEarnedTiers } from '$lib/game/progression';
 import { ensureCompetitorsForRetailCity } from '$lib/game/competitors';
 import { MANAGER_ACTION_HISTORY_LIMIT } from '$lib/game/managerDelegation';
 import { getProductDefinition } from '$lib/game/products';
-import { calculateStockHealth, initializeStoreProducts } from '$lib/game/stock';
+import {
+	calculateStockHealth,
+	getStoreProductStock,
+	initializeStoreProducts
+} from '$lib/game/stock';
 import {
 	createCityTileLookup,
 	getOccupiedStoreTileIds,
@@ -6479,27 +6483,40 @@ describe('saveCodec', () => {
 	});
 
 	// HPA-1199 UAT #1 step 2 regression: the persisted health contract stays on
-	// the stored Par base under every inventory policy — a Lean or Deep game
-	// saves and reloads unchanged, with stockHealth still validating against
-	// the policy-independent calculateStockHealth.
+	// the stored Par base under every inventory policy. The store is SIMULATED
+	// to a mid-cycle day (before the day-7 refill) so product stock and
+	// stockHealth are simulation-produced — if simulation ever started writing
+	// policy-adjusted health, the codec's Par-based validation would reject it.
 	test.each([
 		['lean', 'lean'],
 		['deep', 'generous']
 	] as const)(
-		'a %s-policy game roundtrips through the save codec unchanged',
+		'a %s-policy game with a simulated partially stocked store roundtrips unchanged',
 		(_name, inventory) => {
-			expect.assertions(3);
-			const game = createGame({
-				policy: { ...createGame().policy, inventory }
-			});
+			expect.assertions(5);
+			let game = createGame({ policy: { ...createGame().policy, inventory } });
+			for (let day = 0; day < 3; day += 1) {
+				game = simulateDay(game);
+			}
+			const liveStore = game.stores[0]!;
+			const liveStock = liveStore.products.reduce(
+				(total, product) => total + getStoreProductStock(product),
+				0
+			);
+			// Partially stocked: sales moved shelf stock but nothing is empty.
+			expect(liveStock).toBeGreaterThan(0);
+			expect(liveStock).toBeLessThan(
+				liveStore.products.reduce((total, product) => total + product.targetStock, 0)
+			);
 
 			const decoded = validateSaveRecord(createManualSaveRecord({ game })).game;
 			expect(decoded).toEqual(game);
-			expect(decoded.policy.inventory).toBe(inventory);
-			// Products are the stored Par base; the health invariant never sees policy.
+			// stockHealth still validates against the stored Par base...
 			expect(decoded.stores[0]!.stockHealth).toBe(
 				calculateStockHealth(decoded.stores[0]!.products)
 			);
+			// ...and the simulated value is the Par-based health, not fresh 100.
+			expect(decoded.stores[0]!.stockHealth).toBeLessThan(100);
 		}
 	);
 
