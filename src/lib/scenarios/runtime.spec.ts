@@ -1554,19 +1554,17 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 	it('keeps the first-profit calibration stable after instance-id resolution cutover', () => {
 		const run = replayLaunchCalibration('first-profit', FIRST_PROFIT_REFERENCE_OPENING, true);
 
-		// HPA-1199 stock retune (550/275/550 founding defaults): the reference
-		// trace's restored week-1 sales lift the score from 862 to 870.
-		expect(run.result).toMatchObject({ outcome: 'completed', completionDay: 4, score: 870 });
+		expect(run.result).toMatchObject({ outcome: 'completed', completionDay: 4, score: 862 });
 		expect(run.result?.medal).toBe('gold');
 	});
 
 	it.each([
 		// HPA-502 task 6: the tuned economy lifted the passive baseline income to
 		// 1306, switching the 450→500 income band on and awarding no-action Gold.
-		// The band recalibration (1400→1600) restored the authored shape; the
-		// HPA-1199 stock retune then lifts first-profit no-action from 682 bronze
-		// to 862 gold and import-squeeze no-action from 663 to 680 (still bronze).
-		['first-profit', [], 'completed', 4, 862, 'gold'],
+		// The band recalibration (1400→1600) restores the authored shape: no-action
+		// completes d4 at 682 bronze, below Silver; reference stays 862 gold.
+		// HPA-1199 stock retune re-pin: import-squeeze no-action 663 → 680 (bronze).
+		['first-profit', [], 'completed', 4, 682, 'bronze'],
 		['import-squeeze', [], 'completed', 15, 680, 'bronze'],
 		['local-lifeline', [], 'failed', 21, 500, null]
 	] as const)(
@@ -1592,9 +1590,9 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 			expect(run.result?.medal).toBe(medal);
 			if (scenarioId === 'first-profit') {
 				// Rival generation consumes a derived seed and never advances the
-				// gameplay RNG, so this reference score is deterministic (the
-				// HPA-1199 stock retune re-seated it from 862 to 870).
-				expect(run.result?.score).toBe(870);
+				// gameplay RNG, so this reference score is stable at 862 (the
+				// round-2 founding economics re-seated it from 950).
+				expect(run.result?.score).toBe(862);
 			}
 			if (scenarioId === 'local-lifeline') {
 				// HPA-679: at 10 units per rail level the authored level-5

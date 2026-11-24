@@ -122,14 +122,10 @@ describe('HPA-1199 default stock sizing (Harbor City anchor trace)', () => {
 		}
 	});
 
-	test('debt-adjusted cash after the first oversized founding lot is recorded at day 7', () => {
+	test('first import spend lands on day 7', () => {
 		const game = runDays('electronics', 7);
 		const reports = game.reports.slice(-7);
 		const importSpend = reports.reduce((sum, report) => sum + report.importSpend, 0);
-		const debtAdjustedCash = game.cash - getTotalDebt(game);
-		console.log(
-			`[anchor electronics day 7] import-spend=${importSpend.toFixed(2)} debt-adjusted-cash=${debtAdjustedCash.toFixed(2)}`
-		);
 		expect(reports).toHaveLength(7);
 		// The first weekly check lands on day 7: the founding mix has sold down
 		// past its thresholds by then, so the first import spend hits that day.
@@ -195,13 +191,6 @@ describe('HPA-1199 default product mix per archetype', () => {
 			const simulated = runDays(archetypeId, TRACE_DAYS);
 			const reports = simulated.reports.slice(-TRACE_DAYS);
 			const zeroRevenueDays = reports.filter((report) => report.revenue === 0).length;
-			const stockoutLostUnits = reports.reduce(
-				(sum, report) => sum + sumStockoutLostDemand(report),
-				0
-			);
-			console.log(
-				`[${archetypeId} ${TRACE_DAYS}d] zero-revenue-days=${zeroRevenueDays} stockout-lost-units=${stockoutLostUnits}`
-			);
 			expect(zeroRevenueDays).toBeLessThan(20);
 		}
 	);
