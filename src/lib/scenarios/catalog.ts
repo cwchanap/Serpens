@@ -622,6 +622,15 @@ const freshMarket = {
 							reorderThreshold: 25,
 							targetStock: 90,
 							sellingPrice: 6
+						},
+						{
+							// The scenario authors its full opening shelf so sandbox
+							// default sizing cannot change the produce-focused contract.
+							productId: 'pantry',
+							stock: 154,
+							reorderThreshold: 55,
+							targetStock: 198,
+							sellingPrice: 9
 						}
 					]
 				}
