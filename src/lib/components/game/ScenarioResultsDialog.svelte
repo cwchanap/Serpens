@@ -66,16 +66,16 @@
 	>
 		<header>
 			<div>
-				<p>{view.title}</p>
+				<p class="eyebrow">{view.title}</p>
 				<h2 id="scenario-results-title">{i18n.t('scenarioResults.title')}</h2>
 			</div>
 			<button type="button" aria-label={i18n.t('scenarioResults.close')} onclick={onClose}>×</button
 			>
 		</header>
-		<h3>{view.outcomeLabel}</h3>
-		<p>{view.medalLabel} · {view.scoreLabel}</p>
-		<p>{view.bestLabel}</p>
-		{#if view.nextMedalLabel}<p>{view.nextMedalLabel}</p>{/if}
+		<h3 class="outcome">{view.outcomeLabel}</h3>
+		<p class="medal-line">{view.medalLabel} · {view.scoreLabel}</p>
+		<p class="meta">{view.bestLabel}</p>
+		{#if view.nextMedalLabel}<p class="meta">{view.nextMedalLabel}</p>{/if}
 		<ScenarioObjectivePanel {view} {i18n} />
 		{#if error}
 			<div class="error" role="alert" aria-live="assertive">
@@ -115,7 +115,9 @@
 		z-index: 90;
 		display: grid;
 		place-items: center;
-		background: rgb(20 16 10 / 75%);
+		/* Opaque walnut stage: while a terminal result is shown, the empty
+		   founding behind it must not display through the backdrop. */
+		background: var(--walnut-900);
 		padding: 1rem;
 	}
 	.results {
@@ -132,10 +134,39 @@
 		justify-content: space-between;
 		gap: 0.7rem;
 	}
-	header p,
-	header h2,
-	h3 {
+	.eyebrow {
 		margin: 0;
+		color: var(--brass-700);
+		font-family: var(--font-ui);
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+	}
+	header h2 {
+		margin: 0.15rem 0 0;
+	}
+	.outcome {
+		margin: 0.9rem 0 0;
+		font-family: var(--font-display);
+		font-size: 1.7rem;
+		font-weight: 400;
+		color: var(--ink-700);
+		line-height: 1.1;
+	}
+	.medal-line {
+		margin: 0.35rem 0 0;
+		color: var(--brass-700);
+		font-family: var(--font-ui);
+		font-size: 0.95rem;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+	}
+	.meta {
+		margin: 0.3rem 0 0;
+		color: var(--ink-400);
+		font-family: var(--font-ui);
+		font-size: 0.8rem;
 	}
 	.actions {
 		justify-content: flex-start;

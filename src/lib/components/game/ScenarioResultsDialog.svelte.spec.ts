@@ -195,4 +195,94 @@ describe('ScenarioResultsDialog', () => {
 		expect(document.activeElement).toBe(opener);
 		opener.remove();
 	});
+
+	it('keeps one labelled dialog with a distinct name, outcome, medal and score hierarchy', async () => {
+		expect.assertions(6);
+
+		render(ScenarioResultsDialog, {
+			view,
+			i18n: createI18n('en'),
+			pending: false,
+			error: null,
+			onRestart: vi.fn(),
+			onCatalog: vi.fn(),
+			onSandbox: vi.fn(),
+			onRetry: vi.fn(),
+			onDismissError: vi.fn(),
+			onClose: vi.fn()
+		});
+
+		// Exactly one labelled target carries the dialog name.
+		await expect.element(page.getByRole('dialog', { name: 'Challenge results' })).toBeVisible();
+		expect(document.querySelectorAll('#scenario-results-title')).toHaveLength(1);
+		// Heading order: dialog title (h2) then outcome (h3).
+		await expect
+			.element(page.getByRole('heading', { level: 2, name: 'Challenge results' }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole('heading', { level: 3, name: 'Challenge completed' }))
+			.toBeVisible();
+		// Challenge name, medal and score stay distinct, styled lines.
+		await expect.element(page.getByText('First Profit', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('Silver · 880 points', { exact: true })).toBeVisible();
+	});
+
+	it('covers the founding screen with an opaque backdrop while results are shown', async () => {
+		expect.assertions(7);
+
+		const founding = document.createElement('div');
+		founding.textContent = 'Found a store to start time';
+		founding.style.position = 'fixed';
+		founding.style.inset = '0';
+		founding.style.zIndex = '1';
+		document.body.append(founding);
+		// The app shell (layout.css) defines the palette tokens globally; mirror
+		// the backdrop token here so computed styles resolve in isolation.
+		document.documentElement.style.setProperty('--walnut-900', '#14100a');
+
+		const mounted = render(ScenarioResultsDialog, {
+			view,
+			i18n: createI18n('en'),
+			pending: false,
+			error: null,
+			onRestart: vi.fn(),
+			onCatalog: vi.fn(),
+			onSandbox: vi.fn(),
+			onRetry: vi.fn(),
+			onDismissError: vi.fn(),
+			onClose: vi.fn()
+		});
+
+		const backdrop = document.querySelector('.results-backdrop') as HTMLElement;
+		expect(backdrop).not.toBeNull();
+		const cover = backdrop.getBoundingClientRect();
+		expect(cover.width).toBeGreaterThanOrEqual(window.innerWidth);
+		expect(cover.height).toBeGreaterThanOrEqual(window.innerHeight);
+		// Fully opaque: nothing behind the dialog can show through.
+		const background = getComputedStyle(backdrop).backgroundColor;
+		const channels =
+			background
+				.match(/rgba?\(([^)]+)\)/)?.[1]
+				?.split(',')
+				.map(Number) ?? [];
+		expect(channels[3] ?? 1).toBe(1);
+		// The founding behind the dialog is not the topmost element at its center.
+		const foundingRect = founding.getBoundingClientRect();
+		const covered = document.elementFromPoint(
+			foundingRect.left + foundingRect.width / 2,
+			foundingRect.top + foundingRect.height / 2
+		);
+		expect(covered).not.toBe(founding);
+		expect(backdrop.contains(covered)).toBe(true);
+
+		await mounted.unmount();
+		// Control: with the results dismissed the founding is reachable again.
+		expect(
+			document.elementFromPoint(
+				foundingRect.left + foundingRect.width / 2,
+				foundingRect.top + foundingRect.height / 2
+			)
+		).toBe(founding);
+		founding.remove();
+	});
 });
