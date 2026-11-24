@@ -1,3 +1,4 @@
+import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import type { RouteOperationalCondition } from '$lib/game/logisticsReadModels';
 import type { IndustrialBuildingTypeId, IndustryResourceId, MaterialId } from '$lib/game/types';
 
@@ -309,7 +310,7 @@ export const en = {
 		dismiss: 'Dismiss saves',
 		dialog: 'Saves',
 		eyebrow: 'Saves',
-		title: 'Desktop Saves',
+		title: 'Saves',
 		close: 'Close',
 		autoSection: 'Auto-save',
 		autoSave: 'Auto-save',
@@ -1561,8 +1562,9 @@ export const en = {
 			decisions: 'Decisions',
 			reports: 'Reports',
 			productChains: 'Product Chains',
-			finance: 'Finance'
-		},
+			finance: 'Finance',
+			logistics: 'Logistics'
+		} satisfies Record<ManagementPanelId, string>,
 		loanPurposes: {
 			founding: 'Founding loan',
 			workingCapital: 'Working capital',
