@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
 import { createI18n } from '$lib/i18n';
+import type { MaterialId } from '$lib/game/types';
 import TopBar from './TopBar.svelte';
 
 const alerts: LocalizedGameAlert[] = [
@@ -15,7 +16,64 @@ const alerts: LocalizedGameAlert[] = [
 	}
 ];
 
+function industryProps(
+	industryInventory: Partial<Record<MaterialId, number>>,
+	prioritizedMaterialIds: MaterialId[] = []
+) {
+	const props = $state({
+		eyebrow: 'Industry',
+		title: 'Industry City',
+		day: 42,
+		cash: 12000,
+		alerts: [] as LocalizedGameAlert[],
+		i18n: createI18n('en'),
+		activeLocale: 'en' as const,
+		onSelectAlert: vi.fn(),
+		activeMapView: 'industry' as const,
+		onSelectView: vi.fn(),
+		onSelectLocale: vi.fn(),
+		industryInventory,
+		prioritizedMaterialIds
+	});
+	return props;
+}
+
+function readoutLabels(): Array<string | null> {
+	return Array.from(document.querySelectorAll('.inventory-count')).map((node) =>
+		node.getAttribute('aria-label')
+	);
+}
+
 describe('TopBar', () => {
+	it('leads inventory readouts with store-chain materials instead of the grain defaults', async () => {
+		expect.assertions(4);
+		const props = industryProps({ sugar: 40, water: 2 }, ['electronic-accessories']);
+		render(TopBar, props);
+
+		// An electronics company sees its chain material first — even at zero —
+		// and the grain/flour/oilseeds defaults never appear.
+		await expect.element(page.getByLabelText('Electronic Accessories: 0')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Electronic Accessories: 0', 'Sugar: 40', 'Water: 2']);
+
+		// Real inventory quantities keep flowing through the prioritized readout.
+		props.industryInventory = { 'electronic-accessories': 7 };
+		await expect.element(page.getByLabelText('Electronic Accessories: 7')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Electronic Accessories: 7']);
+	});
+
+	it('keeps the stable quantity-ordered fallback with at most three readouts when no stores exist', async () => {
+		expect.assertions(4);
+		const props = industryProps({ grain: 1200, flour: 80, sugar: 40, water: 2, fruit: 9 });
+		render(TopBar, props);
+
+		expect(readoutLabels()).toEqual(['Grain: 1,200', 'Flour: 80', 'Sugar: 40']);
+		expect(document.querySelectorAll('.inventory-count')).toHaveLength(3);
+
+		props.industryInventory = {};
+		await expect.element(page.getByLabelText('Grain: 0')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Grain: 0', 'Flour: 0', 'Oilseeds: 0']);
+	});
+
 	it('shows active-city stock counters in industry view and updates with the inventory prop', async () => {
 		const props = $state({
 			eyebrow: 'Industry',

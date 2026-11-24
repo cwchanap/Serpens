@@ -48,6 +48,7 @@
 		industryOptions={ui.industrialBuildOptions}
 		industryLockedReason={ui.industryLockedReason}
 		availableMaterialIds={ui.availableMaterialIds}
+		storeProductIds={ui.storeProductIds}
 		canOpenStore={ui.canOpenStore}
 		canFinanceRetailStore={ui.canFinanceRetailStore}
 		canBuildIndustrialBuilding={ui.canBuildIndustrialBuilding}

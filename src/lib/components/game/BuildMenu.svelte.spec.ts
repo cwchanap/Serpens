@@ -765,6 +765,105 @@ describe('BuildMenu industry recipe cards', () => {
 	});
 });
 
+function chipLabels(): string[] {
+	return Array.from(
+		getBuildMenuDialog().querySelectorAll<HTMLButtonElement>('button.chain-filter')
+	).map((button) => button.getAttribute('aria-label') ?? '');
+}
+
+describe('BuildMenu quick product chips', () => {
+	it('derives chips from an electronics store instead of the convenience defaults', async () => {
+		expect.assertions(4);
+
+		render(
+			BuildMenu,
+			buildMenuProps({
+				activeMapView: 'industry',
+				storeProductIds: ['games', 'accessories', 'devices', 'peripherals']
+			})
+		);
+
+		// Only chain-linked products get a chip; the electronics catalog's
+		// chain-linked product is Accessories.
+		await expect
+			.element(page.getByRole('button', { name: 'Accessories', exact: true }))
+			.toBeVisible();
+		expect(chipLabels()).toEqual(['All products', 'Accessories']);
+		expect(page.getByRole('button', { name: 'Snacks', exact: true }).elements()).toHaveLength(0);
+		expect(page.getByRole('button', { name: 'Soft Drinks', exact: true }).elements()).toHaveLength(
+			0
+		);
+	});
+
+	it("shows a convenience store's chain products in catalog order", async () => {
+		expect.assertions(2);
+
+		render(
+			BuildMenu,
+			buildMenuProps({
+				activeMapView: 'industry',
+				storeProductIds: ['bottled-water', 'snacks', 'soft-drinks', 'essentials', 'household']
+			})
+		);
+
+		// Household has no industry chain, so it renders no chip.
+		expect(chipLabels()).toEqual([
+			'All products',
+			'Bottled Water',
+			'Snacks',
+			'Soft Drinks',
+			'Essentials'
+		]);
+		expect(page.getByRole('button', { name: 'Household', exact: true }).elements()).toHaveLength(0);
+	});
+
+	it('unions multiple stores in stable store order', async () => {
+		expect.assertions(1);
+
+		render(
+			BuildMenu,
+			buildMenuProps({
+				activeMapView: 'industry',
+				storeProductIds: [
+					'bottled-water',
+					'snacks',
+					'soft-drinks',
+					'essentials',
+					'household',
+					'games',
+					'accessories',
+					'devices',
+					'peripherals'
+				]
+			})
+		);
+
+		expect(chipLabels()).toEqual([
+			'All products',
+			'Bottled Water',
+			'Snacks',
+			'Soft Drinks',
+			'Essentials',
+			'Accessories'
+		]);
+	});
+
+	it('falls back to the convenience defaults and keeps search and all-products filter', async () => {
+		expect.assertions(4);
+
+		render(BuildMenu, buildMenuProps({ activeMapView: 'industry' }));
+
+		expect(chipLabels()).toEqual(['All products', 'Snacks', 'Soft Drinks', 'Essentials']);
+
+		await page.getByRole('button', { name: /filter: all products/i }).click();
+		const filterPopover = page.getByRole('dialog', { name: /product chain filter/i });
+		await expect.element(filterPopover).toBeVisible();
+		await page.getByLabelText(/search products/i).fill('snack');
+		await expect.element(page.getByRole('button', { name: /^snacks/i })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: /^games/i })).not.toBeInTheDocument();
+	});
+});
+
 describe('BuildMenu branch coverage', () => {
 	it('renders industry view with no selected product filter', async () => {
 		// Covers the false branch of `selectedProductFilterId ? ... : null`

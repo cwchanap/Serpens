@@ -49,6 +49,7 @@
 		canFinanceIndustrialBuilding?: boolean;
 		allowedRetailArchetypeIds?: ArchetypeId[];
 		allowedIndustryBuildingTypeIds?: IndustrialBuildingTypeId[];
+		storeProductIds?: ProductId[];
 		disabledReason?: string | null;
 		onChooseRetail: (archetypeId: ArchetypeId) => void;
 		onChooseIndustry: (buildingTypeId: IndustrialBuildingTypeId) => void;
@@ -75,6 +76,7 @@
 		allowedIndustryBuildingTypeIds = Object.keys(
 			INDUSTRIAL_BUILDING_TYPES
 		) as IndustrialBuildingTypeId[],
+		storeProductIds = [],
 		disabledReason = null,
 		onChooseRetail,
 		onChooseIndustry,
@@ -121,7 +123,12 @@
 		'water-pump',
 		'warehouse'
 	];
-	const quickProductIds: readonly ProductId[] = ['snacks', 'soft-drinks', 'essentials'];
+	// Quick chips follow the player's actual store catalogs (store order,
+	// chain-linked products only); the convenience trio stays as the
+	// no-store fallback.
+	const quickProductIds: readonly ProductId[] = $derived(
+		storeProductIds.length > 0 ? storeProductIds : ['snacks', 'soft-drinks', 'essentials']
+	);
 	const visibleIndustryBuildingTypes = $derived.by(() => {
 		const productionMaterialId = selectedProductFilterId
 			? getProductDefinition(selectedProductFilterId).productionMaterialId
