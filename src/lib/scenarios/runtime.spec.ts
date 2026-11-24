@@ -1711,13 +1711,16 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 		});
 		// Right-sizing the reorder pipeline sells the whole opening lot before its
 		// day-11 expiry: meaningful volume with zero produce waste.
+		// HPA-1199 step 2: the day-1 generous policy now refills to 1.25× the
+		// produce target on days 7/14 (pure volume shift; still completes on
+		// day 15 with gold and zero waste).
 		expect(
 			evaluateMetric(
 				run.game,
 				{ metric: 'units-sold', productIds: ['produce'] },
 				{ kind: 'run-to-date' }
 			).actual
-		).toBe(1653);
+		).toBe(1820);
 		expect(
 			evaluateMetric(
 				run.game,
@@ -1791,8 +1794,9 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 		).toMatchObject({ actual: 0.5272248243559718, windowComplete: true }); // HPA-1199 stock retune: 0.5289… → 0.5272…
 		expect(
 			evaluateMetric(run.game, { metric: 'cumulative-net-income' }, { kind: 'run-to-date' }).actual
-		).toBe(14_303); // HPA-1199 stock retune: the 1210-unit pantry founding
-		// lot now sells through, lifting net income from 3,208; (v) still
+		).toBe(14_131); // HPA-1199 stock retune: the 1210-unit pantry founding
+		// lot now sells through, lifting net income from 3,208; step 2's
+		// generous refill targets add import spend (14,303 → 14,131); (v) still
 		// prevents breadth-2 from adding a founding general (net-zero vs HEAD)
 		expect(run.evaluation.failures.map((failure) => failure.status)).toEqual(['inactive']);
 	});

@@ -6478,6 +6478,31 @@ describe('saveCodec', () => {
 		);
 	});
 
+	// HPA-1199 UAT #1 step 2 regression: the persisted health contract stays on
+	// the stored Par base under every inventory policy — a Lean or Deep game
+	// saves and reloads unchanged, with stockHealth still validating against
+	// the policy-independent calculateStockHealth.
+	test.each([
+		['lean', 'lean'],
+		['deep', 'generous']
+	] as const)(
+		'a %s-policy game roundtrips through the save codec unchanged',
+		(_name, inventory) => {
+			expect.assertions(3);
+			const game = createGame({
+				policy: { ...createGame().policy, inventory }
+			});
+
+			const decoded = validateSaveRecord(createManualSaveRecord({ game })).game;
+			expect(decoded).toEqual(game);
+			expect(decoded.policy.inventory).toBe(inventory);
+			// Products are the stored Par base; the health invariant never sees policy.
+			expect(decoded.stores[0]!.stockHealth).toBe(
+				calculateStockHealth(decoded.stores[0]!.products)
+			);
+		}
+	);
+
 	test.each([
 		{
 			name: 'store level',

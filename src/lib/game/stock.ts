@@ -63,6 +63,47 @@ export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND
 export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
 	DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER / 2;
 
+// HPA-1199 UAT #1 step 2: the Lean/Deep inventory policies scale thresholds
+// and targets at READ time only — the stored Par base above is never mutated
+// by policy switching. Factors are modest and measured on the Harbor City
+// anchor (see stockDefaults.spec.ts): Deep's ~25% larger refills must not
+// pile up dead stock, Lean's ~25% smaller shelves must stay under Par stock
+// at comparable conditions.
+export const LEAN_STOCK_LEVEL_FACTOR = 0.75;
+export const GENEROUS_STOCK_LEVEL_FACTOR = 1.25;
+
+export interface EffectiveStockLevels {
+	reorderThreshold: number;
+	targetStock: number;
+}
+
+/**
+ * Policy-effective reorder threshold and target for one product, derived from
+ * the stored Par base without mutating it. Both levels scale with the SAME
+ * factor (balanced reads the base verbatim), use the shared deterministic
+ * rounding, and are normalized to threshold >= 0 and target >= threshold.
+ * Stored levels are finite by construction (updateStoreProduct + saveCodec
+ * validation), so scaled outputs are finite for the whole real domain.
+ */
+export function getEffectiveStockLevels(
+	product: Pick<StoreProduct, 'reorderThreshold' | 'targetStock'>,
+	inventoryPolicy: CompanyPolicy['inventory']
+): EffectiveStockLevels {
+	const factor =
+		inventoryPolicy === 'lean'
+			? LEAN_STOCK_LEVEL_FACTOR
+			: inventoryPolicy === 'generous'
+				? GENEROUS_STOCK_LEVEL_FACTOR
+				: 1;
+	const targetStock = Math.max(0, roundStockDefault(product.targetStock * factor));
+	const reorderThreshold = Math.min(
+		targetStock,
+		Math.max(0, roundStockDefault(product.reorderThreshold * factor))
+	);
+
+	return { reorderThreshold, targetStock };
+}
+
 export function createStoreProduct(productId: ProductId, receivedDay = 1): StoreProduct {
 	const product = getProductDefinition(productId);
 	return {

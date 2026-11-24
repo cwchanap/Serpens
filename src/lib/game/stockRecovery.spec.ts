@@ -127,6 +127,21 @@ describe('buildStoreStockRecoveryViews', () => {
 		expect(view.eligibility).toBe('not-below-threshold');
 	});
 
+	test('eligibility follows the caller-supplied effective inventory policy', () => {
+		expect.assertions(2);
+		// Stock 9 sits between lean's effective threshold (round(10 × 0.75) = 8)
+		// and the stored Par threshold (10): lean sees it healthy, the Par base
+		// (and generous, round(10 × 1.25) = 13) still see it below threshold.
+		const game = storeGame([product('snacks', { initialQuantity: 9 })]);
+
+		expect(
+			buildStoreStockRecoveryViews(game, game.stores[0]!.id, 'lean').get('snacks')!.eligibility
+		).toBe('not-below-threshold');
+		expect(
+			buildStoreStockRecoveryViews(game, game.stores[0]!.id, 'generous').get('snacks')!.eligibility
+		).toBe('eligible-at-current-stock');
+	});
+
 	test('reports blocked-by-zero-threshold for an empty shelf with threshold zero', () => {
 		expect.assertions(1);
 		const view = viewFor(

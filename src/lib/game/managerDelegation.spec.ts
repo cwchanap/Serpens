@@ -295,6 +295,40 @@ describe('manager proposals', () => {
 		expect(serviceResult.records).toEqual([]);
 	});
 
+	// HPA-1199 UAT #1 step 2 regression: the manager playbook keeps editing the
+	// stored Par base even under a policy-scaled effective target — the
+	// proposal records and applies base values (20 → 22), never the lean-scaled
+	// effective target (15).
+	test('Protect Availability still edits the stored base under a lean inventory policy', () => {
+		expect.assertions(2);
+		const base = withProducts(createNewGame('convenience', 61), [product()]);
+		const game = withLatestReport(
+			{
+				...base,
+				policy: { ...base.policy, inventory: 'lean' },
+				managerDelegations: [delegation({ playbook: 'protect-availability' })]
+			},
+			[
+				storeReport('store-1', {}, [
+					productReport('bottled-water', { unitsSold: 3, stockoutLostDemand: 3 })
+				])
+			]
+		);
+
+		const result = applyManagerDelegations(game);
+
+		expect(result.game.stores[0]?.products[0]).toMatchObject({
+			// Stored Par base moved one step: 20 → 22, 10 → 11 (not the lean-scaled
+			// effective 15 the engine will read at refill time).
+			reorderThreshold: 11,
+			targetStock: 22
+		});
+		expect(result.records[0]).toMatchObject({
+			playbook: 'protect-availability',
+			outcome: 'applied'
+		});
+	});
+
 	test('Stabilize Cash suppresses an identical target floor proposal', () => {
 		const base = withProducts(createNewGame('convenience', 57), [
 			product('bottled-water', { reorderThreshold: 0, targetStock: 1 })

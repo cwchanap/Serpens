@@ -27,7 +27,11 @@ import {
 } from './rail';
 import { findReachableRailCells } from './railPlacement';
 import { REPLENISHMENT_INTERVAL_DAYS, resolveRetailSupplyContext } from './retailSupply';
-import { getPolicyAdjustedCityProductDemand, type EffectivePolicyByStoreId } from './stock';
+import {
+	getEffectiveStockLevels,
+	getPolicyAdjustedCityProductDemand,
+	type EffectivePolicyByStoreId
+} from './stock';
 import { getProductDefinition } from './products';
 import { compareRecurringRoutes } from './interCityLogistics';
 import { getWorldCityDefinition, WORLD_CITY_CATALOG } from './worldCatalog';
@@ -3344,8 +3348,14 @@ function buildDemandContributor(
 		const product = store.products.find((item) => item.productId === productId);
 		if (!product) continue;
 		const productDefinition = getProductDefinition(productId);
-		targetUnits += product.targetStock;
-		weightedImportCost += product.targetStock * productDefinition.importCost;
+		// Refill ceiling/cost mirror the engine's policy-scaled effective target
+		// (HPA-1199 step 2), not the stored Par base.
+		const effectiveTarget = getEffectiveStockLevels(
+			product,
+			effectivePolicyByStoreId.get(store.id)?.inventory ?? 'balanced'
+		).targetStock;
+		targetUnits += effectiveTarget;
+		weightedImportCost += effectiveTarget * productDefinition.importCost;
 		fallbackImportCosts.push(productDefinition.importCost);
 	}
 	if (fallbackImportCosts.length === 0) return null;

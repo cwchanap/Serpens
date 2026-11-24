@@ -238,6 +238,47 @@ describe('atomic decision resolution', () => {
 		expect(getStoreProductStock(product)).toBe(116);
 	});
 
+	// HPA-1199 UAT #1 step 2 regression: percent-of-target event effects stay
+	// on the STORED Par target even under a policy-scaled effective target —
+	// 8% of 200 adds 16 units, not 8% of the lean-scaled 150 (= 12).
+	it('applies stock percent effects on the stored Par target under a lean policy', () => {
+		expect.assertions(3);
+		const base = createNewGame('grocery', 55);
+		const firstStore = {
+			...base.stores[0]!,
+			products: base.stores[0]!.products.map((product) => ({
+				...product,
+				lots: [{ receivedDay: 1, quantity: 100 }],
+				targetStock: 200
+			}))
+		};
+		const leanGame = { ...base, policy: { ...base.policy, inventory: 'lean' as const } };
+		const decision = eventDecision({
+			id: 'event-lean-stock-percent',
+			expiresOnDay: 7,
+			options: [
+				{
+					id: 'accept',
+					effects: [
+						{ kind: 'store-stock-adjust-by-target-percent', scope: 'all-stores', percent: 8 }
+					],
+					modifiers: []
+				}
+			]
+		});
+		const game = withDecision({ ...leanGame, day: 5, stores: [firstStore] }, decision);
+		const result = resolveDecision(game, decision.id, 'accept');
+
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		const product = result.game.stores[0]!.products[0]!;
+		expect(product.lots).toEqual([
+			{ receivedDay: 1, quantity: 100 },
+			{ receivedDay: game.day, quantity: 16 }
+		]);
+		expect(getStoreProductStock(product)).toBe(116);
+	});
+
 	it('caps a positive stock adjustment so the total stays within the safe-integer range', () => {
 		const base = createNewGame('grocery', 56);
 		const firstStore = {

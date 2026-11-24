@@ -16,7 +16,13 @@ import {
 	type ImportCostApplicationEvidence,
 	type SimulationRules
 } from './simulationRules';
-import { addStoreProductStockLot, calculateStockHealth, getStoreProductStock } from './stock';
+import {
+	addStoreProductStockLot,
+	calculateStockHealth,
+	getEffectiveStockLevels,
+	getStoreProductStock,
+	type EffectivePolicyByStoreId
+} from './stock';
 import { getWorldCityDefinition } from './world';
 import type {
 	CityInventory,
@@ -41,6 +47,8 @@ export type RetailSupplyAssignmentResult =
 export interface WeeklyReplenishmentInput {
 	game: GameState;
 	storeReports: Map<string, DailyProductReport[]>;
+	/** Per-store effective policy (built by simulateDay or resolved per store). */
+	effectivePolicyByStoreId: EffectivePolicyByStoreId;
 	rules?: SimulationRules;
 }
 
@@ -148,10 +156,12 @@ export function applyWeeklyReplenishment(
 
 		for (const store of cityStores) {
 			let attemptedReplenishment = false;
+			const inventoryPolicy = input.effectivePolicyByStoreId.get(store.id)?.inventory ?? 'balanced';
 			const startingProductIds = getArchetype(store.archetypeId).startingProductIds;
 			const products = store.products.map((product) => {
 				const stock = getStoreProductStock(product);
-				if (stock >= product.reorderThreshold) {
+				const effective = getEffectiveStockLevels(product, inventoryPolicy);
+				if (stock >= effective.reorderThreshold) {
 					return product;
 				}
 
@@ -160,7 +170,7 @@ export function applyWeeklyReplenishment(
 				}
 
 				const productDefinition = getProductDefinition(product.productId);
-				const neededUnits = Math.max(0, product.targetStock - stock);
+				const neededUnits = Math.max(0, effective.targetStock - stock);
 				if (neededUnits === 0) {
 					return product;
 				}
@@ -197,8 +207,10 @@ export function applyWeeklyReplenishment(
 				}
 
 				importSpend += spend;
+				// Report the ACTUAL post-refill stock (previously the Par target,
+				// which over-claimed once refills scale by policy).
 				mergeReplenishmentReport(productReports, store.id, productDefinition, {
-					endingStock: product.targetStock,
+					endingStock: stock + neededUnits,
 					warehouseUnits: replenishment.warehouseUnits,
 					warehouseValue: replenishment.warehouseValue,
 					importedUnits: replenishment.importedUnits,

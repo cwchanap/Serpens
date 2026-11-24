@@ -5,8 +5,9 @@ import {
 	getRetailReplenishmentOutcome,
 	resolveRetailSupplyContext
 } from './retailSupply';
-import { getStoreProductStock } from './stock';
+import { getEffectiveStockLevels, getStoreProductStock } from './stock';
 import type {
+	CompanyPolicy,
 	GameState,
 	ProductId,
 	RetailReplenishmentContext,
@@ -46,7 +47,11 @@ export interface StockRecoveryView {
  */
 export function buildStoreStockRecoveryViews(
 	game: GameState,
-	storeId: string
+	storeId: string,
+	// Caller-owned policy resolution (simulate-day map or per-store resolve);
+	// defaults to the stored Par base until a caller passes the store's
+	// effective inventory policy.
+	inventoryPolicy: CompanyPolicy['inventory'] = 'balanced'
 ): ReadonlyMap<ProductId, StockRecoveryView> {
 	const views = new Map<ProductId, StockRecoveryView>();
 	const store = game.stores.find((candidate) => candidate.id === storeId);
@@ -67,11 +72,12 @@ export function buildStoreStockRecoveryViews(
 
 	for (const product of store.products) {
 		const currentStock = getStoreProductStock(product);
+		const effective = getEffectiveStockLevels(product, inventoryPolicy);
 		const eligibility: StockRecoveryEligibility = !startingProductIds.includes(product.productId)
 			? 'not-replenishable-product'
-			: currentStock <= 0 && product.reorderThreshold === 0
+			: currentStock <= 0 && effective.reorderThreshold === 0
 				? 'blocked-by-zero-threshold'
-				: currentStock < product.reorderThreshold
+				: currentStock < effective.reorderThreshold
 					? 'eligible-at-current-stock'
 					: 'not-below-threshold';
 

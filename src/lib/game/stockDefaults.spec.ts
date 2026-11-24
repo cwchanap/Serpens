@@ -16,7 +16,7 @@ import { createFoundingGameAtTile } from './placement';
 import { REPLENISHMENT_INTERVAL_DAYS } from './retailSupply';
 import { summarizeStoreStaffing } from './staffing';
 import { projectStoreSalesCapacity, simulateDay } from './simulateDay';
-import { createStoreProduct } from './stock';
+import { createStoreProduct, getStoreProductStock } from './stock';
 import { createNewGame, DEFAULT_POLICY } from './state';
 import type { ArchetypeId, GameState, StoreProduct } from './types';
 
@@ -72,6 +72,72 @@ function sumStockoutLostDemand(report: GameState['reports'][number]): number {
 function sumTargetStock(products: StoreProduct[]): number {
 	return products.reduce((sum, product) => sum + product.targetStock, 0);
 }
+
+describe('HPA-1199 policy-scaled effective stock levels (anchor trace)', () => {
+	// Step 2 trace on the same anchor: identical games differing ONLY in the
+	// inventory policy. Effective factors lean 0.75 / generous 1.25 (stock.ts).
+	function runDaysWithPolicy(inventory: 'lean' | 'balanced' | 'generous', days: number): GameState {
+		let game = { ...foundAtAnchorTile('electronics'), policy: { ...DEFAULT_POLICY, inventory } };
+		for (let index = 0; index < days; index += 1) {
+			game = simulateDay(game);
+		}
+		return game;
+	}
+
+	function endingStock(game: GameState): number {
+		return game.stores[0]!.products.reduce(
+			(sum, product) => sum + getStoreProductStock(product),
+			0
+		);
+	}
+
+	test.each(['lean', 'balanced', 'generous'] as const)(
+		'%s anchor trace stays healthy',
+		(inventory) => {
+			// foundAtAnchorTile contributes 2 internal assertions; 4 total.
+			expect.assertions(4);
+			const game = runDaysWithPolicy(inventory, TRACE_DAYS);
+			const reports = game.reports.slice(-TRACE_DAYS);
+			const zeroRevenueDays = reports.filter((report) => report.revenue === 0).length;
+			const wasteUnits = reports.reduce(
+				(sum, report) =>
+					sum +
+					report.storeReports.reduce(
+						(storeSum, storeReport) =>
+							storeSum +
+							storeReport.productReports.reduce((units, product) => units + product.wasteUnits, 0),
+						0
+					),
+				0
+			);
+			// Recorded for the task report: factor-choice evidence.
+			console.log(
+				`[anchor ${inventory}] ending-stock=${endingStock(game)} stored-targets=${sumTargetStock(game.stores[0]!.products)} zero-revenue-days=${zeroRevenueDays} waste-units=${wasteUnits} import-spend=${reports.reduce((sum, report) => sum + report.importSpend, 0)} revenue=${reports.reduce((sum, report) => sum + report.revenue, 0)} cash=${game.cash.toFixed(2)}`
+			);
+
+			expect(zeroRevenueDays).toBeLessThan(20);
+			// No dead stock piles up under any policy tier (Deep included).
+			expect(wasteUnits).toBe(0);
+		}
+	);
+
+	test('ending stock orders lean < balanced < generous; stored Par base untouched', () => {
+		// foundAtAnchorTile runs 4× below (2 internal assertions each) + 5 here.
+		expect.assertions(13);
+		const lean = runDaysWithPolicy('lean', TRACE_DAYS);
+		const balanced = runDaysWithPolicy('balanced', TRACE_DAYS);
+		const generous = runDaysWithPolicy('generous', TRACE_DAYS);
+
+		expect(endingStock(lean)).toBeLessThan(endingStock(balanced));
+		expect(endingStock(balanced)).toBeLessThan(endingStock(generous));
+		// Policy switching never writes products: all three games keep the same
+		// stored Par targets as the founding mix.
+		const foundingTargets = sumTargetStock(foundAtAnchorTile('electronics').stores[0]!.products);
+		expect(sumTargetStock(lean.stores[0]!.products)).toBe(foundingTargets);
+		expect(sumTargetStock(balanced.stores[0]!.products)).toBe(foundingTargets);
+		expect(sumTargetStock(generous.stores[0]!.products)).toBe(foundingTargets);
+	});
+});
 
 describe('HPA-1199 default stock sizing (Harbor City anchor trace)', () => {
 	test('electronics anchor covers the weekly import cycle: fewer than 20 zero-revenue days', () => {

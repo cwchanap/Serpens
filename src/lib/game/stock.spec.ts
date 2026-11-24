@@ -12,6 +12,7 @@ import {
 	consumeStoreProductStock,
 	createStoreProduct,
 	getAffectedStockProductIds,
+	getEffectiveStockLevels,
 	getPolicyAdjustedCityProductDemand,
 	getPolicyDemandMultiplier,
 	getStoreProductStock,
@@ -1731,6 +1732,82 @@ describe('inventory target normalization', () => {
 			const stored = game.stores[0]!.products[0]!;
 			expect(stored.targetStock).toBeGreaterThanOrEqual(Math.ceil(stored.reorderThreshold));
 		}
+	});
+});
+
+describe('getEffectiveStockLevels', () => {
+	const baseProduct = {
+		productId: 'snacks' as ProductId,
+		reorderThreshold: 275,
+		targetStock: 550
+	};
+
+	test('balanced reads the stored Par base verbatim', () => {
+		expect.assertions(2);
+		expect(getEffectiveStockLevels(baseProduct, 'balanced').reorderThreshold).toBe(275);
+		expect(getEffectiveStockLevels(baseProduct, 'balanced').targetStock).toBe(550);
+	});
+
+	test('lean scales threshold and target down with the same factor', () => {
+		expect.assertions(2);
+		// roundStockDefault(275 × 0.75) = 206, roundStockDefault(550 × 0.75) = 413.
+		const effective = getEffectiveStockLevels(baseProduct, 'lean');
+		expect(effective.reorderThreshold).toBe(206);
+		expect(effective.targetStock).toBe(413);
+	});
+
+	test('generous scales threshold and target up with the same factor', () => {
+		expect.assertions(2);
+		// roundStockDefault(275 × 1.25) = 344, roundStockDefault(550 × 1.25) = 688.
+		const effective = getEffectiveStockLevels(baseProduct, 'generous');
+		expect(effective.reorderThreshold).toBe(344);
+		expect(effective.targetStock).toBe(688);
+	});
+
+	test('levels are monotone lean <= balanced <= generous on both fields', () => {
+		expect.assertions(4);
+		const lean = getEffectiveStockLevels(baseProduct, 'lean');
+		const balanced = getEffectiveStockLevels(baseProduct, 'balanced');
+		const generous = getEffectiveStockLevels(baseProduct, 'generous');
+		expect(lean.reorderThreshold).toBeLessThanOrEqual(balanced.reorderThreshold);
+		expect(generous.reorderThreshold).toBeGreaterThanOrEqual(balanced.reorderThreshold);
+		// targetStock ordering asserted through the same helper below to keep
+		// the assertion count explicit.
+		expect(lean.targetStock).toBeLessThan(balanced.targetStock);
+		expect(generous.targetStock).toBeGreaterThan(balanced.targetStock);
+	});
+
+	test('normalizes threshold >= 0 and target >= threshold', () => {
+		expect.assertions(3);
+		// A zero stored threshold stays zero under any factor.
+		const zero = getEffectiveStockLevels({ reorderThreshold: 0, targetStock: 40 }, 'generous');
+		expect(zero.reorderThreshold).toBe(0);
+		// Defensive clamp for out-of-domain inputs: threshold never exceeds target.
+		const clamped = getEffectiveStockLevels({ reorderThreshold: 50, targetStock: 10 }, 'generous');
+		expect(clamped.reorderThreshold).toBe(clamped.targetStock);
+		expect(clamped.targetStock).toBe(13);
+	});
+
+	test('direct custom base edits are reflected in effective levels', () => {
+		expect.assertions(2);
+		const edited = updateStoreProduct(
+			withOneStoreProducts([
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 2 }],
+					reorderThreshold: 100,
+					targetStock: 400,
+					sellingPrice: 5
+				}
+			]),
+			'store-1',
+			'snacks',
+			{ targetStock: 400, reorderThreshold: 100 }
+		);
+		const stored = edited.stores[0]!.products[0]!;
+		expect(getEffectiveStockLevels(stored, 'lean').targetStock).toBe(300);
+		expect(getEffectiveStockLevels(stored, 'generous').targetStock).toBe(500);
 	});
 });
 
