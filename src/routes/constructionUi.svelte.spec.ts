@@ -11,6 +11,7 @@ import {
 	createRetailPlacementPreview
 } from '$lib/game/placementPreview';
 import { createNewGame, getExpansionSetupCost } from '$lib/game/state';
+import { createStoreProduct } from '$lib/game/stock';
 import { getAvailableMaterialIds } from '$lib/game/supplyAdvisor';
 import { formatPlacementBlockReason } from '$lib/i18n/gameCopy';
 import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
@@ -320,6 +321,49 @@ it('construction projections read live game, city, definition and permission inp
 
 	holder.definition = resolveScenarioDefinition({ scenarioId: 'first-profit', version: 1 })!;
 	expect(ui.allowedIndustryBuildingTypeIds).toEqual([]);
+});
+
+it('derives quick product ids from two live stores, deduplicated in store order', () => {
+	const mounted = mountConstruction();
+	const { ui, holder } = mounted;
+	const founding = holder.game!.stores[0]!;
+	expect(founding.products.map((product) => product.productId)).toEqual([
+		'bottled-water',
+		'snacks'
+	]);
+	const shared = founding.products[0]!;
+
+	// Two stores sharing a product: the union is deduplicated in store order.
+	holder.game = {
+		...holder.game!,
+		stores: [
+			founding,
+			{
+				...founding,
+				id: 'store-second',
+				name: 'Second Market',
+				products: [shared, createStoreProduct('soft-drinks')]
+			}
+		]
+	};
+	expect(ui.storeProductIds).toEqual(['bottled-water', 'snacks', 'soft-drinks']);
+
+	// The live getter picks up a second store unlocking another product.
+	holder.game = {
+		...holder.game!,
+		stores: [
+			founding,
+			{
+				...holder.game!.stores[1]!,
+				products: [shared, createStoreProduct('soft-drinks'), createStoreProduct('essentials')]
+			}
+		]
+	};
+	expect(ui.storeProductIds).toEqual(['bottled-water', 'snacks', 'soft-drinks', 'essentials']);
+
+	// Dropping the second store shrinks the union back to the founding store.
+	holder.game = { ...holder.game!, stores: [founding] };
+	expect(ui.storeProductIds).toEqual(['bottled-water', 'snacks']);
 });
 
 it('invalid road and occupied tiles surface specific feedback and consume the click', () => {

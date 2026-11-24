@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { DEFAULT_AUDIO_PREFERENCES, type AudioPreferences } from '$lib/audio/audioPreferences';
 import { MANAGEMENT_PANEL_SHORTCUT_KEY, type ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
+import { createStoreProduct } from '$lib/game/stock';
 import { simulateDay } from '$lib/game/simulateDay';
 import { createNewGame } from '$lib/game/state';
 import type { ArchetypeId, GameState } from '$lib/game/types';
@@ -327,20 +328,59 @@ describe('RouteHeader', () => {
 		expect(popover!.contains(document.activeElement)).toBe(false);
 	});
 
-	it("prioritizes an electronics company's chain materials over grain/flour/oilseeds", async () => {
-		const live = baseLive({
-			game: {
-				...headerGame(1, 'electronics'),
-				cityInventories: [{ cityId: 'industry-city', materials: { sugar: 40, water: 2 } }]
-			},
-			activeMapView: 'industry'
-		});
-		mountHeader(live);
+	it('ranks mixed stores by stocked chain materials and falls back when no stores exist', async () => {
+		expect.assertions(6);
+		const convenienceGame = headerGame(1);
+		const founding = convenienceGame.stores[0]!;
+		// Mixed company: the founding convenience store plus an electronics
+		// store sharing none of its chain materials.
+		const mixedStores: GameState = {
+			...convenienceGame,
+			cityInventories: [
+				{
+					cityId: 'industry-city',
+					materials: { 'electronic-accessories': 5, 'bottled-water': 3, grain: 120 }
+				}
+			],
+			stores: [
+				founding,
+				{
+					...founding,
+					id: 'store-electronics',
+					name: 'Harbor Electronics',
+					archetypeId: 'electronics',
+					products: [createStoreProduct('accessories')]
+				}
+			]
+		};
+		const live = baseLive({ game: mixedStores, activeMapView: 'industry' });
+		const mounted = mountHeader(live);
 
-		// The electronics store's chain material leads even at zero stock; the
-		// remaining slots show actual inventory, never the grain defaults.
-		await expect.element(page.getByLabelText('Electronic Accessories: 0')).toBeVisible();
-		expect(readoutLabels()).toEqual(['Electronic Accessories: 0', 'Sugar: 40', 'Water: 2']);
+		// Stocked chain materials lead, most-stocked first, ahead of unrelated
+		// stock (grain).
+		await expect.element(page.getByLabelText('Electronic Accessories: 5')).toBeVisible();
+		expect(readoutLabels()).toEqual([
+			'Electronic Accessories: 5',
+			'Bottled Water: 3',
+			'Grain: 120'
+		]);
+
+		// All chain outputs at zero: stocked grain/flour fill the slots before
+		// zero-count chain outputs do.
+		live.game = {
+			...mixedStores,
+			cityInventories: [{ cityId: 'industry-city', materials: { grain: 120, flour: 80 } }]
+		};
+		mounted.sync();
+		await expect.element(page.getByLabelText('Grain: 120')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Grain: 120', 'Flour: 80', 'Bottled Water: 0']);
+
+		// No stores at all (fresh founding): the grain/flour/oilseeds fallback
+		// returns under the plain inventory order.
+		live.game = { ...live.game!, stores: [] };
+		mounted.sync();
+		await expect.element(page.getByLabelText('Oilseeds: 0')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Grain: 120', 'Flour: 80', 'Oilseeds: 0']);
 	});
 
 	it('keeps scenario and sandbox menu actions scoped with the audio row after them', async () => {
