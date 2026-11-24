@@ -45,20 +45,22 @@ function readoutLabels(): Array<string | null> {
 }
 
 describe('TopBar', () => {
-	it('leads inventory readouts with store-chain materials instead of the grain defaults', async () => {
+	it('ranks stocked chain materials first, then other stock, then zero chain materials', async () => {
 		expect.assertions(4);
 		const props = industryProps({ sugar: 40, water: 2 }, ['electronic-accessories']);
 		render(TopBar, props);
 
-		// An electronics company sees its chain material first — even at zero —
-		// and the grain/flour/oilseeds defaults never appear.
-		await expect.element(page.getByLabelText('Electronic Accessories: 0')).toBeVisible();
-		expect(readoutLabels()).toEqual(['Electronic Accessories: 0', 'Sugar: 40', 'Water: 2']);
+		// Stocked materials fill slots before zero-count chain outputs; the
+		// grain/flour/oilseeds defaults never appear while chain materials exist.
+		await expect.element(page.getByLabelText('Sugar: 40')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Sugar: 40', 'Water: 2', 'Electronic Accessories: 0']);
 
-		// Real inventory quantities keep flowing through the prioritized readout.
-		props.industryInventory = { 'electronic-accessories': 7 };
-		await expect.element(page.getByLabelText('Electronic Accessories: 7')).toBeVisible();
-		expect(readoutLabels()).toEqual(['Electronic Accessories: 7']);
+		// A stocked chain material leads; quantity ties resolve by id and
+		// zero-stock chain materials trail the real inventory.
+		props.industryInventory = { snacks: 4, 'bottled-water': 4 };
+		props.prioritizedMaterialIds = ['drinks', 'essentials', 'snacks', 'bottled-water'];
+		await expect.element(page.getByLabelText('Bottled Water: 4')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Bottled Water: 4', 'Snacks: 4', 'Drinks: 0']);
 	});
 
 	it('keeps the stable quantity-ordered fallback with at most three readouts when no stores exist', async () => {

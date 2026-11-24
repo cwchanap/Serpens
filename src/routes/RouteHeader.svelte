@@ -1,7 +1,7 @@
 <script lang="ts">
 	import AudioSettings from '$lib/components/game/AudioSettings.svelte';
 	import TopBar from '$lib/components/game/TopBar.svelte';
-	import { getSupportedStoreChainCategories } from '$lib/game/productChainGraph';
+	import { getProductDefinition } from '$lib/game/products';
 	import type { AudioPreferences } from '$lib/audio/audioPreferences';
 	import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
@@ -58,18 +58,19 @@
 	const industryInventory = $derived(
 		game?.cityInventories.find((inventory) => inventory.cityId === industryCityId)?.materials ?? {}
 	);
-	// Header inventory readouts lead with the active stores' chain materials
-	// (most-stocked first), so an electronics company no longer sees the
-	// grain/flour/oilseeds defaults.
+	// Header chain materials follow the stores' actual saleable products
+	// (store order, deduped) — not the archetype-wide catalog — so products a
+	// store cannot sell yet never prioritize the readouts. TopBar orders them
+	// against the actual inventory.
 	const prioritizedMaterialIds = $derived.by(() => {
 		const ids: MaterialId[] = [];
 		for (const store of game?.stores ?? []) {
-			for (const category of getSupportedStoreChainCategories(store)) {
-				const materialId = category.productionMaterialId;
+			for (const product of store.products) {
+				const materialId = getProductDefinition(product.productId).productionMaterialId;
 				if (materialId && !ids.includes(materialId)) ids.push(materialId);
 			}
 		}
-		return ids.sort((a, b) => (industryInventory[b] ?? 0) - (industryInventory[a] ?? 0));
+		return ids;
 	});
 </script>
 
