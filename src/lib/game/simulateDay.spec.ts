@@ -2828,9 +2828,9 @@ describe('daily simulation', () => {
 
 	// UAT HPA-1199 #12: the scorecard profit item is a rolling 0–100 score of
 	// OPERATING CASH FLOW (weekly import spend included), not of the day's
-	// accrual operating income. A restock day can therefore clamp the score to
-	// 0 while the day still records positive income.
-	test('day-7 import spend clamps the profit score to 0 on a day with recorded income', () => {
+	// accrual operating income. Day 7 below clamps the score to 0 on positive
+	// revenue; day 8 posts positive operating income while the score stays low.
+	test('day-7 import spend clamps the profit score to 0 on a day with positive revenue', () => {
 		expect.assertions(7);
 		const city = generateCity({
 			id: 'harbor-city',
@@ -2877,17 +2877,17 @@ describe('daily simulation', () => {
 			0
 		);
 
-		// Income was still recorded on restock day…
+		// Day 7: revenue was still recorded on restock day…
 		expect(importDay.revenue).toBeGreaterThan(0);
 		expect(importSpend).toBeGreaterThan(0);
-		// …but the cash-flow shock (import ≈ $41k) dominates the score, and the
-		// accrual-vs-cash gap shows the score follows cash, not income.
+		// …but the cash-flow shock (import ≈ $41k) dominates the rolling score,
+		// and the accrual-vs-cash gap shows the score follows cash flow.
 		expect(importDay.operatingCashFlow).toBeLessThanOrEqual(-5_670);
 		expect(importDay.operatingIncome - importDay.operatingCashFlow).toBeGreaterThan(40_000);
 		expect(game.scorecard.profit).toBe(0);
 
-		// Next day: positive operating income again, while the score is still
-		// recovering from the cash shock — it does not track operating income.
+		// Day 8: positive operating income again, while the score is still low —
+		// it does not track operating income.
 		game = simulateDay(game);
 		const nextDay = game.reports.at(-1)!;
 		expect(nextDay.operatingIncome).toBeGreaterThan(0);
