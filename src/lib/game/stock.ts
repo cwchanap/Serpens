@@ -51,6 +51,18 @@ export interface ProductSalesResult {
 	marketReports: DailyMarketReport[];
 }
 
+// HPA-1199 UAT #1: retail imports refill only on the seven-day check
+// (retailSupply.ts), so the defaults must carry a full weekly cycle. The
+// founding lot is sized to the target itself (it is the only stock until the
+// first check), the target carries a ~10% buffer over a capacity-bound week
+// (measured on the Harbor City anchor across all four archetypes), and the
+// threshold sits at half the target so a check-day refill is never skipped
+// while a cycle's demand remains.
+export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 550;
+export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER;
+export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
+	DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER / 2;
+
 export function createStoreProduct(productId: ProductId, receivedDay = 1): StoreProduct {
 	const product = getProductDefinition(productId);
 	return {
@@ -59,11 +71,20 @@ export function createStoreProduct(productId: ProductId, receivedDay = 1): Store
 		lots: [
 			{
 				receivedDay,
-				quantity: Math.max(1, roundStockDefault(product.demandWeight * 70))
+				quantity: Math.max(
+					1,
+					roundStockDefault(product.demandWeight * DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER)
+				)
 			}
 		],
-		reorderThreshold: Math.max(0, roundStockDefault(product.demandWeight * 25)),
-		targetStock: Math.max(1, roundStockDefault(product.demandWeight * 90)),
+		reorderThreshold: Math.max(
+			0,
+			roundStockDefault(product.demandWeight * DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER)
+		),
+		targetStock: Math.max(
+			1,
+			roundStockDefault(product.demandWeight * DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER)
+		),
 		sellingPrice: getBrandDefaultSellingPrice(product, product.defaultBrandId)
 	};
 }

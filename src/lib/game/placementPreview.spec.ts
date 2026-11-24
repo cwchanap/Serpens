@@ -345,12 +345,14 @@ describe('retail placement preview', () => {
 		});
 
 		// Golden values re-captured after the HPA-721 boutique price/cost
-		// normalization; the memoization must not move any estimate.
+		// normalization and again for HPA-1199 (default stock now covers the
+		// weekly import cycle, so the founding forecast sells what it stocks);
+		// the memoization must not move any estimate.
 		expect(getRetailBuildMenuOptions({ game: null, city, seed: 0 })).toEqual([
 			{
 				archetypeId: 'convenience',
 				setupCostRange: { min: 14570, max: 22292 },
-				projectedDailyRevenueRange: { min: 174, max: 174 },
+				projectedDailyRevenueRange: { min: 836, max: 890 },
 				projectedDailyOperatingCost: 186,
 				validTileCount: 100,
 				disabledReason: null,
@@ -359,7 +361,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'boutique',
 				setupCostRange: { min: 14930, max: 22652 },
-				projectedDailyRevenueRange: { min: 676, max: 676 },
+				projectedDailyRevenueRange: { min: 4381, max: 4578 },
 				projectedDailyOperatingCost: 204,
 				validTileCount: 100,
 				disabledReason: null,
@@ -369,8 +371,9 @@ describe('retail placement preview', () => {
 				archetypeId: 'electronics',
 				setupCostRange: { min: 15200, max: 22922 },
 				// Ruling 13 (task 5d): ×1.08 electronics-family demandWeight lifts the
-				// founding forecast (775 → 837); other archetypes untouched.
-				projectedDailyRevenueRange: { min: 837, max: 837 },
+				// founding forecast; HPA-1199 re-seated every row's range once the
+				// default founding lot covered the first import cycle.
+				projectedDailyRevenueRange: { min: 4020, max: 4278 },
 				projectedDailyOperatingCost: 218,
 				validTileCount: 100,
 				disabledReason: null,
@@ -379,7 +382,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'grocery',
 				setupCostRange: { min: 15470, max: 23192 },
-				projectedDailyRevenueRange: { min: 359, max: 359 },
+				projectedDailyRevenueRange: { min: 1350, max: 1476 },
 				projectedDailyOperatingCost: 232,
 				validTileCount: 100,
 				disabledReason: null,
@@ -398,7 +401,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'convenience',
 				setupCostRange: { min: 14570, max: 22292 },
-				projectedDailyRevenueRange: { min: 174, max: 174 },
+				projectedDailyRevenueRange: { min: 974, max: 1036 },
 				projectedDailyOperatingCost: 186,
 				validTileCount: 98,
 				disabledReason: null,
@@ -407,7 +410,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'boutique',
 				setupCostRange: { min: 14930, max: 22652 },
-				projectedDailyRevenueRange: { min: 676, max: 676 },
+				projectedDailyRevenueRange: { min: 4312, max: 4547 },
 				projectedDailyOperatingCost: 204,
 				validTileCount: 98,
 				disabledReason: null,
@@ -416,7 +419,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'electronics',
 				setupCostRange: { min: 15200, max: 22922 },
-				projectedDailyRevenueRange: { min: 837, max: 837 },
+				projectedDailyRevenueRange: { min: 4326, max: 4536 },
 				projectedDailyOperatingCost: 218,
 				validTileCount: 98,
 				disabledReason: null,
@@ -425,7 +428,7 @@ describe('retail placement preview', () => {
 			{
 				archetypeId: 'grocery',
 				setupCostRange: { min: 15470, max: 23192 },
-				projectedDailyRevenueRange: { min: 359, max: 359 },
+				projectedDailyRevenueRange: { min: 1220, max: 1294 },
 				projectedDailyOperatingCost: 232,
 				validTileCount: 98,
 				disabledReason: null,

@@ -174,11 +174,18 @@ describe('opening guidance — real sandbox walk', { timeout: 30_000 }, () => {
 			guidance: { kind: 'first-result' }
 		});
 
-		// Days 2-7: the real stock-recovery period. covenantRisk is present the
-		// whole time, yet stock-recovery wins and carries the store-stock alert.
-		for (const entry of walk.slice(1, -1)) {
+		// Days 2-5: the HPA-1199 founding mix covers the first half of the
+		// import cycle, so no stock alert fires yet and guidance stays
+		// report-backed (covenantRisk never hijacks it once reports exist).
+		for (const entry of walk.slice(1, 5)) {
+			expect(entry.guidance?.kind).toBe('result-evidence');
+		}
+
+		// Days 6-7: the real stock-recovery period. The mix runs low only at the
+		// end of the first import cycle, and stock-recovery guidance wins over
+		// any structural alert while the store-stock alert is live.
+		for (const entry of walk.slice(5, -1)) {
 			expect(entry.alertKinds).toContain('store-stock');
-			expect(entry.alertKinds).toContain('covenantRisk');
 			expect(entry.guidance?.kind).toBe('stock-recovery');
 			expect(entry.guidance?.kind === 'stock-recovery' && entry.guidance.alert.kind).toBe(
 				'store-stock'
@@ -250,11 +257,13 @@ describe('opening guidance — First Profit walk', { timeout: 30_000 }, () => {
 		expect(run.status).toBe('completed');
 		// Task-6 recalibration: the passive run completes d4 below Silver (682
 		// bronze) now that the income band rewards deliberate play only.
+		// HPA-1199 re-pinned it once more: with default stock covering the
+		// import cycle, the four-day passive run sells enough to reach gold.
 		expect(run.result).toMatchObject({
 			outcome: 'completed',
 			completionDay: 4,
-			score: 682,
-			medal: 'bronze'
+			score: 862,
+			medal: 'gold'
 		});
 	});
 });

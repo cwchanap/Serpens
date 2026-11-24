@@ -4,6 +4,7 @@ import { getCompanyBookValue } from './companyBookValue';
 import { generateCity } from './city';
 import { EVENT_DRAW_COUNT_PER_DAY } from './eventSelection';
 import { appendFinanceTransaction, getTotalDebt } from './finance';
+import { getProductDefinition } from './products';
 import { buildIndustrialBuilding } from './industryPlacement';
 import { dispatchManualTransfer, processRecurringRouteDispatches } from './interCityLogistics';
 import {
@@ -1471,10 +1472,12 @@ describe('daily simulation', () => {
 			}>
 		> = {
 			convenience: [
+				// Rows re-pinned for HPA-1199: default stock now covers the weekly
+				// import cycle, so founding cash rides higher on the restored sales.
 				{
 					day: 8,
-					cashBefore: 31_474,
-					cashAfter: 31_510,
+					cashBefore: 35_364,
+					cashAfter: 35_358,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1482,8 +1485,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 30_568,
-					cashAfter: 30_591,
+					cashBefore: 38_211,
+					cashAfter: 38_172,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1491,8 +1494,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 29_663,
-					cashAfter: 29_710,
+					cashBefore: 40_993,
+					cashAfter: 41_016,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1501,11 +1504,12 @@ describe('daily simulation', () => {
 			],
 			boutique: [
 				// HPA-721 Step 2 boutique normalization (price/cost ×≈0.95)
-				// re-seated the founding cash curve under seed 277_280.
+				// re-seated the founding cash curve under seed 277_280; HPA-1199
+				// re-pinned it again once default stock covered the import cycle.
 				{
 					day: 8,
-					cashBefore: 38_181,
-					cashAfter: 41_154,
+					cashBefore: 48_591,
+					cashAfter: 51_366,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1513,8 +1517,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 39_028,
-					cashAfter: 42_505,
+					cashBefore: 59_970,
+					cashAfter: 63_015,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1522,8 +1526,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 39_875,
-					cashAfter: 42_904,
+					cashBefore: 71_279,
+					cashAfter: 73_822,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1532,11 +1536,13 @@ describe('daily simulation', () => {
 			],
 			electronics: [
 				// Electronics rows re-pinned for Ruling 13 (task 5d): the ×1.08
-				// family demandWeight deepens daily gross under seed 277_280.
+				// family demandWeight deepens daily gross under seed 277_280;
+				// HPA-1199 re-pinned them again once default stock covered the
+				// import cycle.
 				{
 					day: 8,
-					cashBefore: 45_557,
-					cashAfter: 48_434,
+					cashBefore: 57_447,
+					cashAfter: 59_284,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1544,8 +1550,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 45_513,
-					cashAfter: 48_248,
+					cashBefore: 67_419,
+					cashAfter: 69_166,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1553,8 +1559,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 45_471,
-					cashAfter: 48_064,
+					cashBefore: 76_801,
+					cashAfter: 78_432,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1567,9 +1573,10 @@ describe('daily simulation', () => {
 					// Grocery rows re-pinned for the round-2 set: (v) prevents breadth-2
 					// from adding a founding general (requirement net-zero vs HEAD), so
 					// cash tracks the old curve with higher per-unit margins
-					// (verified 1.47–1.86× sizing, 10/10).
-					cashBefore: 42_101,
-					cashAfter: 41_868,
+					// (verified 1.47–1.86× sizing, 10/10). HPA-1199 re-pinned the
+					// figures once default stock covered the import cycle.
+					cashBefore: 47_711,
+					cashAfter: 47_478,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1577,8 +1584,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 41_616,
-					cashAfter: 41_359,
+					cashBefore: 50_944,
+					cashAfter: 50_687,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1586,8 +1593,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 41_134,
-					cashAfter: 40_852,
+					cashBefore: 54_972,
+					cashAfter: 54_690,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -2869,6 +2876,32 @@ describe('daily simulation', () => {
 			}
 		}
 		if (!game) throw new Error('fixture failed to found a store');
+
+		// HPA-1199: the retuned defaults keep a founding mix above its reorder
+		// threshold through day 7 (that is the point of the fix), so this test
+		// engineers the restock day it exists to pin: products are reset to the
+		// pre-retune 70/25/90 sizing, a player-reachable policy state, which
+		// restores the below-threshold day-7 import shock.
+		game = {
+			...game,
+			stores: game.stores.map((store) => ({
+				...store,
+				products: store.products.map((product) => {
+					const weight = getProductDefinition(product.productId).demandWeight;
+					return {
+						...product,
+						lots: [
+							{
+								receivedDay: product.lots[0]?.receivedDay ?? 1,
+								quantity: Math.max(1, Math.round(weight * 70))
+							}
+						],
+						reorderThreshold: Math.max(0, Math.round(weight * 25)),
+						targetStock: Math.max(1, Math.round(weight * 90))
+					};
+				})
+			}))
+		};
 
 		for (let day = 0; day < 7; day += 1) game = simulateDay(game);
 		const importDay = game.reports.at(-1)!;
