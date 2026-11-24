@@ -308,7 +308,7 @@ function ensureManagerDelegation(game: GameState, ledger: BotLedger, day: number
 }
 
 /** Hire and assign to cover each store's staffing requirement; nothing more. */
-function runStaffingPlaybook(game: GameState, ledger: BotLedger, day: number): GameState {
+export function runStaffingPlaybook(game: GameState, ledger: BotLedger, day: number): GameState {
 	let next = game;
 	for (const store of [...next.stores].sort(byId)) {
 		for (const role of ['manager', 'general'] as const) {
@@ -327,10 +327,11 @@ function runStaffingPlaybook(game: GameState, ledger: BotLedger, day: number): G
 				}
 				next = hired.game;
 				record(ledger, day, 'hireStaff', 'applied', `${role} ${candidate.id}`);
-				const hire = next.staff
-					.filter((member) => member.role === role && member.assignedStoreId === null)
-					.sort(byId)[0];
-				if (hire) {
+				// The new hire is the staffer derived from the candidate id —
+				// never the first unassigned staffer, which may be an older
+				// idle employee unrelated to this hire (HPA-1199).
+				const hire = next.staff.find((member) => member.id === `staff-${candidate.id}`);
+				if (hire && hire.assignedStoreId !== store.id) {
 					const assigned = applyGameCommand(next, {
 						kind: 'assignStaff',
 						staffId: hire.id,

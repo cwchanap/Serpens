@@ -20,9 +20,16 @@ import {
 	createCityTileLookup,
 	getStoreFootprintPlacementBlockReason
 } from '$lib/game/storeFootprint';
-import type { ArchetypeId } from '$lib/game/types';
+import type { ArchetypeId, GameState, HiringCandidate, StaffMember } from '$lib/game/types';
 import type { SupplyPlannerAction } from '$lib/game/supplyPlannerActions';
-import { createFoundingGame, executeAdvisorAction, runBot, selectFoundingTile } from './bots';
+import {
+	createFoundingGame,
+	executeAdvisorAction,
+	runBot,
+	runStaffingPlaybook,
+	selectFoundingTile,
+	type BotLedger
+} from './bots';
 
 const SEED = 424_242;
 
@@ -283,5 +290,73 @@ describe('balance harness bots (HPA-502 Stage 2)', () => {
 			const { ledger } = runBot('advisor', archetypeId, SEED, 10);
 			expect(ledger.actions.some((action) => action.action.startsWith('advisor:'))).toBe(false);
 		}
+	});
+});
+
+describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
+	it('assigns the hire derived from the candidate id, not an older unassigned staffer', () => {
+		const { game: founded, tile } = createFoundingGame('convenience', SEED);
+		const store = founded.stores[0]!;
+		// Swap the founding general for an older unassigned employee: same
+		// payroll, but the store now has a general shortage while the pool
+		// holds an idle staffer whose id sorts before the new hire's.
+		const older: StaffMember = {
+			id: 'staff-aaa-older-idle',
+			name: 'Older Idle',
+			role: 'general',
+			monthlySalary: 2_900,
+			skill: 50,
+			morale: 50,
+			assignedStoreId: null,
+			hiredOnDay: founded.day,
+			level: 1,
+			xp: 0
+		};
+		const foundingGeneral = founded.staff.find(
+			(member) => member.role === 'general' && member.assignedStoreId === store.id
+		);
+		expect(foundingGeneral).toBeDefined();
+		const candidate: HiringCandidate = {
+			id: 'candidate-001',
+			name: 'Fresh Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const game: GameState = {
+			...founded,
+			staff: [...founded.staff.filter((member) => member !== foundingGeneral), older],
+			// Replace the market so the only general candidate is the injected
+			// one: its derived hire id (staff-candidate-001) must sort after the
+			// older idle's id (staff-aaa-older-idle) to expose the misassignment.
+			hiringCandidates: [candidate]
+		};
+		const ledger: BotLedger = {
+			seed: SEED,
+			archetypeId: 'convenience',
+			bot: 'retail-steady',
+			foundingTileId: tile.id,
+			foundingCash: founded.cash,
+			openings: [],
+			actions: []
+		};
+
+		const next = runStaffingPlaybook(game, ledger, game.day);
+
+		// The hire derived from the candidate id fills the store slot...
+		expect(
+			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
+		).toBe(store.id);
+		// ...and the pre-existing idle employee stays unassigned.
+		expect(next.staff.find((member) => member.id === older.id)?.assignedStoreId).toBeNull();
+		expect(
+			ledger.actions.some(
+				(action) =>
+					action.action === 'assignStaff' &&
+					action.outcome === 'applied' &&
+					action.detail === `staff-${candidate.id} -> ${store.id}`
+			)
+		).toBe(true);
 	});
 });
