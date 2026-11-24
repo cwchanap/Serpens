@@ -958,7 +958,7 @@
 	}
 	.occupied .building-heading h3 {
 		flex: 1;
-		padding-top: 18px;
+		padding-top: 20px;
 		font-size: 24px;
 		line-height: 1.1;
 	}
@@ -1217,7 +1217,7 @@
 	.occupied > .tile-facts {
 		position: absolute;
 		left: 94px;
-		top: 28px;
+		top: 14px;
 		z-index: 1;
 	}
 	.occupied > .tile-facts summary {

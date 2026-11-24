@@ -605,6 +605,9 @@
 		border-bottom: 1px solid var(--paper-edge);
 		text-align: left;
 		vertical-align: middle;
+	}
+
+	td {
 		white-space: nowrap;
 	}
 
