@@ -760,6 +760,50 @@ describe('StoreStockTable', () => {
 			.poll(() => document.activeElement?.id.startsWith(`${store.id}-stock-row-`) ?? false)
 			.toBe(false);
 	});
+
+	// UAT #6: at 1440px the store modal (min(1000px, 100%) minus 1.25rem padding)
+	// leaves 960px for the stock table; the LATEST column must stay visible
+	// instead of being cut off.
+	it('keeps the Latest column fully visible at 1440px inside the store modal', async () => {
+		expect.assertions(4);
+		const originalViewport = { width: window.innerWidth, height: window.innerHeight };
+		const host = document.createElement('div');
+		host.style.position = 'absolute';
+		host.style.top = '0';
+		host.style.left = '0';
+		host.style.width = '960px';
+		document.body.appendChild(host);
+		try {
+			await page.viewport(1440, 900);
+			render(StoreStockTable, {
+				target: host,
+				props: {
+					i18n: createI18n('en'),
+					store,
+					ordinal: 1,
+					latestReport: {
+						...latestReport,
+						productReports: store.products.map((product) =>
+							productReport(product.productId, { unitsSold: 12, demandMissed: 2 })
+						)
+					},
+					onUpdate: vi.fn()
+				}
+			});
+
+			const scroll = document.querySelector('.table-scroll') as HTMLElement;
+			const latestHeader = document.querySelector('thead th:last-child') as HTMLElement;
+			const latestCell = document.querySelector('tbody tr:last-child td:last-child') as HTMLElement;
+			expect(scroll).not.toBeNull();
+			expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
+			const containerRight = scroll.getBoundingClientRect().right;
+			expect(latestHeader.getBoundingClientRect().right).toBeLessThanOrEqual(containerRight + 1);
+			expect(latestCell.getBoundingClientRect().right).toBeLessThanOrEqual(containerRight + 1);
+		} finally {
+			host.remove();
+			await page.viewport(originalViewport.width, originalViewport.height);
+		}
+	});
 });
 
 describe('StoreStockTable recovery context', () => {

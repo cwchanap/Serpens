@@ -1195,6 +1195,112 @@ describe('IndustryTileInspector', () => {
 			.element(page.getByTestId('industry-city-inventory-material-drinks'))
 			.toHaveAttribute('src', '/assets/game/industry/materials/drinks.png');
 	});
+
+	// UAT #7: the occupied building heading (e.g. "Accessory Assembly Plant") and
+	// its tile-facts eyebrow must wrap without clipping or overlapping, at both
+	// the wide overlay width (min(400px, 100% - 7rem)) and the narrow fixed
+	// overlay (viewport - 2 × 0.5rem).
+	describe('occupied heading layout', () => {
+		function accessoryPlantSetup() {
+			const baseGame = createNewGame('convenience', 20260512);
+			const tile = baseGame.industryCities[0]!.tiles.find(
+				(candidate) => candidate.terrain === 'industrial' && !candidate.locked
+			)!;
+			const building: IndustrialBuilding = {
+				id: 'industry-building-accessory-wrap',
+				level: 1,
+				typeId: 'accessory-assembly-plant',
+				cityId: tile.cityId,
+				tileId: tile.id,
+				mapX: tile.x,
+				mapY: tile.y,
+				status: 'idle',
+				lastProduction: [],
+				producedTotal: 0,
+				importedInputTotal: 0,
+				blockedDays: 0,
+				inventory: {}
+			};
+			return { baseGame, tile, building };
+		}
+
+		async function expectTwoLineHeadingFits(
+			viewportWidth: number,
+			viewportHeight: number,
+			hostWidth: number
+		) {
+			const originalViewport = { width: window.innerWidth, height: window.innerHeight };
+			const host = document.createElement('div');
+			host.style.position = 'absolute';
+			host.style.top = '0';
+			host.style.left = '0';
+			host.style.width = `${hostWidth}px`;
+			document.body.appendChild(host);
+			try {
+				await page.viewport(viewportWidth, viewportHeight);
+				const { baseGame, tile, building } = accessoryPlantSetup();
+				renderComponent(IndustryTileInspector, {
+					target: host,
+					props: {
+						game: baseGame,
+						tile,
+						building,
+						i18n: createI18n('en'),
+						onClose: vi.fn()
+					}
+				});
+
+				const summary = document.querySelector<HTMLElement>('.occupied > .tile-facts summary');
+				const title = document.querySelector<HTMLElement>('.building-heading h3');
+				const heading = document.querySelector<HTMLElement>('.building-heading');
+				expect(summary).not.toBeNull();
+				expect(title).not.toBeNull();
+				const summaryElement = summary!;
+				const titleElement = title!;
+				const headingElement = heading!;
+
+				// Neither the eyebrow nor the title may overflow (clip) its own box.
+				expect(summaryElement.scrollWidth).toBeLessThanOrEqual(summaryElement.clientWidth);
+				expect(titleElement.scrollWidth).toBeLessThanOrEqual(titleElement.clientWidth);
+
+				// The two-line title stays inside the heading container.
+				const titleRect = titleElement.getBoundingClientRect();
+				const headingRect = headingElement.getBoundingClientRect();
+				const contained =
+					titleRect.top >= headingRect.top - 0.5 &&
+					titleRect.left >= headingRect.left - 0.5 &&
+					titleRect.right <= headingRect.right + 0.5 &&
+					titleRect.bottom <= headingRect.bottom + 0.5;
+				expect(contained).toBe(true);
+
+				const titleStyle = getComputedStyle(titleElement);
+				const lineHeight =
+					parseFloat(titleStyle.lineHeight) || parseFloat(titleStyle.fontSize) * 1.1;
+				const textBlockHeight = titleElement.clientHeight - parseFloat(titleStyle.paddingTop);
+				expect(textBlockHeight).toBeGreaterThanOrEqual(lineHeight * 2 - 1);
+
+				// The eyebrow line sits fully above the title's first text line.
+				const summaryRect = summaryElement.getBoundingClientRect();
+				const titleTextTop = titleRect.top + parseFloat(titleStyle.paddingTop);
+				expect(summaryRect.bottom).toBeLessThanOrEqual(titleTextTop + 0.5);
+			} finally {
+				host.remove();
+				await page.viewport(originalViewport.width, originalViewport.height);
+			}
+			expect(window.innerWidth).toBe(originalViewport.width);
+			expect(window.innerHeight).toBe(originalViewport.height);
+		}
+
+		it('wraps the Accessory Assembly Plant heading below its eyebrow at 1440px', async () => {
+			expect.assertions(9);
+			await expectTwoLineHeadingFits(1440, 900, 400);
+		});
+
+		it('wraps the Accessory Assembly Plant heading below its eyebrow at 360px', async () => {
+			expect.assertions(9);
+			await expectTwoLineHeadingFits(360, 800, 344);
+		});
+	});
 });
 
 function render(...args: Parameters<typeof renderComponent<typeof IndustryTileInspector>>) {
