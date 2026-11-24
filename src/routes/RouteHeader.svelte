@@ -1,10 +1,11 @@
 <script lang="ts">
 	import AudioSettings from '$lib/components/game/AudioSettings.svelte';
 	import TopBar from '$lib/components/game/TopBar.svelte';
+	import { getSupportedStoreChainCategories } from '$lib/game/productChainGraph';
 	import type { AudioPreferences } from '$lib/audio/audioPreferences';
 	import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
-	import type { GameState } from '$lib/game/types';
+	import type { GameState, MaterialId } from '$lib/game/types';
 	import type { I18nBundle, SupportedLocale } from '$lib/i18n';
 	import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
 	import type { Snippet } from 'svelte';
@@ -57,6 +58,19 @@
 	const industryInventory = $derived(
 		game?.cityInventories.find((inventory) => inventory.cityId === industryCityId)?.materials ?? {}
 	);
+	// Header inventory readouts lead with the active stores' chain materials
+	// (most-stocked first), so an electronics company no longer sees the
+	// grain/flour/oilseeds defaults.
+	const prioritizedMaterialIds = $derived.by(() => {
+		const ids: MaterialId[] = [];
+		for (const store of game?.stores ?? []) {
+			for (const category of getSupportedStoreChainCategories(store)) {
+				const materialId = category.productionMaterialId;
+				if (materialId && !ids.includes(materialId)) ids.push(materialId);
+			}
+		}
+		return ids.sort((a, b) => (industryInventory[b] ?? 0) - (industryInventory[a] ?? 0));
+	});
 </script>
 
 <TopBar
@@ -66,6 +80,7 @@
 	cash={game?.cash ?? null}
 	cashHistory={game?.reports.slice(-14).map((report) => report.cashAfter) ?? []}
 	{industryInventory}
+	{prioritizedMaterialIds}
 	{alerts}
 	{i18n}
 	{activeLocale}

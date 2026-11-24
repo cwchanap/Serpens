@@ -6,7 +6,7 @@ import { MANAGEMENT_PANEL_SHORTCUT_KEY, type ManagementPanelId } from '$lib/game
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import { simulateDay } from '$lib/game/simulateDay';
 import { createNewGame } from '$lib/game/state';
-import type { GameState } from '$lib/game/types';
+import type { ArchetypeId, GameState } from '$lib/game/types';
 import { createI18n, type I18nBundle, type SupportedLocale } from '$lib/i18n';
 import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
 import { createFixtureScenarioRun } from '$lib/persistence/scenarioRepository.testUtils';
@@ -38,8 +38,8 @@ function menuFor(i18n: I18nBundle): ManagementPanelMenuItem[] {
 }
 
 /** Deterministic live game with `extraDays` simulated closes (reports follow). */
-function headerGame(extraDays: number): GameState {
-	let game = createNewGame('convenience', 20260830);
+function headerGame(extraDays: number, archetype: ArchetypeId = 'convenience'): GameState {
+	let game = createNewGame(archetype, 20260830);
 	for (let day = 0; day < extraDays; day += 1) game = simulateDay(game);
 	return game;
 }
@@ -189,6 +189,10 @@ function mountHeader(live: HeaderLive = baseLive(), scenario = scenarioPresentat
 
 const rootGameMenuOpen = () => page.getByTestId('root-game-menu-open');
 const rootAlertsMenuOpen = () => page.getByTestId('root-alerts-menu-open');
+const readoutLabels = (): Array<string | null> =>
+	Array.from(document.querySelectorAll('.inventory-count')).map((node) =>
+		node.getAttribute('aria-label')
+	);
 const menuTrigger = () => page.getByTestId('game-menu-trigger');
 const menuPopover = () => page.getByRole('dialog');
 const alertsBell = () => page.getByRole('button', { name: /alerts|通知/i });
@@ -228,10 +232,11 @@ describe('RouteHeader', () => {
 			.toHaveTextContent(live.i18n.format.currency(game2.cash));
 		await vi.waitFor(() => expect(trendPoints()).not.toBe(initialTrend));
 
-		// Industry view swaps the day ticker for the selected city's inventory.
+		// Industry view swaps the day ticker for the selected city's inventory,
+		// led by the founding convenience store's chain materials.
 		live.activeMapView = 'industry';
 		mounted.sync();
-		await expect.element(page.getByLabelText('Grain: 120')).toBeVisible();
+		await expect.element(page.getByLabelText('Bottled Water: 0')).toBeVisible();
 		await expect.element(page.getByLabelText(`Day ${game2.day}`)).not.toBeInTheDocument();
 
 		// The inventory follows the selected industry city id.
@@ -320,6 +325,22 @@ describe('RouteHeader', () => {
 		await expect.element(rootGameMenuOpen()).toHaveTextContent('false');
 		expect(await menuPopover().elements()).toHaveLength(0);
 		expect(popover!.contains(document.activeElement)).toBe(false);
+	});
+
+	it("prioritizes an electronics company's chain materials over grain/flour/oilseeds", async () => {
+		const live = baseLive({
+			game: {
+				...headerGame(1, 'electronics'),
+				cityInventories: [{ cityId: 'industry-city', materials: { sugar: 40, water: 2 } }]
+			},
+			activeMapView: 'industry'
+		});
+		mountHeader(live);
+
+		// The electronics store's chain material leads even at zero stock; the
+		// remaining slots show actual inventory, never the grain defaults.
+		await expect.element(page.getByLabelText('Electronic Accessories: 0')).toBeVisible();
+		expect(readoutLabels()).toEqual(['Electronic Accessories: 0', 'Sugar: 40', 'Water: 2']);
 	});
 
 	it('keeps scenario and sandbox menu actions scoped with the audio row after them', async () => {

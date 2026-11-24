@@ -14,7 +14,8 @@ import type {
 	City,
 	GameState,
 	IndustryCity,
-	IndustrialBuildingTypeId
+	IndustrialBuildingTypeId,
+	ProductId
 } from '$lib/game/types';
 import type { ScenarioDefinition } from '$lib/scenarios/types';
 import { isLiveScenarioContentAllowed } from './scenarioRoute';
@@ -187,6 +188,19 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 			? getAvailableMaterialIds(options.getGame() ?? options.getFallback())
 			: []
 	);
+	// Quick build-menu chips mirror the player's actual store catalogs
+	// (store order, deduped); the menu's own defaults cover the no-store case.
+	const storeProductIds = $derived.by(() => {
+		const game = options.getGame();
+		if (!game) return [];
+		const ids: ProductId[] = [];
+		for (const store of game.stores) {
+			for (const product of store.products) {
+				if (!ids.includes(product.productId)) ids.push(product.productId);
+			}
+		}
+		return ids;
+	});
 	const menuDisabledReason = $derived(
 		options.getDisabledReason
 			? options.getDisabledReason()
@@ -374,6 +388,9 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 		},
 		get availableMaterialIds() {
 			return availableMaterialIds;
+		},
+		get storeProductIds() {
+			return storeProductIds;
 		},
 		get industryLockedReason() {
 			return industryLockedReason;

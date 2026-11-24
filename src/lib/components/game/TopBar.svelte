@@ -18,6 +18,8 @@
 		cash: number | null;
 		cashHistory?: number[];
 		industryInventory?: CityInventory['materials'];
+		/** Store-derived chain materials shown before the plain inventory order. */
+		prioritizedMaterialIds?: MaterialId[];
 		alerts: LocalizedGameAlert[];
 		i18n: I18nBundle;
 		activeLocale: SupportedLocale;
@@ -37,6 +39,7 @@
 		cash,
 		cashHistory = [],
 		industryInventory = {},
+		prioritizedMaterialIds = [],
 		alerts,
 		i18n,
 		activeLocale,
@@ -52,12 +55,11 @@
 	const inventoryReadouts = $derived(
 		[
 			...new Set<MaterialId>([
+				...prioritizedMaterialIds,
 				...(Object.keys(industryInventory) as MaterialId[]).sort(
 					(a, b) => (industryInventory[b] ?? 0) - (industryInventory[a] ?? 0) || a.localeCompare(b)
 				),
-				'grain',
-				'flour',
-				'oilseeds'
+				...(prioritizedMaterialIds.length === 0 ? (['grain', 'flour', 'oilseeds'] as const) : [])
 			])
 		].slice(0, 3)
 	);
