@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveEffectivePolicy, setPolicyOverride } from './policyInheritance';
+import { DEFAULT_POLICY } from './state';
 import { MATERIALS, PRODUCTION_RECIPES } from './industry';
 import { getProductDefinition } from './products';
 import { buildSupplyPlan } from './supplyPlannerActions';
@@ -349,6 +350,29 @@ describe('supply planner snapshot', () => {
 		expect(row.effectiveDemandPerDay).toBe(
 			Math.min(row.potentialDemandPerDay, row.replenishmentCeilingPerDay)
 		);
+	});
+
+	it('scales the refill ceiling and import cost by the store effective policy', () => {
+		expect.assertions(6);
+		// Stored Par target 70 → lean effective round(70 × 0.75) = 53,
+		// generous effective round(70 × 1.25) = 88.
+		const lean = readySnapshot(
+			plannerGame([product('bottled-water')], {
+				policy: { ...DEFAULT_POLICY, inventory: 'lean' }
+			})
+		).demandContributors.find((item) => item.retailCityId === 'harbor-city')!;
+		const generous = readySnapshot(
+			plannerGame([product('bottled-water')], {
+				policy: { ...DEFAULT_POLICY, inventory: 'generous' }
+			})
+		).demandContributors.find((item) => item.retailCityId === 'harbor-city')!;
+		const importCost = getProductDefinition('bottled-water').importCost;
+
+		expect(lean.replenishmentCeilingPerDay).toBeCloseTo(53 / REPLENISHMENT_INTERVAL_DAYS);
+		expect(generous.replenishmentCeilingPerDay).toBeCloseTo(88 / REPLENISHMENT_INTERVAL_DAYS);
+		// Per-unit import cost is unchanged; only the scaled ceiling moves.
+		expect(lean.retailImportCostPerUnit).toBeCloseTo(importCost);
+		expect(generous.retailImportCostPerUnit).toBeCloseTo(importCost);
 	});
 
 	it('keeps uniform-policy planner potential demand at its baseline', () => {

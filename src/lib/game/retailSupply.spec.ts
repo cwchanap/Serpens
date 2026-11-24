@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { createNewGame } from './state';
+import { resolveBrandEconomics } from './brands';
+import { MATERIALS } from './industry';
+import { getProductDefinition } from './products';
+import { simulateDay } from './simulateDay';
 import {
 	applyWeeklyReplenishment,
 	getNextReplenishmentCheckDay,
@@ -19,7 +23,8 @@ import type {
 	StoreProduct
 } from './types';
 import { createOpenedMultiCityFixture } from './cityInventory.testUtils';
-import { getStoreProductStock } from './stock';
+import { resolveEffectivePolicy } from './policyInheritance';
+import { getStoreProductStock, type EffectivePolicyByStoreId } from './stock';
 import { openWorldCity } from './world';
 
 const scenarioSource: SimulationRuleSource = {
@@ -54,6 +59,16 @@ function withOneReplenishmentProduct(game: GameState): GameState {
 
 function withIndustrySnacks(game: GameState, snacks: number): GameState {
 	return withIndustryMaterials(game, { snacks });
+}
+
+/** Per-store policy resolution for callers without a simulate-day map. */
+function effectivePolicyMap(game: GameState): EffectivePolicyByStoreId {
+	return new Map(
+		game.stores.map((store) => [
+			store.id,
+			resolveEffectivePolicy(game, { kind: 'store', storeId: store.id }).values
+		])
+	);
 }
 
 function withIndustryMaterials(
@@ -336,9 +351,16 @@ describe('weekly retail replenishment', () => {
 			stores: [{ ...base.stores[0]!, cityId: 'industry-city' }]
 		};
 
-		expect(() => applyWeeklyReplenishment({ game, storeReports: new Map() })).toThrow(
-			/city ownership/i
-		);
+		// The deliberately invalid store cannot be policy-resolved at the
+		// caller; the map value is irrelevant because the ownership assertion
+		// fires before any store is read.
+		expect(() =>
+			applyWeeklyReplenishment({
+				game,
+				effectivePolicyByStoreId: new Map([[game.stores[0]!.id, game.policy]]),
+				storeReports: new Map()
+			})
+		).toThrow(/city ownership/i);
 	});
 
 	test.each([
@@ -444,7 +466,11 @@ describe('weekly retail replenishment', () => {
 				supplyCityId: assignment
 			}))
 		};
-		const result = applyWeeklyReplenishment({ game: assigned, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game: assigned,
+			effectivePolicyByStoreId: effectivePolicyMap(assigned),
+			storeReports: new Map()
+		});
 		const store = result.stores[0]!;
 		const report = result.productReports.get(store.id)![0]!;
 		const inventory = result.cityInventories!.find(
@@ -470,7 +496,11 @@ describe('weekly retail replenishment', () => {
 			retailSupplyAssignments: []
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const report = result.productReports.get(game.stores[0]!.id)![0]!;
 
 		expect(report.warehouseUnits).toBe(0);
@@ -493,7 +523,11 @@ describe('weekly retail replenishment', () => {
 			cityInventories: []
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const report = result.productReports.get(game.stores[0]!.id)![0]!;
 
 		expect(report.warehouseUnits).toBe(0);
@@ -545,7 +579,11 @@ describe('weekly retail replenishment', () => {
 			]
 		]);
 
-		const result = applyWeeklyReplenishment({ game, storeReports });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports
+		});
 		const report = result.productReports.get(storeId)![0]!;
 
 		expect(report.unitsSold).toBe(2);
@@ -585,7 +623,12 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map(), rules });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map(),
+			rules
+		});
 		const report = result.productReports.get(game.stores[0]!.id)![0]!;
 
 		expect(report.warehouseUnits).toBe(12);
@@ -651,7 +694,12 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map(), rules });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map(),
+			rules
+		});
 		const report = result.productReports.get(game.stores[0]!.id)![0]!;
 
 		expect(report.brandId).toBe('budget-bay');
@@ -682,7 +730,11 @@ describe('weekly retail replenishment', () => {
 				}
 			]
 		};
-		const input = { game, storeReports: new Map() };
+		const input = {
+			game,
+			storeReports: new Map(),
+			effectivePolicyByStoreId: effectivePolicyMap(game)
+		};
 
 		expect(applyWeeklyReplenishment(input)).toEqual(
 			applyWeeklyReplenishment({ ...input, rules: DEFAULT_SIMULATION_RULES })
@@ -721,7 +773,12 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map(), rules });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map(),
+			rules
+		});
 
 		expect(result.productReports.get(game.stores[0]!.id)![0]!.importSpend).toBe(50);
 	});
@@ -747,7 +804,11 @@ describe('weekly retail replenishment', () => {
 				}
 			]
 		};
-		const input = { game, storeReports: new Map() };
+		const input = {
+			game,
+			storeReports: new Map(),
+			effectivePolicyByStoreId: effectivePolicyMap(game)
+		};
 		const rules: SimulationRules = {
 			importCostMultipliers: [
 				{
@@ -787,7 +848,11 @@ describe('weekly retail replenishment', () => {
 			stores: storeIds.map((storeId) => createReplenishmentStore(base, storeId, 'harbor-city'))
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const first = result.productReports.get('store-2')![0]!;
 		const second = result.productReports.get('store-10')![0]!;
 
@@ -819,7 +884,11 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const reports = new Map(
 			[...result.productReports.entries()].map(([storeId, productReports]) => [
 				storeId,
@@ -866,7 +935,11 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const storeId = game.stores[0]!.id;
 
 		expect(result.stores[0]!.products.map((product) => product.productId)).toEqual([
@@ -906,7 +979,11 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 		const report = result.productReports.get(game.stores[0]!.id)![0]!;
 
 		expect(getStoreProductStock(result.stores[0]!.products[0]!)).toBe(25);
@@ -939,7 +1016,11 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 
 		expect(getStoreProductStock(result.stores[0]!.products[0]!)).toBe(30);
 		expect(result.importSpend).toBe(0);
@@ -969,7 +1050,11 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 
 		expect(getStoreProductStock(result.stores[0]!.products[0]!)).toBe(4);
 		expect(result.importSpend).toBe(0);
@@ -998,10 +1083,167 @@ describe('weekly retail replenishment', () => {
 			]
 		};
 
-		const result = applyWeeklyReplenishment({ game, storeReports: new Map() });
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
 
 		expect(getStoreProductStock(result.stores[0]!.products[0]!)).toBe(5);
 		expect(result.importSpend).toBe(0);
 		expect(result.productReports.size).toBe(0);
+	});
+});
+
+// HPA-1199 UAT #1 step 2: the inventory policy scales the effective reorder
+// threshold and target at read time; stored Par values are never rewritten.
+describe('policy-scaled effective stock levels', () => {
+	// Stock 4 sits below every policy's effective threshold for this fixture
+	// (lean round(10 × 0.75) = 8), so all three policies trigger on day 7.
+	function gameWithPolicy(inventory: 'lean' | 'balanced' | 'generous', seed = 292_601): GameState {
+		const base = withOneReplenishmentProduct(createNewGame('convenience', seed));
+		return { ...base, policy: { ...base.policy, inventory } };
+	}
+
+	function refilled(game: GameState): {
+		product: StoreProduct;
+		report: DailyProductReport;
+		importSpend: number;
+	} {
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+		return {
+			product: result.stores[0]!.products[0]!,
+			report: result.productReports.get(result.stores[0]!.id)![0]!,
+			importSpend: result.importSpend
+		};
+	}
+
+	test('refill quantity and report follow lean < balanced < generous effective targets', () => {
+		expect.assertions(8);
+		const lean = refilled(gameWithPolicy('lean'));
+		const balanced = refilled(gameWithPolicy('balanced'));
+		const generous = refilled(gameWithPolicy('generous'));
+
+		// Effective targets: round(25 × 0.75) = 19, 25, round(25 × 1.25) = 31.
+		expect(getStoreProductStock(lean.product)).toBe(19);
+		expect(getStoreProductStock(balanced.product)).toBe(25);
+		expect(getStoreProductStock(generous.product)).toBe(31);
+		expect(getStoreProductStock(lean.product)).toBeLessThan(getStoreProductStock(balanced.product));
+		expect(getStoreProductStock(balanced.product)).toBeLessThan(
+			getStoreProductStock(generous.product)
+		);
+
+		// The report claims the ACTUAL post-refill stock, not the stored Par target.
+		expect(lean.report.endingStock).toBe(19);
+		expect(balanced.report.endingStock).toBe(25);
+		expect(generous.report.endingStock).toBe(31);
+	});
+
+	test('trigger uses the effective threshold: stock in the lean/par gap skips lean refills', () => {
+		expect.assertions(3);
+		// Stock 9: below the balanced threshold (10) but at/above lean's 8.
+		function withStock(inventory: 'lean' | 'balanced'): GameState {
+			const base = gameWithPolicy(inventory);
+			return {
+				...base,
+				stores: [
+					{
+						...base.stores[0]!,
+						products: [{ ...base.stores[0]!.products[0]!, lots: [{ receivedDay: 1, quantity: 9 }] }]
+					}
+				]
+			};
+		}
+
+		const lean = applyWeeklyReplenishment({
+			game: withStock('lean'),
+			effectivePolicyByStoreId: effectivePolicyMap(withStock('lean')),
+			storeReports: new Map()
+		});
+		const balanced = applyWeeklyReplenishment({
+			game: withStock('balanced'),
+			effectivePolicyByStoreId: effectivePolicyMap(withStock('balanced')),
+			storeReports: new Map()
+		});
+
+		expect(getStoreProductStock(lean.stores[0]!.products[0]!)).toBe(9);
+		expect(lean.productReports.size).toBe(0);
+		expect(getStoreProductStock(balanced.stores[0]!.products[0]!)).toBe(25);
+	});
+
+	test('per-store scoped policies refill each store to its own effective target', () => {
+		expect.assertions(4);
+		const single = withOneReplenishmentProduct(
+			withIndustrySnacks(createNewGame('convenience', 292_602), 100)
+		);
+		const game: GameState = {
+			...single,
+			stores: [single.stores[0]!, { ...single.stores[0]!, id: 'store-2', name: 'store-2' }],
+			policy: { ...single.policy, inventory: 'lean' },
+			policyOverrides: [
+				{ scope: { kind: 'store', storeId: 'store-2' }, values: { inventory: 'generous' } }
+			]
+		};
+
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+		const store1 = result.stores.find((store) => store.id === 'store-1')!;
+		const store2 = result.stores.find((store) => store.id === 'store-2')!;
+
+		expect(getStoreProductStock(store1.products[0]!)).toBe(19);
+		expect(getStoreProductStock(store2.products[0]!)).toBe(31);
+		// Neither store's stored Par base was rewritten by its policy.
+		expect(store1.products[0]!.targetStock).toBe(25);
+		expect(store2.products[0]!.targetStock).toBe(25);
+	});
+
+	test('city-supply fallback and FIFO accounting stay intact under scaled quantities', () => {
+		expect.assertions(5);
+		// Only 10 snacks sit in the industry-city warehouse; generous needs 27,
+		// so the shortfall imports and the spend follows the ACTUAL shortage.
+		const game = gameWithPolicy('generous', 292_603);
+		const withShortCity = withIndustrySnacks(game, 10);
+		const result = applyWeeklyReplenishment({
+			game: withShortCity,
+			effectivePolicyByStoreId: effectivePolicyMap(withShortCity),
+			storeReports: new Map()
+		});
+		const report = result.productReports.get(result.stores[0]!.id)![0]!;
+		const unitCost = resolveBrandEconomics(
+			getProductDefinition('snacks'),
+			'common-ground'
+		).unitCost;
+
+		expect(report.warehouseUnits).toBe(10);
+		expect(report.importedUnits).toBe(17);
+		expect(report.warehouseValue).toBe(10 * MATERIALS.snacks.localValue);
+		expect(report.importSpend).toBe(17 * unitCost);
+		expect(result.importSpend).toBe(17 * unitCost);
+	});
+
+	test('policy scaling never draws RNG: identical seeds keep identical rngState', () => {
+		expect.assertions(2);
+		function runEightDays(inventory: 'lean' | 'balanced' | 'generous'): GameState {
+			let game = gameWithPolicy(inventory, 202_605_03);
+			for (let index = 0; index < 8; index += 1) {
+				game = simulateDay(game);
+			}
+			return game;
+		}
+
+		const first = runEightDays('balanced');
+		const second = runEightDays('balanced');
+		const generous = runEightDays('generous');
+
+		expect(second.rngState).toBe(first.rngState);
+		// Even across inventory policies the draw sequence is untouched.
+		expect(generous.rngState).toBe(first.rngState);
 	});
 });

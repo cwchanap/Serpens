@@ -223,6 +223,7 @@ export function simulateDay(
 		? applyWeeklyReplenishment({
 				game: stockGame,
 				storeReports: citySales.productReports,
+				effectivePolicyByStoreId,
 				rules: mergedRules
 			})
 		: {

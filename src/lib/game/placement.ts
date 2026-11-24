@@ -24,6 +24,7 @@ import { REPLENISHMENT_INTERVAL_DAYS } from './retailSupply';
 import {
 	buildCityDemandPools,
 	consumeStoreProductStock,
+	getEffectiveStockLevels,
 	getEligibleProductSellers,
 	getStoreProductStock,
 	priceDemandMultiplier,
@@ -403,15 +404,14 @@ export function estimateOpeningForEntrant(input: {
 			const soldProduct = consumeStoreProductStock(aging.product, unitsSold);
 			const remainingLots = soldProduct.lots;
 
-			// End-of-day engine replenishment: below the reorder threshold on a
-			// 7th-day check, the stock tops up to target before tomorrow.
+			// End-of-day engine replenishment: below the effective reorder
+			// threshold on a 7th-day check, the stock tops up to the effective
+			// target before tomorrow.
 			const stockAfterSales = getStoreProductStock(soldProduct);
+			const effective = getEffectiveStockLevels(model.product, policy.inventory);
 
-			if (
-				day % REPLENISHMENT_INTERVAL_DAYS === 0 &&
-				stockAfterSales < model.product.reorderThreshold
-			) {
-				const neededUnits = Math.max(0, model.product.targetStock - stockAfterSales);
+			if (day % REPLENISHMENT_INTERVAL_DAYS === 0 && stockAfterSales < effective.reorderThreshold) {
+				const neededUnits = Math.max(0, effective.targetStock - stockAfterSales);
 
 				if (neededUnits > 0) remainingLots.push({ receivedDay: day, quantity: neededUnits });
 			}

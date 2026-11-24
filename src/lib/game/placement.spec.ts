@@ -945,6 +945,42 @@ describe('estimateOpeningRevenue', () => {
 		);
 		expect(contested.projectedDailyRevenue).toBeLessThan(baseline.projectedDailyRevenue);
 	});
+
+	test('the forecast refills to the entrant effective inventory policy (HPA-1199 step 2)', () => {
+		// Demand-saturated regime: revenue is stock capped, so a higher effective
+		// refill target expresses directly as more units sold across the window
+		// (which crosses the day-7 engine refill check).
+		const city = makeDemandBoundCity({ demand: 30, footTraffic: 300, customerFit: 150 });
+		const game = found('convenience', city);
+		const tile = city.tiles.find(
+			(candidate) =>
+				candidate.id !== game.stores[0]!.tileId &&
+				isRetailFootprintAvailable(city, candidate, game.stores)
+		)!;
+		const estimateFor = (inventory: 'lean' | 'balanced' | 'generous') =>
+			estimateOpeningRevenue({
+				game: { ...game, policy: { ...game.policy, inventory } },
+				city,
+				tileId: tile.id,
+				archetypeId: 'convenience',
+				seed: SEED
+			});
+
+		const lean = estimateFor('lean');
+		const balanced = estimateFor('balanced');
+		const generous = estimateFor('generous');
+
+		// The founding lot is the stored Par base — policy never rewrites it.
+		expect(lean.perProduct[0]!.initialStockUnits).toBe(balanced.perProduct[0]!.initialStockUnits);
+		expect(generous.perProduct[0]!.initialStockUnits).toBe(
+			balanced.perProduct[0]!.initialStockUnits
+		);
+		const totalSold = (estimate: ReturnType<typeof estimateOpeningRevenue>) =>
+			estimate.perProduct.reduce((sum, product) => sum + product.unitsSold, 0);
+		expect(totalSold(lean)).toBeLessThan(totalSold(balanced));
+		expect(totalSold(balanced)).toBeLessThan(totalSold(generous));
+		expect(generous.projectedDailyRevenue).toBeGreaterThan(lean.projectedDailyRevenue);
+	});
 });
 
 describe('estimateOpeningForEntrant', () => {
