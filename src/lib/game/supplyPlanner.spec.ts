@@ -353,23 +353,29 @@ describe('supply planner snapshot', () => {
 	});
 
 	it('scales the refill ceiling and import cost by the store effective policy', () => {
-		expect.assertions(6);
-		// Stored Par target 70 → lean effective round(70 × 0.75) = 53,
-		// generous effective round(70 × 1.25) = 88.
-		const lean = readySnapshot(
-			plannerGame([product('bottled-water')], {
-				policy: { ...DEFAULT_POLICY, inventory: 'lean' }
-			})
-		).demandContributors.find((item) => item.retailCityId === 'harbor-city')!;
-		const generous = readySnapshot(
-			plannerGame([product('bottled-water')], {
-				policy: { ...DEFAULT_POLICY, inventory: 'generous' }
-			})
-		).demandContributors.find((item) => item.retailCityId === 'harbor-city')!;
-		const importCost = getProductDefinition('bottled-water').importCost;
+		expect.assertions(9); // readySnapshot asserts readiness once per policy (×3) + 6 below
+		// Comparable fixture shared with the refill spec (snacks, stored Par
+		// 10/25, pre-refill stock 4): the effective targets are 19/25/31, so
+		// the seven-day ceilings must be the SAME quantities ÷ 7.
+		const ceilingFor = (inventory: 'lean' | 'balanced' | 'generous') =>
+			readySnapshot(
+				plannerGame(
+					[product('snacks', { reorderThreshold: 10, targetStock: 25, initialQuantity: 4 })],
+					{ policy: { ...DEFAULT_POLICY, inventory } }
+				),
+				{ retailCityId: 'harbor-city', productId: 'snacks' }
+			).demandContributors.find((item) => item.retailCityId === 'harbor-city')!;
+		const lean = ceilingFor('lean');
+		const balanced = ceilingFor('balanced');
+		const generous = ceilingFor('generous');
+		const importCost = getProductDefinition('snacks').importCost;
 
-		expect(lean.replenishmentCeilingPerDay).toBeCloseTo(53 / REPLENISHMENT_INTERVAL_DAYS);
-		expect(generous.replenishmentCeilingPerDay).toBeCloseTo(88 / REPLENISHMENT_INTERVAL_DAYS);
+		expect(lean.replenishmentCeilingPerDay).toBeCloseTo(19 / REPLENISHMENT_INTERVAL_DAYS);
+		expect(balanced.replenishmentCeilingPerDay).toBeCloseTo(25 / REPLENISHMENT_INTERVAL_DAYS);
+		expect(generous.replenishmentCeilingPerDay).toBeCloseTo(31 / REPLENISHMENT_INTERVAL_DAYS);
+		expect(generous.effectiveDemandPerDay).toBe(
+			Math.min(generous.potentialDemandPerDay, generous.replenishmentCeilingPerDay)
+		);
 		// Per-unit import cost is unchanged; only the scaled ceiling moves.
 		expect(lean.retailImportCostPerUnit).toBeCloseTo(importCost);
 		expect(generous.retailImportCostPerUnit).toBeCloseTo(importCost);

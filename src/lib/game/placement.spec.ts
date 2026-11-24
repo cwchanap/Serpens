@@ -29,6 +29,7 @@ import type {
 	MarketCompetitor,
 	NeighborhoodId,
 	Store,
+	StoreProduct,
 	TerrainId
 } from './types';
 import { systemDecision } from './testHelpers';
@@ -947,9 +948,12 @@ describe('estimateOpeningRevenue', () => {
 	});
 
 	test('the forecast refills to the entrant effective inventory policy (HPA-1199 step 2)', () => {
-		// Demand-saturated regime: revenue is stock capped, so a higher effective
-		// refill target expresses directly as more units sold across the window
-		// (which crosses the day-7 engine refill check).
+		expect.assertions(6);
+		// Comparable fixture shared with the refill/planner specs: snacks with
+		// stored Par 10/25 and pre-refill stock 4, in a demand-saturated city.
+		// Stock sells out before each check day, so the day-7 engine refill IS
+		// the effective target 19/25/31 — snacks have no waste/shrink and the
+		// day-14 refill stays unsold, so unitsSold = initialStock + day7 refill.
 		const city = makeDemandBoundCity({ demand: 30, footTraffic: 300, customerFit: 150 });
 		const game = found('convenience', city);
 		const tile = city.tiles.find(
@@ -957,29 +961,46 @@ describe('estimateOpeningRevenue', () => {
 				candidate.id !== game.stores[0]!.tileId &&
 				isRetailFootprintAvailable(city, candidate, game.stores)
 		)!;
-		const estimateFor = (inventory: 'lean' | 'balanced' | 'generous') =>
-			estimateOpeningRevenue({
-				game: { ...game, policy: { ...game.policy, inventory } },
+		const fixtureProduct: StoreProduct = {
+			productId: 'snacks',
+			brandId: 'common-ground',
+			lots: [{ receivedDay: 1, quantity: 4 }],
+			reorderThreshold: 10,
+			targetStock: 25,
+			sellingPrice: 8
+		};
+		const estimateFor = (inventory: 'lean' | 'balanced' | 'generous') => {
+			const base = projectExpansionEntrant(game, tile, 'convenience');
+			const entrant = { ...base.entrant, products: [fixtureProduct] };
+			const entrantGame: GameState = {
+				...base.entrantGame,
+				policy: { ...base.entrantGame.policy, inventory },
+				stores: [entrant]
+			};
+			return estimateOpeningForEntrant({
+				entrantGame,
+				entrant,
 				city,
-				tileId: tile.id,
-				archetypeId: 'convenience',
-				seed: SEED
+				tile,
+				archetypeId: 'convenience'
 			});
+		};
 
 		const lean = estimateFor('lean');
 		const balanced = estimateFor('balanced');
 		const generous = estimateFor('generous');
 
 		// The founding lot is the stored Par base — policy never rewrites it.
-		expect(lean.perProduct[0]!.initialStockUnits).toBe(balanced.perProduct[0]!.initialStockUnits);
-		expect(generous.perProduct[0]!.initialStockUnits).toBe(
-			balanced.perProduct[0]!.initialStockUnits
-		);
-		const totalSold = (estimate: ReturnType<typeof estimateOpeningRevenue>) =>
-			estimate.perProduct.reduce((sum, product) => sum + product.unitsSold, 0);
-		expect(totalSold(lean)).toBeLessThan(totalSold(balanced));
-		expect(totalSold(balanced)).toBeLessThan(totalSold(generous));
-		expect(generous.projectedDailyRevenue).toBeGreaterThan(lean.projectedDailyRevenue);
+		expect(lean.perProduct[0]!.initialStockUnits).toBe(4);
+		expect(balanced.perProduct[0]!.initialStockUnits).toBe(4);
+		expect(generous.perProduct[0]!.initialStockUnits).toBe(4);
+		// The SAME refill quantity the refill and planner specs pin for this
+		// stored base comes out of the forecast's own day-7 engine check.
+		const day7Refill = (estimate: ReturnType<typeof estimateOpeningRevenue>) =>
+			estimate.perProduct[0]!.unitsSold - estimate.perProduct[0]!.initialStockUnits;
+		expect(day7Refill(lean)).toBe(19);
+		expect(day7Refill(balanced)).toBe(25);
+		expect(day7Refill(generous)).toBe(31);
 	});
 });
 

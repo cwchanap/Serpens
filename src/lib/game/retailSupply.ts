@@ -207,10 +207,17 @@ export function applyWeeklyReplenishment(
 				}
 
 				importSpend += spend;
-				// Report the ACTUAL post-refill stock (previously the Par target,
-				// which over-claimed once refills scale by policy).
+				// Build the updated product first: the safe-integer bound in
+				// getEffectiveStockLevels keeps neededUnits within the FIFO
+				// headroom (target - stock <= MAX_SAFE_INTEGER - stock), so the
+				// lot writer never clamps and the report can derive the ACTUAL
+				// post-refill stock from what entered instead of over-claiming.
+				const updatedProduct = addStoreProductStockLot(product, {
+					receivedDay: input.game.day,
+					quantity: neededUnits
+				});
 				mergeReplenishmentReport(productReports, store.id, productDefinition, {
-					endingStock: stock + neededUnits,
+					endingStock: getStoreProductStock(updatedProduct),
 					warehouseUnits: replenishment.warehouseUnits,
 					warehouseValue: replenishment.warehouseValue,
 					importedUnits: replenishment.importedUnits,
@@ -220,10 +227,7 @@ export function applyWeeklyReplenishment(
 					brandId: product.brandId
 				});
 
-				return addStoreProductStockLot(product, {
-					receivedDay: input.game.day,
-					quantity: neededUnits
-				});
+				return updatedProduct;
 			});
 
 			updatedStores.set(store.id, {

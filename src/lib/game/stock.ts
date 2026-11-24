@@ -80,22 +80,28 @@ export interface EffectiveStockLevels {
 /**
  * Policy-effective reorder threshold and target for one product, derived from
  * the stored Par base without mutating it. Both levels scale with the SAME
- * factor (balanced reads the base verbatim), use the shared deterministic
- * rounding, and are normalized to threshold >= 0 and target >= threshold.
- * Stored levels are finite by construction (updateStoreProduct + saveCodec
- * validation), so scaled outputs are finite for the whole real domain.
+ * factor, use the shared deterministic rounding, and are normalized to
+ * threshold >= 0 and target >= threshold. `balanced` returns the stored base
+ * VERBATIM (no rounding): codec-admitted fractional thresholds (e.g. 0.4)
+ * must keep triggering exactly as before policy scaling existed. Stored
+ * levels are finite by construction (updateStoreProduct + saveCodec
+ * validation), so scaled outputs are finite for the whole real domain; they
+ * are additionally bounded to Number.MAX_SAFE_INTEGER so no policy can order
+ * more units than addStoreProductStockLot's FIFO headroom can hold.
  */
 export function getEffectiveStockLevels(
 	product: Pick<StoreProduct, 'reorderThreshold' | 'targetStock'>,
 	inventoryPolicy: CompanyPolicy['inventory']
 ): EffectiveStockLevels {
-	const factor =
-		inventoryPolicy === 'lean'
-			? LEAN_STOCK_LEVEL_FACTOR
-			: inventoryPolicy === 'generous'
-				? GENEROUS_STOCK_LEVEL_FACTOR
-				: 1;
-	const targetStock = Math.max(0, roundStockDefault(product.targetStock * factor));
+	if (inventoryPolicy === 'balanced') {
+		return { reorderThreshold: product.reorderThreshold, targetStock: product.targetStock };
+	}
+
+	const factor = inventoryPolicy === 'lean' ? LEAN_STOCK_LEVEL_FACTOR : GENEROUS_STOCK_LEVEL_FACTOR;
+	const targetStock = Math.min(
+		Number.MAX_SAFE_INTEGER,
+		Math.max(0, roundStockDefault(product.targetStock * factor))
+	);
 	const reorderThreshold = Math.min(
 		targetStock,
 		Math.max(0, roundStockDefault(product.reorderThreshold * factor))
