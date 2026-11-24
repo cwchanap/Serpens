@@ -124,7 +124,7 @@ export const PRODUCT_ART: Readonly<Record<ProductArtProductId, ProductArt>> = Ob
 	}),
 	accessories: Object.freeze({
 		productId: 'accessories',
-		path: '/assets/game/products/accessories.png',
+		path: '/assets/game/industry/materials/electronic-accessories.png',
 		alt: 'Product icon for accessories'
 	}),
 	'fashion-accessories': Object.freeze({

@@ -311,7 +311,9 @@ describe('game art asset constants', () => {
 			expect(art.path).toBe(
 				productId === 'soft-drinks'
 					? '/assets/game/products/drinks.png'
-					: `/assets/game/products/${productId}.png`
+					: productId === 'accessories'
+						? '/assets/game/industry/materials/electronic-accessories.png'
+						: `/assets/game/products/${productId}.png`
 			);
 			expect(art.alt).toContain('Product icon');
 			expect(existsSync(staticPath(art.path))).toBe(true);
