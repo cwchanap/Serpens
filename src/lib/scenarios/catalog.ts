@@ -115,6 +115,16 @@ const firstProfit = {
 							// because fixing it (reference reprices to 6) is
 							// the rewarded play. Do not track the default here.
 							sellingPrice: 3
+						},
+						{
+							// Pin snacks at its pre-retune createStoreProduct sizing so
+							// sandbox defaults cannot leak in; the passive baseline
+							// stays on the load-bearing water margin documented above.
+							productId: 'snacks',
+							stock: 70,
+							reorderThreshold: 25,
+							targetStock: 90,
+							sellingPrice: 8
 						}
 					]
 				}
