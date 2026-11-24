@@ -354,13 +354,14 @@ describe('supply planner snapshot', () => {
 
 	it('scales the refill ceiling and import cost by the store effective policy', () => {
 		expect.assertions(9); // readySnapshot asserts readiness once per policy (×3) + 6 below
-		// Comparable fixture shared with the refill spec (snacks, stored Par
-		// 10/25, pre-refill stock 4): the effective targets are 19/25/31, so
-		// the seven-day ceilings must be the SAME quantities ÷ 7.
+		// Comparable fixture shared with the refill/forecast specs (snacks,
+		// stored Par 10/25, zero stock at the refill check): the effective
+		// targets are 19/25/31, so the seven-day ceilings must be the SAME
+		// quantities ÷ 7.
 		const ceilingFor = (inventory: 'lean' | 'balanced' | 'generous') =>
 			readySnapshot(
 				plannerGame(
-					[product('snacks', { reorderThreshold: 10, targetStock: 25, initialQuantity: 4 })],
+					[product('snacks', { reorderThreshold: 10, targetStock: 25, initialQuantity: 0 })],
 					{ policy: { ...DEFAULT_POLICY, inventory } }
 				),
 				{ retailCityId: 'harbor-city', productId: 'snacks' }

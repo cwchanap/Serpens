@@ -950,10 +950,11 @@ describe('estimateOpeningRevenue', () => {
 	test('the forecast refills to the entrant effective inventory policy (HPA-1199 step 2)', () => {
 		expect.assertions(6);
 		// Comparable fixture shared with the refill/planner specs: snacks with
-		// stored Par 10/25 and pre-refill stock 4, in a demand-saturated city.
-		// Stock sells out before each check day, so the day-7 engine refill IS
-		// the effective target 19/25/31 — snacks have no waste/shrink and the
-		// day-14 refill stays unsold, so unitsSold = initialStock + day7 refill.
+		// stored Par 10/25 and ZERO stock at the day-7 refill check, in a
+		// demand-saturated city. The day-7 engine refill IS the effective
+		// target 19/25/31 — snacks have no waste/shrink and the day-14 refill
+		// stays unsold, so unitsSold = initialStock (0) + day7 refill, the
+		// same quantity the live report adds and the planner pins.
 		const city = makeDemandBoundCity({ demand: 30, footTraffic: 300, customerFit: 150 });
 		const game = found('convenience', city);
 		const tile = city.tiles.find(
@@ -964,7 +965,7 @@ describe('estimateOpeningRevenue', () => {
 		const fixtureProduct: StoreProduct = {
 			productId: 'snacks',
 			brandId: 'common-ground',
-			lots: [{ receivedDay: 1, quantity: 4 }],
+			lots: [],
 			reorderThreshold: 10,
 			targetStock: 25,
 			sellingPrice: 8
@@ -990,10 +991,11 @@ describe('estimateOpeningRevenue', () => {
 		const balanced = estimateFor('balanced');
 		const generous = estimateFor('generous');
 
-		// The founding lot is the stored Par base — policy never rewrites it.
-		expect(lean.perProduct[0]!.initialStockUnits).toBe(4);
-		expect(balanced.perProduct[0]!.initialStockUnits).toBe(4);
-		expect(generous.perProduct[0]!.initialStockUnits).toBe(4);
+		// The shelves start empty in every sibling fixture (zero stock at the
+		// refill check) — policy never seeds them.
+		expect(lean.perProduct[0]!.initialStockUnits).toBe(0);
+		expect(balanced.perProduct[0]!.initialStockUnits).toBe(0);
+		expect(generous.perProduct[0]!.initialStockUnits).toBe(0);
 		// The SAME refill quantity the refill and planner specs pin for this
 		// stored base comes out of the forecast's own day-7 engine check.
 		const day7Refill = (estimate: ReturnType<typeof estimateOpeningRevenue>) =>
