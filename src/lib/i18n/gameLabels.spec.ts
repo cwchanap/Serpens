@@ -44,7 +44,7 @@ describe('game labels', () => {
 		expect(labels.neighborhood('downtown')).toBe('Downtown');
 		expect(labels.terrain('commercial')).toBe('Commercial');
 		expect(labels.policyField('pricing')).toBe('Pricing');
-		expect(labels.scoreKey('profit')).toBe('Profit');
+		expect(labels.scoreKey('profit')).toBe('Profit score');
 		expect(labels.mapView('retail')).toBe('Retail');
 		expect(labels.managementPanel('stores')).toBe('Stores');
 		expect(labels.managementPanel('finance')).toBe('Finance');

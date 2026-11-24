@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import Scorecard from './Scorecard.svelte';
 import { createI18n } from '$lib/i18n';
-import type { Scorecard as ScorecardData } from '$lib/game/types';
+import type { DailyReport, Scorecard as ScorecardData } from '$lib/game/types';
 
 const sampleScorecard: ScorecardData = {
 	profit: 75,
@@ -39,10 +39,33 @@ describe('Scorecard', () => {
 
 		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard });
 
-		await expect.element(page.getByText('Profit')).toBeVisible();
+		await expect.element(page.getByText('Profit score')).toBeVisible();
 		await expect.element(page.getByText('Customer Satisfaction')).toBeVisible();
 		await expect.element(page.getByText('Staff Morale')).toBeVisible();
 		await expect.element(page.getByText('Market Position')).toBeVisible();
+	});
+
+	it('renders the profit score meaning and the recorded daily operating income', async () => {
+		expect.assertions(2);
+
+		const lastReport = { day: 7, operatingIncome: 1234 } as DailyReport;
+
+		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard, lastReport });
+
+		await expect
+			.element(
+				page.getByText('Rolling 0–100 score of daily operating cash flow, including import spend.')
+			)
+			.toBeVisible();
+		await expect.element(page.getByText('Day 7 operating income: $1,234')).toBeVisible();
+	});
+
+	it('hides the recorded operating income line before the first completed day', async () => {
+		expect.assertions(1);
+
+		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard, lastReport: null });
+
+		await expect.element(page.getByText('operating income')).not.toBeInTheDocument();
 	});
 
 	it('displays meter elements with correct aria-labels', async () => {
@@ -50,7 +73,7 @@ describe('Scorecard', () => {
 
 		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard });
 
-		await expect.element(page.getByRole('meter', { name: 'Profit' })).toBeVisible();
+		await expect.element(page.getByRole('meter', { name: 'Profit score' })).toBeVisible();
 		await expect.element(page.getByRole('meter', { name: 'Customer Satisfaction' })).toBeVisible();
 		await expect.element(page.getByRole('meter', { name: 'Staff Morale' })).toBeVisible();
 		await expect.element(page.getByRole('meter', { name: 'Market Position' })).toBeVisible();
@@ -74,7 +97,7 @@ describe('Scorecard', () => {
 
 		const view = render(Scorecard, { i18n: createI18n('en'), scorecard: lowScorecard });
 
-		const profitMeter = page.getByRole('meter', { name: 'Profit' });
+		const profitMeter = page.getByRole('meter', { name: 'Profit score' });
 		const marketMeter = page.getByRole('meter', { name: 'Market Position' });
 
 		await expect.element(profitMeter).toHaveAttribute('value', '10');

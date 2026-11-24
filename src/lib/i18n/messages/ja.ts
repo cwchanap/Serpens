@@ -518,7 +518,10 @@ export const ja = {
 		empty: 'まだレポートがありません。最初の日を進めると結果が生成されます。'
 	},
 	scorecard: {
-		title: 'スコアカード'
+		title: 'スコアカード',
+		profitScoreHint:
+			'毎日の営業キャッシュフロー（輸入支出を含む）に基づく0〜100のローリングスコア。',
+		lastOperatingIncome: '{day}日目の営業利益: {amount}'
 	},
 	managerDelegationPanel: {
 		title: 'マネージャー委任',
@@ -1496,7 +1499,7 @@ export const ja = {
 			}
 		},
 		scoreKeys: {
-			profit: '利益',
+			profit: '利益スコア',
 			customerSatisfaction: '顧客満足',
 			staffMorale: '従業員士気',
 			marketPosition: '市場ポジション'

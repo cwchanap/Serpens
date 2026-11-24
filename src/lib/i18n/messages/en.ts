@@ -524,7 +524,9 @@ export const en = {
 		empty: 'No reports yet. Advance the first day to generate results.'
 	},
 	scorecard: {
-		title: 'Scorecard'
+		title: 'Scorecard',
+		profitScoreHint: 'Rolling 0–100 score of daily operating cash flow, including import spend.',
+		lastOperatingIncome: 'Day {day} operating income: {amount}'
 	},
 	managerDelegationPanel: {
 		title: 'Manager delegations',
@@ -1509,7 +1511,7 @@ export const en = {
 			}
 		},
 		scoreKeys: {
-			profit: 'Profit',
+			profit: 'Profit score',
 			customerSatisfaction: 'Customer Satisfaction',
 			staffMorale: 'Staff Morale',
 			marketPosition: 'Market Position'
