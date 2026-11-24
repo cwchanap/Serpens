@@ -948,7 +948,7 @@ describe('estimateOpeningRevenue', () => {
 	});
 
 	test('the forecast refills to the entrant effective inventory policy (HPA-1199 step 2)', () => {
-		expect.assertions(6);
+		expect.assertions(9);
 		// Comparable fixture shared with the refill/planner specs: snacks with
 		// stored Par 10/25 and ZERO stock at the day-7 refill check, in a
 		// demand-saturated city. The day-7 engine refill IS the effective
@@ -970,9 +970,12 @@ describe('estimateOpeningRevenue', () => {
 			targetStock: 25,
 			sellingPrice: 8
 		};
-		const estimateFor = (inventory: 'lean' | 'balanced' | 'generous') => {
+		const estimateFor = (
+			inventory: 'lean' | 'balanced' | 'generous',
+			lots: StoreProduct['lots'] = []
+		) => {
 			const base = projectExpansionEntrant(game, tile, 'convenience');
-			const entrant = { ...base.entrant, products: [fixtureProduct] };
+			const entrant = { ...base.entrant, products: [{ ...fixtureProduct, lots }] };
 			const entrantGame: GameState = {
 				...base.entrantGame,
 				policy: { ...base.entrantGame.policy, inventory },
@@ -1003,6 +1006,15 @@ describe('estimateOpeningRevenue', () => {
 		expect(day7Refill(lean)).toBe(19);
 		expect(day7Refill(balanced)).toBe(25);
 		expect(day7Refill(generous)).toBe(31);
+
+		// Sibling check with a POSITIVE opening lot: policy never drops or
+		// rescales existing stock — the founding lot carries into the
+		// estimate intact under all three tiers (the forecast only ever adds
+		// the day-7 refill on top of it).
+		const openingLot = [{ receivedDay: 1, quantity: 4 }];
+		expect(estimateFor('lean', openingLot).perProduct[0]!.initialStockUnits).toBe(4);
+		expect(estimateFor('balanced', openingLot).perProduct[0]!.initialStockUnits).toBe(4);
+		expect(estimateFor('generous', openingLot).perProduct[0]!.initialStockUnits).toBe(4);
 	});
 });
 

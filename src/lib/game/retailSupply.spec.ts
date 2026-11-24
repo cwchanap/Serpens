@@ -1104,11 +1104,12 @@ describe('weekly retail replenishment', () => {
 // HPA-1199 UAT #1 step 2: the inventory policy scales the effective reorder
 // threshold and target at read time; stored Par values are never rewritten.
 describe('policy-scaled effective stock levels', () => {
-	// Zero stock sits below every policy's effective threshold, so all three
-	// policies trigger on day 7 and the live report adds the FULL effective
-	// target (round(25 × 0.75) = 19, 25, round(25 × 1.25) = 31) — the exact
-	// quantity the placement forecast infers and the supply planner pins as
-	// its seven-day ceiling (see those sibling specs).
+	// Zero stock sits below every policy's effective threshold, so the live
+	// report adds the FULL effective target (round(25 × 0.75) = 19, 25,
+	// round(25 × 1.25) = 31) when the refill runs — invoked directly here,
+	// bypassing the day-7 gate — the exact quantity the placement forecast
+	// infers and the supply planner pins as its seven-day ceiling (see those
+	// sibling specs).
 	function gameWithPolicy(inventory: 'lean' | 'balanced' | 'generous', seed = 292_601): GameState {
 		const base = withOneReplenishmentProduct(createNewGame('convenience', seed));
 		const emptyShelf = {
