@@ -224,8 +224,10 @@ describe('electronics local-delivery regression (HPA-720)', { timeout: 60_000 },
 
 		const claim = progression.claims.find((claim) => claim.tierId === 'regional-supplier');
 		// HPA-721 Step 2 industry fixed-cost cut pulls the electronics
-		// accessories chain through its rail stalls earlier (260 → 162).
-		expect(claim).toEqual({ tierId: 'regional-supplier', claimedOnDay: 162 });
+		// accessories chain through its rail stalls earlier (260 → 162);
+		// HPA-1199 stock retune: better retail stock moves product faster
+		// still (162 → 113).
+		expect(claim).toEqual({ tierId: 'regional-supplier', claimedOnDay: 113 });
 	});
 });
 

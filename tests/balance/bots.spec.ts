@@ -191,7 +191,37 @@ describe('balance harness bots (HPA-502 Stage 2)', () => {
 	});
 
 	it('keeps expansion stores inside the protect-availability target set', () => {
-		const { game, ledger } = runBot('retail-steady', 'convenience', SEED, 10);
+		// HPA-1199 stock retune: founding defaults now cover a full cycle, so the
+		// availability pressure this guard used to inherit from undersized
+		// defaults is gone by design. Stage the undersized shelf explicitly on
+		// each store the day it appears (small player-edited base, same shape as
+		// the pre-retune 70/25/90 sizing in simulateDay.spec.ts) so the
+		// protect-availability playbook still proposes within 10 days.
+		const stagedStoreIds = new Set<string>();
+		const { game, ledger } = runBot('retail-steady', 'convenience', SEED, 10, (current) => {
+			let next = current;
+			for (const store of next.stores) {
+				if (stagedStoreIds.has(store.id)) continue;
+				stagedStoreIds.add(store.id);
+				next = {
+					...next,
+					stores: next.stores.map((candidate) =>
+						candidate.id === store.id
+							? {
+									...candidate,
+									products: candidate.products.map((product) => ({
+										...product,
+										lots: [{ receivedDay: next.day, quantity: 24 }],
+										reorderThreshold: 2,
+										targetStock: 12
+									}))
+								}
+							: candidate
+					)
+				};
+			}
+			return next;
+		});
 
 		// The expansion playbook must actually have opened a second store.
 		const expansion = ledger.openings[1];

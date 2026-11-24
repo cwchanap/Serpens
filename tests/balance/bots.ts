@@ -173,12 +173,15 @@ export function createFoundingGame(
 /**
  * Run one bot for an explicit number of days. Each day: the bot acts on the
  * current day, then one advanceDay tick is applied. `idle` only advances.
+ * `onDay` lets a spec stage an explicit precondition fixture before the bot
+ * acts (e.g. a player-edited undersized shelf); it receives the live game.
  */
 export function runBot(
 	bot: BotId,
 	archetypeId: ArchetypeId,
 	seed: number,
-	days: number
+	days: number,
+	onDay?: (game: GameState, day: number) => GameState
 ): { game: GameState; ledger: BotLedger } {
 	// The progression bot owns its own founding + ledger shape (it additionally
 	// records claims/credit/repayments), so dispatch before the shared loop.
@@ -218,6 +221,7 @@ export function runBot(
 
 	let game = founded;
 	for (let day = 1; day <= days; day += 1) {
+		if (onDay) game = onDay(game, day);
 		if (bot === 'retail-steady' || bot === 'advisor') {
 			game = runRetailSteadyDay(game, ledger, day);
 		}
