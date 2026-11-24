@@ -516,7 +516,9 @@ export const zhHant = {
 		empty: '尚未有報表。推進第一天後會產生結果。'
 	},
 	scorecard: {
-		title: '評分卡'
+		title: '評分卡',
+		profitScoreHint: '按每日營運現金流（含進貨支出）計算的 0–100 滾動分數。',
+		lastOperatingIncome: '第 {day} 天營業利益：{amount}'
 	},
 	managerDelegationPanel: {
 		title: '經理委任',
@@ -1485,7 +1487,7 @@ export const zhHant = {
 			}
 		},
 		scoreKeys: {
-			profit: '利潤',
+			profit: '利潤分數',
 			customerSatisfaction: '顧客滿意度',
 			staffMorale: '員工士氣',
 			marketPosition: '市場地位'

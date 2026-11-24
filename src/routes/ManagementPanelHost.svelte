@@ -386,7 +386,11 @@
 							onOpenReports={() => ui.open('reports')}
 							onOpenFinance={() => ui.open('finance')}
 						/>
-						<Scorecard {i18n} scorecard={panelGame.scorecard} />
+						<Scorecard
+							{i18n}
+							scorecard={panelGame.scorecard}
+							lastReport={panelGame.reports.at(-1) ?? null}
+						/>
 					</div>
 				{:else if panelId === 'policies'}
 					<PolicyPanel

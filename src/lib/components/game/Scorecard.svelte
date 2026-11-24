@@ -1,8 +1,12 @@
 <script lang="ts">
 	import type { I18nBundle } from '$lib/i18n';
-	import type { ScoreKey, Scorecard } from '$lib/game/types';
+	import type { DailyReport, ScoreKey, Scorecard } from '$lib/game/types';
 
-	let { i18n, scorecard }: { i18n: I18nBundle; scorecard: Scorecard } = $props();
+	let {
+		i18n,
+		scorecard,
+		lastReport = null
+	}: { i18n: I18nBundle; scorecard: Scorecard; lastReport?: DailyReport | null } = $props();
 
 	const items: { key: ScoreKey }[] = [
 		{ key: 'profit' },
@@ -29,6 +33,15 @@
 			</div>
 		{/each}
 	</div>
+	<p class="score-note">{i18n.t('scorecard.profitScoreHint')}</p>
+	{#if lastReport}
+		<p class="score-note">
+			{i18n.t('scorecard.lastOperatingIncome', {
+				day: i18n.format.integer(lastReport.day),
+				amount: i18n.format.currency(lastReport.operatingIncome)
+			})}
+		</p>
+	{/if}
 </section>
 
 <style>
@@ -85,6 +98,14 @@
 		width: 100%;
 		height: 0.45rem;
 		border-radius: 0;
+	}
+
+	.score-note {
+		margin: 0.6rem 0 0;
+		color: var(--ink-400);
+		font-family: var(--font-ui);
+		font-size: 0.72rem;
+		line-height: 1.4;
 	}
 
 	@media (max-width: 760px) {

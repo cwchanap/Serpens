@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { ARCHETYPES } from './archetypes';
 import { getCompanyBookValue } from './companyBookValue';
+import { generateCity } from './city';
 import { EVENT_DRAW_COUNT_PER_DAY } from './eventSelection';
 import { appendFinanceTransaction, getTotalDebt } from './finance';
 import { buildIndustrialBuilding } from './industryPlacement';
@@ -21,6 +22,7 @@ import { DEFAULT_SIMULATION_RULES, type SimulationRules } from './simulationRule
 import { simulateDay } from './simulateDay';
 import { getStoreProductStock } from './stock';
 import { createOneCityInventoryFixture, projectOneCityParity } from './cityInventory.testUtils';
+import { createFoundingGameAtTile, openStoreAtTile } from './placement';
 import { openWorldCity } from './world';
 import type {
 	ActiveEventModifier,
@@ -2822,5 +2824,73 @@ describe('daily simulation', () => {
 		expect(apparelReport?.demandMissed).toBe(0);
 		expect(apparelReport?.averageAgeDays).toBe(6);
 		expect(apparelReport?.trendMultiplier).toBe(1);
+	});
+
+	// UAT HPA-1199 #12: the scorecard profit item is a rolling 0–100 score of
+	// OPERATING CASH FLOW (weekly import spend included), not of the day's
+	// accrual operating income. A restock day can therefore clamp the score to
+	// 0 while the day still records positive income.
+	test('day-7 import spend clamps the profit score to 0 on a day with recorded income', () => {
+		expect.assertions(7);
+		const city = generateCity({
+			id: 'harbor-city',
+			name: 'Harbor City',
+			width: 56,
+			height: 48,
+			seed: 9
+		});
+		const openTiles = city.tiles.filter((tile) => !tile.locked);
+		let game: GameState | null = null;
+		let openedStores = 0;
+		for (const tile of openTiles) {
+			if (!game) {
+				try {
+					game = {
+						...createFoundingGameAtTile({
+							archetypeId: 'electronics',
+							city,
+							tileId: tile.id,
+							seed: 4242
+						}),
+						cash: 2_000_000,
+						storeCap: 12
+					};
+					openedStores = 1;
+				} catch {
+					// Founding tile unusable (road/river); try the next tile.
+				}
+				continue;
+			}
+			if (openedStores >= 12) break;
+			const expanded = openStoreAtTile(game, { tileId: tile.id, archetypeId: 'electronics' });
+			if (expanded.stores.length > game.stores.length) {
+				game = expanded;
+				openedStores += 1;
+			}
+		}
+		if (!game) throw new Error('fixture failed to found a store');
+
+		for (let day = 0; day < 7; day += 1) game = simulateDay(game);
+		const importDay = game.reports.at(-1)!;
+		const importSpend = importDay.storeReports.reduce(
+			(total, storeReport) => total + storeReport.importSpend,
+			0
+		);
+
+		// Income was still recorded on restock day…
+		expect(importDay.revenue).toBeGreaterThan(0);
+		expect(importSpend).toBeGreaterThan(0);
+		// …but the cash-flow shock (import ≈ $41k) dominates the score, and the
+		// accrual-vs-cash gap shows the score follows cash, not income.
+		expect(importDay.operatingCashFlow).toBeLessThanOrEqual(-5_670);
+		expect(importDay.operatingIncome - importDay.operatingCashFlow).toBeGreaterThan(40_000);
+		expect(game.scorecard.profit).toBe(0);
+
+		// Next day: positive operating income again, while the score is still
+		// recovering from the cash shock — it does not track operating income.
+		game = simulateDay(game);
+		const nextDay = game.reports.at(-1)!;
+		expect(nextDay.operatingIncome).toBeGreaterThan(0);
+		expect(game.scorecard.profit).toBeLessThan(50);
 	});
 });
