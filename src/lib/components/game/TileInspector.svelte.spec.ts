@@ -1010,4 +1010,69 @@ describe('TileInspector stock levels vs inventory policy', () => {
 		expect(productTile().title).toBe('Snacks · 35 / 125 (100)');
 		await expect.element(page.getByText('1 product needs import')).toBeVisible();
 	});
+
+	// Fix round 2: the cases above move only the COMPANY default; a store-scoped
+	// override must reach the mounted inspector too. One game shape — same shelf,
+	// par target, demand history, company default, and day — with the scoped
+	// Lean override as the ONLY differing input.
+	const scopedGame = (withOverride: boolean): GameState => {
+		const scopedStore: Store = {
+			...store,
+			id: 'store-scoped',
+			products: [
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 20 }],
+					reorderThreshold: 10,
+					// Par base 80 covers the 70 cap; Lean reads 60 and cannot.
+					targetStock: 80,
+					sellingPrice: 5
+				}
+			]
+		};
+		return {
+			...defaultGame,
+			stores: [scopedStore],
+			policyOverrides: withOverride
+				? [
+						{
+							scope: { kind: 'store' as const, storeId: scopedStore.id },
+							values: { inventory: 'lean' as const }
+						}
+					]
+				: [],
+			// Seven flat 10-unit sales days cap the cycle at 70; day 1 projects a
+			// 70-unit need across the 7 inclusive sales days to the next check.
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				storeReports: [
+					{
+						storeId: scopedStore.id,
+						productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+						replenishment: null
+					}
+				]
+			})) as GameState['reports']
+		};
+	};
+
+	it('flags cycle risk under a store-scoped Lean override on the mounted inspector', async () => {
+		expect.assertions(1);
+		const leanGame = scopedGame(true);
+		renderInspector({ game: leanGame, store: leanGame.stores[0]! });
+
+		await expect.element(page.getByText('1 product at risk')).toBeVisible();
+	});
+
+	it('clears the risk attention line when only the scoped override is removed', async () => {
+		expect.assertions(2);
+		const balancedGame = scopedGame(false);
+		renderInspector({ game: balancedGame, store: balancedGame.stores[0]! });
+
+		// Par target 80 covers the cap and the shelf clears the threshold: no
+		// risk line and no masked higher tier either.
+		await expect.element(page.getByText('1 product at risk')).not.toBeInTheDocument();
+		await expect.element(page.getByText(/needs import/i)).not.toBeInTheDocument();
+	});
 });
