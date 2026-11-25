@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { createNewGame } from './state';
-import { buildStoreStockRecoveryViews } from './stockRecovery';
+import {
+	buildStoreStockRecoveryViews,
+	getSalesDaysUntilRefill,
+	getSellableDemandCap
+} from './stockRecovery';
 import type {
 	DailyProductReport,
 	DailyReport,
@@ -96,11 +100,17 @@ describe('buildStoreStockRecoveryViews', () => {
 		const view = viewFor(game, 'snacks');
 
 		// The row already owns stock/status/threshold/target and the map key
-		// owns the product identity; the view adds only the missing context.
+		// owns the product identity; the view adds only the missing context:
+		// the effective levels, the inclusive day math, and the cycle-risk
+		// projection derived from completed reports (task 7).
 		expect(Object.keys(view).sort()).toEqual([
+			'atRisk',
+			'cycleCap',
+			'effectiveLevels',
 			'eligibility',
 			'lastReceipt',
 			'nextCheckDay',
+			'salesDaysUntilRefill',
 			'supplyContext',
 			'supplyMode'
 		]);
@@ -377,5 +387,208 @@ describe('buildStoreStockRecoveryViews', () => {
 		expect(game.reports).toEqual(snapshot.reports);
 		expect(game.stores[0]!.products[0]!.lots).toEqual(snapshot.stores[0]!.products[0]!.lots);
 		expect(game.retailSupplyAssignments).toEqual(snapshot.retailSupplyAssignments);
+	});
+});
+
+describe('inclusive sales-day math', () => {
+	test.each([
+		[1, 7],
+		[6, 2],
+		[7, 1],
+		[8, 7],
+		[14, 1]
+	])('day %i leaves %i sales days until refill', (day, expected) => {
+		expect.assertions(1);
+		// Sales happen before the check-day refill, so the check day itself
+		// counts as a sales day: salesDaysUntilRefill = nextCheckDay - day + 1.
+		expect(getSalesDaysUntilRefill(day)).toBe(expected);
+	});
+});
+
+function salesReport(
+	day: number,
+	storeId: string,
+	productReports: Pick<
+		DailyProductReport,
+		'productId' | 'unitsSold' | 'stockoutLostDemand' | 'demandMissed'
+	>[]
+): DailyReport {
+	return {
+		day,
+		storeReports: [
+			{
+				storeId,
+				productReports: productReports.map((report) => ({ ...report })),
+				replenishment: null
+			}
+		]
+	} as unknown as DailyReport;
+}
+
+function flatSalesHistory(storeId: string, unitsSold: number): DailyReport[] {
+	return Array.from({ length: 7 }, (_, index) =>
+		salesReport(index + 1, storeId, [
+			{ productId: 'snacks', unitsSold, stockoutLostDemand: 0, demandMissed: 0 }
+		])
+	);
+}
+
+describe('getSellableDemandCap', () => {
+	test('caps a flat 12/day at exactly 84 across a full seven-report cycle', () => {
+		expect.assertions(1);
+		const game = storeGame([product('snacks')], { reports: flatSalesHistory('store-1', 12) });
+
+		expect(getSellableDemandCap(game, 'store-1', 'snacks')).toBe(84);
+	});
+
+	test('counts stockout loss as sellable demand and never demandMissed', () => {
+		expect.assertions(1);
+		const game = storeGame([product('snacks')], {
+			reports: Array.from({ length: 7 }, (_, index) =>
+				salesReport(index + 1, 'store-1', [
+					{ productId: 'snacks', unitsSold: 3, stockoutLostDemand: 3, demandMissed: 100 }
+				])
+			)
+		});
+
+		expect(getSellableDemandCap(game, 'store-1', 'snacks')).toBe(42);
+	});
+
+	test('reads only the newest seven reports of the retained window', () => {
+		expect.assertions(1);
+		const olderZeroDays = Array.from({ length: 3 }, (_, index) =>
+			salesReport(index + 1, 'store-1', [
+				{ productId: 'snacks', unitsSold: 0, stockoutLostDemand: 0, demandMissed: 0 }
+			])
+		);
+		const game = storeGame([product('snacks')], {
+			reports: [...olderZeroDays, ...flatSalesHistoryShifted('store-1', 12, 4)]
+		});
+
+		expect(getSellableDemandCap(game, 'store-1', 'snacks')).toBe(84);
+	});
+
+	test('averages short history over the available days only', () => {
+		expect.assertions(1);
+		const game = storeGame([product('snacks')], {
+			reports: [
+				salesReport(1, 'store-1', [
+					{ productId: 'snacks', unitsSold: 6, stockoutLostDemand: 0, demandMissed: 0 }
+				])
+			]
+		});
+
+		expect(getSellableDemandCap(game, 'store-1', 'snacks')).toBe(42);
+	});
+
+	test('returns null without usable report history for the store product', () => {
+		expect.assertions(3);
+
+		expect(getSellableDemandCap(storeGame([product('snacks')]), 'store-1', 'snacks')).toBeNull();
+		expect(
+			getSellableDemandCap(
+				storeGame([product('snacks')], { reports: flatSalesHistory('store-2', 12) }),
+				'store-1',
+				'snacks'
+			)
+		).toBeNull();
+		expect(
+			getSellableDemandCap(
+				storeGame([product('snacks')], { reports: flatSalesHistory('store-1', 12) }),
+				'store-1',
+				'soft-drinks'
+			)
+		).toBeNull();
+	});
+});
+
+function flatSalesHistoryShifted(
+	storeId: string,
+	unitsSold: number,
+	startDay: number
+): DailyReport[] {
+	return Array.from({ length: 7 }, (_, index) =>
+		salesReport(startDay + index, storeId, [
+			{ productId: 'snacks', unitsSold, stockoutLostDemand: 0, demandMissed: 0 }
+		])
+	);
+}
+
+describe('cycle risk read model', () => {
+	test('a covered product with known history carries the cap and never flags risk', () => {
+		expect.assertions(4);
+		// 5/day caps at 35; effective target 60 and stock 50 both cover it.
+		const game = storeGame([product('snacks')], { reports: flatSalesHistory('store-1', 5) });
+		const view = viewFor(game, 'snacks');
+
+		expect(view.cycleCap).toBe(35);
+		expect(view.salesDaysUntilRefill).toBe(7);
+		expect(view.atRisk).toBe(false);
+		expect(view.effectiveLevels.targetStock).toBe(60);
+	});
+
+	test('at risk requires BOTH the effective target under the cap AND stock under the projected need', () => {
+		expect.assertions(4);
+		// 10/day caps at 70; day 1 projects ceil(70 × 7 / 7) = 70 units of need.
+		const riskyGame = storeGame([product('snacks')], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+
+		expect(viewFor(riskyGame, 'snacks').atRisk).toBe(true);
+		// Target condition alone is not enough: an 80 target covers the 70 cap
+		// even though the 50 stock sits under the projected need.
+		const coveredTarget = storeGame([product('snacks', { targetStock: 80 })], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+		expect(viewFor(coveredTarget, 'snacks').atRisk).toBe(false);
+		// Stock condition alone is not enough: 70 on hand meets the projected
+		// need even though the 60 target sits under the cap.
+		const coveredStock = storeGame([product('snacks', { initialQuantity: 70 })], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+		expect(viewFor(coveredStock, 'snacks').atRisk).toBe(false);
+		// Strict comparison: stock exactly at the projected need is not at risk.
+		expect(viewFor(coveredStock, 'snacks').cycleCap).toBe(70);
+	});
+
+	test('the projected need follows the inclusive sales-day math', () => {
+		expect.assertions(2);
+		// 10/day caps at 70; stock 20.
+		const base = product('snacks', { initialQuantity: 20 });
+		// Day 6 leaves 2 inclusive sales days: need ceil(70 × 2 / 7) = 20 —
+		// stock exactly at the need is not at risk.
+		const day6 = storeGame([base], { day: 6, reports: flatSalesHistory('store-1', 10) });
+		expect(viewFor(day6, 'snacks').atRisk).toBe(false);
+		// Day 5 leaves 3 inclusive sales days: need ceil(70 × 3 / 7) = 30 —
+		// 20 on hand falls short and flags risk.
+		const day5 = storeGame([base], { day: 5, reports: flatSalesHistory('store-1', 10) });
+		const view = viewFor(day5, 'snacks');
+		expect(view.atRisk).toBe(true);
+	});
+
+	test('without usable report history the cap stays null and risk never fires', () => {
+		expect.assertions(2);
+		const view = viewFor(storeGame([product('snacks', { initialQuantity: 4 })]), 'snacks');
+
+		expect(view.cycleCap).toBeNull();
+		expect(view.atRisk).toBe(false);
+	});
+
+	test('risk follows the caller-supplied effective inventory policy target', () => {
+		expect.assertions(3);
+		// 10/day caps at 70; base target 80 (lean 60 < 70, generous 100 ≥ 70),
+		// stock 20 under the projected need throughout.
+		const game = storeGame([product('snacks', { targetStock: 80, initialQuantity: 20 })], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+		const storeId = game.stores[0]!.id;
+
+		expect(buildStoreStockRecoveryViews(game, storeId, 'balanced').get('snacks')!.atRisk).toBe(
+			false
+		);
+		expect(buildStoreStockRecoveryViews(game, storeId, 'lean').get('snacks')!.atRisk).toBe(true);
+		expect(buildStoreStockRecoveryViews(game, storeId, 'generous').get('snacks')!.atRisk).toBe(
+			false
+		);
 	});
 });

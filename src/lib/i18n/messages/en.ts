@@ -707,9 +707,10 @@ export const en = {
 			shrink: 'Shrink: {units} units',
 			markdown: 'Markdown: {amount}',
 			obsolescence: 'Obsolescence: {percent} demand',
-			stockout: 'Stockout loss: {units} units',
+			stockout: 'Last-day stockout loss: {units} units',
 			liveStockout: 'Out of stock now',
-			liveReorder: 'Needs import now'
+			liveReorder: 'Needs import now',
+			liveAtRisk: 'At risk before refill'
 		},
 		evidence: {
 			shelfPrice: 'Shelf price: {price}',
@@ -720,7 +721,7 @@ export const en = {
 			shrink: 'Shrink: {units} units',
 			markdown: 'Markdown: {amount}',
 			obsolescence: 'Obsolescence: {percent} demand',
-			stockout: 'Stockout lost demand: {units} units'
+			stockout: 'Last-day stockout lost demand: {units} units'
 		},
 		recovery: {
 			supplyAssigned:
@@ -729,6 +730,10 @@ export const en = {
 			supplyUnavailable: 'Assigned supply city {cityName} is unavailable; imports cover shortages.',
 			nextCheck:
 				'Next check: closing day {day}, after sales — a scheduled check, not a guaranteed delivery.',
+			cycleRisk:
+				'Cycle warning: completed reports project about {cap} units of sales over the {days} sales days up to the next check on day {day} — current shelf stock may run out before refill.',
+			coverageUnverified:
+				'Seven-day coverage unverified: no usable sales reports for this product yet, so the weekly cycle has not been checked against real demand.',
 			eligibility: {
 				'eligible-at-current-stock':
 					'Stock is below the reorder threshold, so the next closing-day check can replenish it.',
@@ -770,7 +775,7 @@ export const en = {
 			neutral: 'No product pressure detected.',
 			waste: '{productName}: {units} units of waste.',
 			shrink: '{productName}: {units} units of shrink.',
-			stockout: '{productName}: {units} units of demand lost to stockout.',
+			stockout: '{productName}: {units} units of demand lost to stockout on the last closed day.',
 			markdown: '{productName}: markdown reduced revenue by {amount}.',
 			obsolescence: '{productName}: obsolescence reduced demand to {percent}.',
 			freshness: '{productName}: freshness is {percent}%.',
@@ -1727,6 +1732,7 @@ export const en = {
 		stockStatus: {
 			healthy: 'Healthy',
 			needsImport: 'Needs import',
+			atRisk: 'At risk',
 			outOfStock: 'Out of stock'
 		},
 		stockTrouble: {

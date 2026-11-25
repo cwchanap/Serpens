@@ -77,10 +77,21 @@
 	const hasDisallowedProduct = $derived(
 		store.products.some((product) => !allowedProductSet.has(product.productId))
 	);
-	// Per-product effective levels from the owner-resolved policy; the status
-	// column and the base → effective display read the SAME contexts the refill
-	// uses (HPA-1199 UAT #1).
-	const stockContexts = $derived(buildStockStatusContexts(store.products, inventoryPolicy));
+	// Per-product effective levels from the owner-resolved policy, overlaid
+	// with the cycle-risk flag PRECOMPUTED by the owner's recovery read model
+	// (the view), so the status column and the base → effective display read
+	// the SAME contexts the refill follows and the risk math is never
+	// duplicated in the component (HPA-1199 UAT #1/#2).
+	const stockContexts = $derived.by(() => {
+		const contexts = buildStockStatusContexts(store.products, inventoryPolicy);
+		return new Map(
+			store.products.map((product) => {
+				const base = contexts.get(product.productId) ?? {};
+				const view = recoveryViews.get(product.productId);
+				return [product.productId, view?.atRisk ? { ...base, atRisk: true } : base] as const;
+			})
+		);
+	});
 	// Balanced keeps the stored Par base verbatim, so there is nothing
 	// effective to display next to the editors.
 	const showEffectiveLevels = $derived(inventoryPolicy !== 'balanced');
@@ -116,6 +127,7 @@
 		| 'freshness'
 		| 'live-stockout'
 		| 'live-reorder'
+		| 'live-at-risk'
 		| 'neutral';
 
 	function getPressureKind(
@@ -138,6 +150,8 @@
 				return 'live-stockout';
 			case 'Needs import':
 				return 'live-reorder';
+			case 'At risk':
+				return 'live-at-risk';
 			default:
 				return 'neutral';
 		}
@@ -177,6 +191,8 @@
 				return i18n.t('storeStockTable.pressure.liveStockout');
 			case 'live-reorder':
 				return i18n.t('storeStockTable.pressure.liveReorder');
+			case 'live-at-risk':
+				return i18n.t('storeStockTable.pressure.liveAtRisk');
 			case 'neutral':
 				return i18n.t('storeStockTable.pressure.neutral');
 		}
@@ -571,6 +587,19 @@
 											recoveryView.eligibility
 										)}
 									</p>
+									{#if recoveryView.cycleCap === null}
+										<p data-testid={`recovery-coverage-${product.productId}`}>
+											{i18n.t('storeStockTable.recovery.coverageUnverified')}
+										</p>
+									{:else if recoveryView.atRisk}
+										<p data-testid={`recovery-cycle-${product.productId}`}>
+											{i18n.t('storeStockTable.recovery.cycleRisk', {
+												cap: i18n.format.integer(recoveryView.cycleCap),
+												days: i18n.format.integer(recoveryView.salesDaysUntilRefill),
+												day: i18n.format.integer(recoveryView.nextCheckDay)
+											})}
+										</p>
+									{/if}
 									{#if recoveryView.lastReceipt}
 										<p data-testid={`receipt-evidence-${product.productId}`}>
 											{i18n.t('storeStockTable.recovery.receipt', {

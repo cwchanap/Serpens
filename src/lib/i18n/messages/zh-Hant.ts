@@ -699,9 +699,10 @@ export const zhHant = {
 			shrink: '耗損：{units} 單位',
 			markdown: '降價：{amount}',
 			obsolescence: '過時：需求 {percent}',
-			stockout: '缺貨損失：{units} 單位',
+			stockout: '最近確定日的缺貨損失：{units} 單位',
 			liveStockout: '目前缺貨',
-			liveReorder: '目前需要補貨'
+			liveReorder: '目前需要補貨',
+			liveAtRisk: '補充前有缺貨風險'
 		},
 		evidence: {
 			shelfPrice: '貨架價格：{price}',
@@ -712,13 +713,17 @@ export const zhHant = {
 			shrink: '耗損：{units} 單位',
 			markdown: '降價：{amount}',
 			obsolescence: '過時：需求 {percent}',
-			stockout: '缺貨損失需求：{units} 單位'
+			stockout: '最近確定日的缺貨損失需求：{units} 單位'
 		},
 		recovery: {
 			supplyAssigned: '供貨城市：{cityName}。其城市倉庫不足時，會以進口補足短缺。',
 			supplyUnassigned: '此門市尚未指派供貨城市，短缺將以進口補足。',
 			supplyUnavailable: '已指派的供貨城市 {cityName} 目前無法使用，短缺將以進口補足。',
 			nextCheck: '下次檢查：第 {day} 天結束後、銷售結算後執行——這是排定檢查，不保證到貨。',
+			cycleRisk:
+				'週期警告：依已完成的報告推估，下次檢查（第 {day} 天）前 {days} 個銷售日約可售出 {cap} 單位——目前貨架庫存可能在補充前耗盡。',
+			coverageUnverified:
+				'七天涵蓋未經確認：此商品尚無可用的銷售報告，每週循環尚未對照實際需求檢驗。',
 			eligibility: {
 				'eligible-at-current-stock': '庫存低於補貨門檻，下次營業日結算檢查可進行補充。',
 				'not-below-threshold':
@@ -758,7 +763,7 @@ export const zhHant = {
 			neutral: '沒有偵測到商品壓力。',
 			waste: '{productName}：浪費 {units} 單位。',
 			shrink: '{productName}：耗損 {units} 單位。',
-			stockout: '{productName}：缺貨造成 {units} 單位需求損失。',
+			stockout: '{productName}：最近確定日因缺貨損失 {units} 單位需求。',
 			markdown: '{productName}：降價使營收減少 {amount}。',
 			obsolescence: '{productName}：過時使需求降至 {percent}。',
 			freshness: '{productName}：新鮮度為 {percent}%。',
@@ -1674,6 +1679,7 @@ export const zhHant = {
 		stockStatus: {
 			healthy: '健康',
 			needsImport: '需要進口',
+			atRisk: '缺貨風險',
 			outOfStock: '缺貨'
 		},
 		stockTrouble: {

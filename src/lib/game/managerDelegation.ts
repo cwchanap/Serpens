@@ -3,8 +3,9 @@ import { compareWorldCityIds, getCityInventory } from './cityInventory';
 import { appendBoundedHistory } from './eventHistory';
 import { getProductDefinition } from './products';
 import { resolveEffectivePolicy, setPolicyOverride, stepPolicyValue } from './policyInheritance';
-import { REPLENISHMENT_INTERVAL_DAYS, setRetailSupplySource } from './retailSupply';
+import { setRetailSupplySource } from './retailSupply';
 import { updateStoreProduct } from './stock';
+import { getSellableDemandCap } from './stockRecovery';
 import { getWorldCityDefinition } from './worldCatalog';
 import type {
 	DailyProductReport,
@@ -373,40 +374,6 @@ function selectLowestUnitsSoldProduct(
 // that belongs to the staffing fallback below, never an inventory proposal.
 function hasAvailabilityPressure(product: DailyProductReport): boolean {
 	return (product.stockoutLostDemand ?? 0) > 0;
-}
-
-/**
- * HPA-502: ceil(7 × average recent daily sellable demand) for one store
- * product, from the retained daily reports. Sellable demand is
- * `unitsSold + stockoutLostDemand` (never `demandMissed`). Seven days matches
- * the replenishment cadence, so the bound covers one full order cycle; the
- * ceil's fractional rounding is the entire stock margin (flat 12/day demand
- * caps at exactly 84) — no additive margin is added on top. Short history
- * averages the available days; no report entry for the product returns null
- * (no proposal).
- */
-function getSellableDemandCap(
-	game: GameState,
-	storeId: string,
-	productId: ProductId
-): number | null {
-	const sellableByDay = game.reports
-		.slice(-REPLENISHMENT_INTERVAL_DAYS)
-		.flatMap((report) =>
-			(report.storeReports ?? [])
-				.filter((storeReport) => storeReport.storeId === storeId)
-				.flatMap((storeReport) =>
-					(storeReport.productReports ?? [])
-						.filter((productReport) => productReport.productId === productId)
-						.map(
-							(productReport) =>
-								(productReport.unitsSold ?? 0) + (productReport.stockoutLostDemand ?? 0)
-						)
-				)
-		);
-	if (sellableByDay.length === 0) return null;
-	const totalSellable = sellableByDay.reduce((total, sellable) => total + sellable, 0);
-	return Math.ceil((REPLENISHMENT_INTERVAL_DAYS * totalSellable) / sellableByDay.length);
 }
 
 function hasNearStaffCapacity(report: DailyStoreReport): boolean {
