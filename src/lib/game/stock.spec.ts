@@ -2012,23 +2012,116 @@ describe('getMaxStoredBaseForEffectiveTargetCap', () => {
 		).toBeGreaterThan(cap);
 	});
 
-	test('upper numerical safety: FIFO-ceiling caps and non-finite caps stay safe', () => {
-		expect.assertions(4);
-		const cap = Number.MAX_SAFE_INTEGER - 1;
-		const leanBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'lean');
-		const generousBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'generous');
-		// The derived base remains a writable stored base inside the safe-integer
-		// domain even at the FIFO refill ceiling.
-		expect(Number.isSafeInteger(leanBase)).toBe(true);
-		expect(Number.isSafeInteger(generousBase)).toBe(true);
-		// A non-finite cap cannot hang the derivation; it stays non-binding (the
-		// read-time clamp already bounds every effective target).
-		expect(getMaxStoredBaseForEffectiveTargetCap(Number.POSITIVE_INFINITY, 'lean')).toBe(
-			Number.POSITIVE_INFINITY
+	// HPA-1199 fix round 1: the search runs over the WRITABLE domain and uses
+	// the real effective read as its predicate, so caps at or above the
+	// read-time FIFO ceiling are non-binding and return the exact greatest
+	// writable base. updateStoreProduct (and the saveCodec history validation)
+	// refuse a target at MAX_SAFE_INTEGER, so the inverse must never return it.
+	test('caps at or above the FIFO ceiling return the exact greatest writable base', () => {
+		expect.assertions(8);
+		const writableMax = Number.MAX_SAFE_INTEGER - 1;
+		const ceilingCap = Number.MAX_SAFE_INTEGER - 1;
+		expect(getMaxStoredBaseForEffectiveTargetCap(ceilingCap, 'lean')).toBe(writableMax);
+		expect(getMaxStoredBaseForEffectiveTargetCap(ceilingCap, 'generous')).toBe(writableMax);
+		// A cap above the ceiling (9.1e15) is equally non-binding: the inverse
+		// must not reintroduce a rounded-product bound that excludes writable
+		// bases (the review's Deep-shrink case).
+		expect(getMaxStoredBaseForEffectiveTargetCap(9_100_000_000_000_000, 'lean')).toBe(writableMax);
+		expect(getMaxStoredBaseForEffectiveTargetCap(9_100_000_000_000_000, 'generous')).toBe(
+			writableMax
+		);
+		// balanced compares stored verbatim, but a cap above the writable maximum
+		// cannot license a target the inventory transition would refuse to write.
+		expect(getMaxStoredBaseForEffectiveTargetCap(Number.MAX_SAFE_INTEGER, 'balanced')).toBe(
+			writableMax
+		);
+		expect(getMaxStoredBaseForEffectiveTargetCap(9_100_000_000_000_000, 'balanced')).toBe(
+			writableMax
+		);
+		expect(getMaxStoredBaseForEffectiveTargetCap(Number.MAX_SAFE_INTEGER + 1, 'lean')).toBe(
+			writableMax
 		);
 		expect(getMaxStoredBaseForEffectiveTargetCap(Number.POSITIVE_INFINITY, 'balanced')).toBe(
-			Number.POSITIVE_INFINITY
+			writableMax
 		);
+	});
+
+	test('greatest-base property holds through the real effective read for every permitted cap', () => {
+		const writableMax = Number.MAX_SAFE_INTEGER - 1;
+		const fits = (base: number, cap: number, policy: CompanyPolicy['inventory']) =>
+			getEffectiveStockLevels(scaledProduct(base), policy).targetStock <= cap;
+		const caps = [
+			0,
+			1,
+			15,
+			20,
+			21,
+			23,
+			6e15,
+			6_000_000_000_000_010,
+			9_100_000_000_000_000,
+			Number.MAX_SAFE_INTEGER - 2,
+			Number.MAX_SAFE_INTEGER - 1,
+			Number.MAX_SAFE_INTEGER,
+			Number.MAX_SAFE_INTEGER + 1,
+			Number.POSITIVE_INFINITY
+		];
+		// The derived base is a writable stored base that fits the cap through
+		// the REAL effective read, and it is the greatest such base in the
+		// writable domain (no duplicate scaling formula in the oracle).
+		for (const policy of ['lean', 'generous'] as const) {
+			for (const cap of caps) {
+				const base = getMaxStoredBaseForEffectiveTargetCap(cap, policy);
+				expect(Number.isSafeInteger(base)).toBe(true);
+				expect(base).toBeGreaterThanOrEqual(0);
+				expect(base).toBeLessThanOrEqual(writableMax);
+				expect(fits(base, cap, policy)).toBe(true);
+				if (base < writableMax) {
+					expect(fits(base + 1, cap, policy)).toBe(false);
+				}
+			}
+		}
+		// balanced compares the stored base verbatim: min(cap, writable maximum).
+		for (const cap of [0, 42, 6e15, Number.MAX_SAFE_INTEGER - 1, Number.POSITIVE_INFINITY]) {
+			expect(getMaxStoredBaseForEffectiveTargetCap(cap, 'balanced')).toBe(
+				Math.min(cap, writableMax)
+			);
+		}
+		// The search terminates across the dense boundary band around the
+		// ceiling (and one step past the safe-integer domain) for every policy.
+		// Explicit values: cap += 1 stalls at MAX_SAFE_INTEGER + 1, where the
+		// double ulp becomes 2 and the increment stops moving the value.
+		for (const cap of [
+			writableMax - 3,
+			writableMax - 2,
+			writableMax - 1,
+			writableMax,
+			writableMax + 1,
+			writableMax + 2
+		]) {
+			expect(getMaxStoredBaseForEffectiveTargetCap(cap, 'lean')).toBeLessThanOrEqual(writableMax);
+			expect(getMaxStoredBaseForEffectiveTargetCap(cap, 'generous')).toBeLessThanOrEqual(
+				writableMax
+			);
+			expect(getMaxStoredBaseForEffectiveTargetCap(cap, 'balanced')).toBe(
+				Math.min(cap, writableMax)
+			);
+		}
+	});
+
+	test('a floating-point upper estimate cannot exclude the greatest legal base', () => {
+		expect.assertions(4);
+		// Lean cap 6_000_000_000_000_010: base 8_000_000_000_000_014 reads at the
+		// cap (the IEEE product rounds back to it), but (cap + 0.5) collapses to
+		// cap in doubles, so an estimated upper bound starts the search one step
+		// low and returns 8_000_000_000_000_013. The bounded search over the
+		// writable domain must still find the exact boundary.
+		const cap = 6_000_000_000_000_010;
+		const base = getMaxStoredBaseForEffectiveTargetCap(cap, 'lean');
+		expect(base).toBe(8_000_000_000_000_014);
+		expect(getEffectiveStockLevels(scaledProduct(base), 'lean').targetStock).toBe(cap);
+		expect(getEffectiveStockLevels(scaledProduct(base + 1), 'lean').targetStock).toBe(cap + 1);
+		expect(Number.isSafeInteger(base)).toBe(true);
 	});
 });
 

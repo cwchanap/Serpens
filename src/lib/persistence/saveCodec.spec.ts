@@ -20,7 +20,7 @@ import { cloneTimedEffect } from '$lib/game/eventModifiers';
 import { createNewGame, resolveDecision, upgradeStore } from '$lib/game/state';
 import { claimEarnedTiers } from '$lib/game/progression';
 import { ensureCompetitorsForRetailCity } from '$lib/game/competitors';
-import { MANAGER_ACTION_HISTORY_LIMIT } from '$lib/game/managerDelegation';
+import { MANAGER_ACTION_HISTORY_LIMIT, applyManagerDelegations } from '$lib/game/managerDelegation';
 import { getProductDefinition } from '$lib/game/products';
 import {
 	calculateStockHealth,
@@ -2134,6 +2134,79 @@ describe('saveCodec', () => {
 			});
 
 			expect(() => validateSaveRecord(createManualSaveRecord({ game }))).toThrow(SaveDataError);
+		});
+
+		// HPA-1199 fix round 1: an actual manager history produced from extreme
+		// representable inputs (cap above the writable maximum, stored target
+		// 9e15) must survive a save round-trip. The old Par passthrough proposed
+		// 9_900_000_000_000_000 — an unsafe integer — so the codec rejected the
+		// whole save even though that target never applied.
+		test('an applied extreme inventory proposal survives a save round-trip', () => {
+			expect.assertions(5);
+			const baseGame = createCurrentMultiCityGame();
+			const store = baseGame.stores[0]!;
+			const productId = store.products[0]!.productId;
+			const products = store.products.map((candidate) =>
+				candidate.productId === productId
+					? { ...candidate, reorderThreshold: 10, targetStock: 9_000_000_000_000_000 }
+					: candidate
+			);
+			const managerId = baseGame.staff.find((member) => member.role === 'manager')!.id;
+			const report = createCurrentReport(baseGame);
+			const game = withCurrentReports(baseGame, [
+				{
+					...report,
+					storeReports: report.storeReports.map((candidate) =>
+						candidate.storeId === store.id
+							? {
+									...candidate,
+									productReports: candidate.productReports.map((productReport) =>
+										productReport.productId === productId
+											? { ...productReport, stockoutLostDemand: 1_714_285_714_285_715 }
+											: productReport
+									)
+								}
+							: candidate
+					)
+				}
+			]);
+			const extreme: GameState = {
+				...game,
+				policy: { ...game.policy, inventory: 'balanced' },
+				managerDelegations: [
+					{
+						managerId,
+						scope: { kind: 'store', storeId: store.id },
+						playbook: 'protect-availability',
+						authority: { pricing: true, inventory: true, staffing: true, supply: true },
+						enabled: true
+					}
+				],
+				stores: game.stores.map((candidate) =>
+					candidate.id === store.id
+						? { ...candidate, products, stockHealth: calculateStockHealth(products) }
+						: candidate
+				)
+			};
+
+			const result = applyManagerDelegations(extreme);
+			const history = result.game.managerActionHistory;
+			expect(history).toHaveLength(1);
+			expect(history[0]!.outcome).toBe('applied');
+			const change = history[0]!.change;
+			if (change.kind !== 'inventory-targets') {
+				throw new Error('expected an inventory-targets change');
+			}
+			expect(change.proposed.targetStock).toBe(Number.MAX_SAFE_INTEGER - 1);
+
+			const decoded = validateSaveRecord(
+				JSON.parse(JSON.stringify(createManualSaveRecord({ game: result.game })))
+			);
+			expect(decoded.game.managerActionHistory).toEqual(history);
+			expect(
+				decoded.game.stores[0]!.products.find((candidate) => candidate.productId === productId)!
+					.targetStock
+			).toBe(Number.MAX_SAFE_INTEGER - 1);
 		});
 
 		test('normalizes valid persisted arrays without rejecting their input order', () => {
