@@ -218,6 +218,28 @@ describe('alert navigation', () => {
 				productId: null
 			});
 		});
+
+		// HPA-1199 UAT #1: the navigation destination must follow the
+		// policy-effective threshold (Par base 40 → Lean 30), not the stored one.
+		it('resolves the destination product with the effective inventory policy', () => {
+			expect.assertions(2);
+			const game = gameFixture(
+				storeFixture([
+					{
+						productId: 'snacks',
+						brandId: 'common-ground',
+						lots: [{ receivedDay: 1, quantity: 35 }],
+						reorderThreshold: 40,
+						targetStock: 100,
+						sellingPrice: 5
+					}
+				])
+			);
+
+			expect(resolveStockAlertDestination(stockAlert, game)?.productId).toBe('snacks');
+			const leanGame = { ...game, policy: { ...game.policy, inventory: 'lean' as const } };
+			expect(resolveStockAlertDestination(stockAlert, leanGame)?.productId).toBeNull();
+		});
 	});
 
 	it('returns null focusedFinanceLoanId for finance panel without a loanId', () => {

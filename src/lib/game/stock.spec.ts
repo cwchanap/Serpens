@@ -8,6 +8,7 @@ import { createNewGame } from './state';
 import {
 	addStoreProductStockLot,
 	buildCityDemandPools,
+	buildStockStatusContexts,
 	calculateStockHealth,
 	consumeStoreProductStock,
 	createStoreProduct,
@@ -526,6 +527,27 @@ describe('stock rules', () => {
 		expect(
 			getStoreProductStatus({ lots: [{ receivedDay: 1, quantity: 10 }], reorderThreshold: 10 })
 		).toBe('Healthy');
+	});
+
+	// HPA-1199 UAT #1: status helpers accept an optional effective-levels
+	// context; omitted stays exactly the stored Par base.
+	test('store status follows effective levels when a context is provided', () => {
+		expect.assertions(4);
+		const product = { lots: [{ receivedDay: 1, quantity: 35 }], reorderThreshold: 40 };
+
+		expect(getStoreProductStatus(product)).toBe('Needs import');
+		expect(
+			getStoreProductStatus(product, { effectiveLevels: { reorderThreshold: 30, targetStock: 75 } })
+		).toBe('Healthy');
+		// Strictly below: exactly at the effective threshold stays Healthy.
+		expect(
+			getStoreProductStatus(
+				{ lots: [{ receivedDay: 1, quantity: 30 }], reorderThreshold: 40 },
+				{ effectiveLevels: { reorderThreshold: 30, targetStock: 75 } }
+			)
+		).toBe('Healthy');
+		// An empty context is the stored Par base.
+		expect(getStoreProductStatus(product, {})).toBe('Needs import');
 	});
 
 	test('calculates stock health from product stock ratios', () => {
@@ -1912,19 +1934,35 @@ describe('getAffectedStockProductIds', () => {
 		expect(ids).toEqual(['snacks', 'bottled-water']);
 		expect(ids.every((productId) => Object.hasOwn(PRODUCTS, productId))).toBe(true);
 	});
+
+	test('selects affected products with per-product effective contexts; omitted stays Par', () => {
+		expect.assertions(3);
+		// Stock 35: below the Par threshold 40 but at/above the Lean 30.
+		const products = [affectedProduct('snacks', 35, 40)];
+
+		expect(getAffectedStockProductIds(products)).toEqual(['snacks']);
+		expect(
+			getAffectedStockProductIds(products, buildStockStatusContexts(products, 'lean'))
+		).toEqual([]);
+		expect(
+			getAffectedStockProductIds(products, buildStockStatusContexts(products, 'generous'))
+		).toEqual(['snacks']);
+	});
 });
 
 describe('summarizeStockTrouble', () => {
 	test('returns null when every product is healthy', () => {
 		expect.assertions(1);
 		expect(
-			summarizeStockTrouble([{ lots: [{ receivedDay: 1, quantity: 50 }], reorderThreshold: 10 }])
+			summarizeStockTrouble([
+				{ productId: 'snacks', lots: [{ receivedDay: 1, quantity: 50 }], reorderThreshold: 10 }
+			])
 		).toBeNull();
 	});
 
 	test('reports a single out-of-stock product', () => {
 		expect.assertions(1);
-		expect(summarizeStockTrouble([{ lots: [], reorderThreshold: 10 }])).toBe(
+		expect(summarizeStockTrouble([{ productId: 'snacks', lots: [], reorderThreshold: 10 }])).toBe(
 			'1 product out of stock'
 		);
 	});
@@ -1932,16 +1970,18 @@ describe('summarizeStockTrouble', () => {
 	test('uses singular subject-verb agreement for one needs-import product', () => {
 		expect.assertions(1);
 		expect(
-			summarizeStockTrouble([{ lots: [{ receivedDay: 1, quantity: 5 }], reorderThreshold: 10 }])
+			summarizeStockTrouble([
+				{ productId: 'snacks', lots: [{ receivedDay: 1, quantity: 5 }], reorderThreshold: 10 }
+			])
 		).toBe('1 product needs import');
 	});
 
 	test('counts out-of-stock and needs-import separately in mixed cases', () => {
 		expect.assertions(1);
 		const summary = summarizeStockTrouble([
-			{ lots: [], reorderThreshold: 10 },
-			{ lots: [{ receivedDay: 1, quantity: 5 }], reorderThreshold: 10 },
-			{ lots: [{ receivedDay: 1, quantity: 3 }], reorderThreshold: 10 }
+			{ productId: 'produce', lots: [], reorderThreshold: 10 },
+			{ productId: 'snacks', lots: [{ receivedDay: 1, quantity: 5 }], reorderThreshold: 10 },
+			{ productId: 'bottled-water', lots: [{ receivedDay: 1, quantity: 3 }], reorderThreshold: 10 }
 		]);
 		expect(summary).toBe('1 product out of stock, 2 products need import');
 	});
@@ -1949,9 +1989,30 @@ describe('summarizeStockTrouble', () => {
 	test('uses plural "products out of stock" when more than one is at zero stock', () => {
 		expect.assertions(1);
 		const summary = summarizeStockTrouble([
-			{ lots: [], reorderThreshold: 10 },
-			{ lots: [], reorderThreshold: 10 }
+			{ productId: 'produce', lots: [], reorderThreshold: 10 },
+			{ productId: 'pantry', lots: [], reorderThreshold: 10 }
 		]);
 		expect(summary).toBe('2 products out of stock');
+	});
+
+	test('summarizes trouble with per-product effective contexts; omitted stays Par', () => {
+		expect.assertions(3);
+		// Stock 35: below the Par threshold 40 but at/above the Lean 30.
+		const products: StoreProduct[] = [
+			{
+				productId: 'snacks',
+				brandId: 'common-ground',
+				lots: [{ receivedDay: 1, quantity: 35 }],
+				reorderThreshold: 40,
+				targetStock: 100,
+				sellingPrice: 5
+			}
+		];
+
+		expect(summarizeStockTrouble(products)).toBe('1 product needs import');
+		expect(summarizeStockTrouble(products, buildStockStatusContexts(products, 'lean'))).toBeNull();
+		expect(summarizeStockTrouble(products, buildStockStatusContexts(products, 'generous'))).toBe(
+			'1 product needs import'
+		);
 	});
 });

@@ -78,6 +78,38 @@ export interface EffectiveStockLevels {
 }
 
 /**
+ * Optional read context for the stock status helpers, resolved ONCE per store
+ * by the owning reader (alerts, navigation, gameCopy, UI) from the store's
+ * effective policy. `effectiveLevels` comes from `getEffectiveStockLevels`;
+ * omitted means the stored Par base, which is exactly balanced. Named
+ * generically so the read model can grow (risk) without a rename.
+ */
+export interface StockStatusContext {
+	effectiveLevels?: EffectiveStockLevels;
+}
+
+/** Per-product status contexts for a whole store's product list. */
+export type StockStatusContextByProduct = ReadonlyMap<ProductId, StockStatusContext>;
+
+/**
+ * Owner-side resolution: derive per-product status contexts from one store
+ * inventory policy. Pure — policy resolution itself stays with the caller.
+ */
+export function buildStockStatusContexts(
+	products: readonly Pick<StoreProduct, 'productId' | 'reorderThreshold' | 'targetStock'>[],
+	inventoryPolicy: CompanyPolicy['inventory']
+): StockStatusContextByProduct {
+	return new Map(
+		products.map((product) => [
+			product.productId,
+			{
+				effectiveLevels: getEffectiveStockLevels(product, inventoryPolicy)
+			} satisfies StockStatusContext
+		])
+	);
+}
+
+/**
  * Policy-effective reorder threshold and target for one product, derived from
  * the stored Par base without mutating it. Both levels scale with the SAME
  * factor, use the shared deterministic rounding, and are normalized to
@@ -240,14 +272,18 @@ export function updateStoreProduct(
 }
 
 export function getStoreProductStatus(
-	product: Pick<StoreProduct, 'lots' | 'reorderThreshold'>
+	product: Pick<StoreProduct, 'lots' | 'reorderThreshold'>,
+	context?: StockStatusContext
 ): StoreProductStatus {
 	const stock = getStoreProductStock(product);
 	if (stock <= 0) {
 		return 'Out of stock';
 	}
 
-	if (stock < product.reorderThreshold) {
+	const threshold = context?.effectiveLevels
+		? context.effectiveLevels.reorderThreshold
+		: product.reorderThreshold;
+	if (stock < threshold) {
 		return 'Needs import';
 	}
 
@@ -260,13 +296,14 @@ export function getStoreProductStatus(
  * store's product order. Healthy products are omitted.
  */
 export function getAffectedStockProductIds(
-	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[]
+	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
+	contexts?: StockStatusContextByProduct
 ): readonly ProductId[] {
 	const outOfStock: ProductId[] = [];
 	const needsImport: ProductId[] = [];
 
 	for (const product of products) {
-		const status = getStoreProductStatus(product);
+		const status = getStoreProductStatus(product, contexts?.get(product.productId));
 		if (status === 'Out of stock') {
 			outOfStock.push(product.productId);
 		} else if (status === 'Needs import') {
@@ -284,13 +321,14 @@ export function getAffectedStockProductIds(
  * message never overstates how many are actually at zero stock.
  */
 export function summarizeStockTrouble(
-	products: Pick<StoreProduct, 'lots' | 'reorderThreshold'>[]
+	products: Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
+	contexts?: StockStatusContextByProduct
 ): string | null {
 	let outOfStock = 0;
 	let needImport = 0;
 
 	for (const product of products) {
-		const status = getStoreProductStatus(product);
+		const status = getStoreProductStatus(product, contexts?.get(product.productId));
 		if (status === 'Out of stock') {
 			outOfStock += 1;
 		} else if (status === 'Needs import') {

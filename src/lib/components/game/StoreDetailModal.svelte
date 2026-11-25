@@ -6,6 +6,7 @@
 	import type { GameRouteCommitResult } from '$lib/game/commandResult';
 	import { getProductFreshnessPercent } from '$lib/game/products';
 	import { buildStoreStockRecoveryViews } from '$lib/game/stockRecovery';
+	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import type { I18nBundle } from '$lib/i18n';
 	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import { getStoreOrdinal } from '$lib/game/state';
@@ -85,9 +86,14 @@
 
 	let storeOrdinal = $derived(getStoreOrdinal(game.stores, store.id));
 	let displayName = $derived(storeDisplayName(store, storeOrdinal, i18n));
+	// The store's effective inventory policy, resolved ONCE per owner: it
+	// drives both the recovery read model and the stock table's effective
+	// levels/status, so the modal never shows Par where the refill follows
+	// Lean/Deep (HPA-1199 UAT #1).
+	let storeInventoryPolicy = $derived(resolveStoreInventoryPolicy(game, store.id));
 	// Pure per-product recovery read model, recomputed whenever the game or the
 	// focused store changes. The stock table renders it; it never simulates.
-	let recoveryViews = $derived(buildStoreStockRecoveryViews(game, store.id));
+	let recoveryViews = $derived(buildStoreStockRecoveryViews(game, store.id, storeInventoryPolicy));
 
 	interface PressureMessage {
 		id: string;
@@ -303,6 +309,7 @@
 					{disabledReason}
 					{focusedProductId}
 					{recoveryViews}
+					inventoryPolicy={storeInventoryPolicy}
 					{plannerProductIds}
 					{onManageSupplySource}
 					{onPlanSupply}

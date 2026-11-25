@@ -496,6 +496,32 @@ describe('collectGameAlerts', () => {
 		expect(alerts[0]).toMatchObject({ kind: 'store-stock', storeId: 'store-1' });
 	});
 
+	// HPA-1199 UAT #1: the alert selection must follow the policy-effective
+	// threshold (Par base 40 → Lean 30 / Deep 50), not the stored base.
+	it('scales stock-alert selection with the effective inventory policy', () => {
+		expect.assertions(5);
+		const stockAt = (quantity: number) => [
+			product({ initialQuantity: quantity, reorderThreshold: 40, targetStock: 100 })
+		];
+		// resolveEffectivePolicy needs an opened, materialized retail city.
+		const harborGame = (inventory: 'lean' | 'balanced' | 'generous', quantity: number) => {
+			const game = baseGame({
+				stores: [store({ products: stockAt(quantity) })],
+				world: { openedCityIds: ['harbor-city'] } as GameState['world'],
+				cities: [{ id: 'harbor-city' } as GameState['cities'][number]]
+			});
+			return { ...game, policy: { ...game.policy, inventory } };
+		};
+
+		expect(collectGameAlerts(harborGame('balanced', 35)).map((alert) => alert.kind)).toEqual([
+			'store-stock'
+		]);
+		expect(collectGameAlerts(harborGame('lean', 35))).toEqual([]);
+		expect(collectGameAlerts(harborGame('generous', 35))).toHaveLength(1);
+		expect(collectGameAlerts(harborGame('balanced', 45))).toEqual([]);
+		expect(collectGameAlerts(harborGame('generous', 45))).toHaveLength(1);
+	});
+
 	it('keeps city, store, and tile identity on the single store-stock alert', () => {
 		expect.assertions(2);
 		const alerts = collectGameAlerts(

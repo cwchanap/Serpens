@@ -12,6 +12,7 @@ import type { StockRecoveryView } from '$lib/game/stockRecovery';
 import { createI18n } from '$lib/i18n';
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
 import type {
+	CompanyPolicy,
 	DailyProductReport,
 	DailyReport,
 	DailyStoreReport,
@@ -765,7 +766,7 @@ describe('StoreStockTable', () => {
 	// leaves 960px for the stock table; the LATEST column must stay visible
 	// instead of being cut off.
 	it('keeps the Latest column fully visible at 1440px inside the store modal', async () => {
-		expect.assertions(4);
+		expect.assertions(7);
 		const originalViewport = { width: window.innerWidth, height: window.innerHeight };
 		const host = document.createElement('div');
 		host.style.position = 'absolute';
@@ -795,8 +796,14 @@ describe('StoreStockTable', () => {
 			const latestHeader = document.querySelector('thead th:last-child') as HTMLElement;
 			const latestCell = document.querySelector('tbody tr:last-child td:last-child') as HTMLElement;
 			expect(scroll).not.toBeNull();
-			expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
+			// Identity before geometry: the measured column must be LATEST and its
+			// cells must actually have laid out, or the bounds checks below are
+			// vacuous.
+			expect(latestHeader.textContent).toBe('Latest');
+			expect(latestHeader.getBoundingClientRect().width).toBeGreaterThan(0);
+			expect(latestCell.getBoundingClientRect().width).toBeGreaterThan(0);
 			const containerRight = scroll.getBoundingClientRect().right;
+			expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
 			expect(latestHeader.getBoundingClientRect().right).toBeLessThanOrEqual(containerRight + 1);
 			expect(latestCell.getBoundingClientRect().right).toBeLessThanOrEqual(containerRight + 1);
 		} finally {
@@ -1221,5 +1228,74 @@ describe('StoreStockTable recovery context', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(document.querySelector('[data-testid="inventory-status-bottled-water"]')).toBeNull();
+	});
+});
+
+// HPA-1199 UAT #1/#6: the status column and the reorder/target editors must
+// follow and show the policy-effective levels (Par base 40/100 → Lean 30/75,
+// Deep 50/125); Par itself never shows an effective suffix.
+describe('StoreStockTable effective policy levels', () => {
+	const policyProduct = (quantity: number): StoreProduct => ({
+		productId: 'snacks',
+		brandId: 'common-ground',
+		lots: [{ receivedDay: 1, quantity }],
+		reorderThreshold: 40,
+		targetStock: 100,
+		sellingPrice: getProductDefinition('snacks').defaultSellingPrice
+	});
+	const policyStore = (quantity: number): Store => ({
+		...store,
+		products: [policyProduct(quantity)]
+	});
+
+	function renderTable(inventoryPolicy: CompanyPolicy['inventory']): void {
+		render(StoreStockTable, {
+			i18n: createI18n('en'),
+			store: policyStore(35),
+			ordinal: 1,
+			latestReport: null,
+			onUpdate: vi.fn(),
+			inventoryPolicy
+		});
+	}
+
+	it('shows Healthy and the base → effective levels under Lean', async () => {
+		expect.assertions(3);
+		renderTable('lean');
+
+		await expect
+			.element(page.getByTestId('effective-reorder-snacks'))
+			.toHaveTextContent('40 → 30 (Lean)');
+		await expect
+			.element(page.getByTestId('effective-target-snacks'))
+			.toHaveTextContent('100 → 75 (Lean)');
+		await expect.element(page.getByText('Healthy', { exact: true })).toBeVisible();
+	});
+
+	it('shows Needs import and the Deep levels when the effective threshold triggers', async () => {
+		expect.assertions(3);
+		renderTable('generous');
+
+		await expect
+			.element(page.getByTestId('effective-reorder-snacks'))
+			.toHaveTextContent('40 → 50 (Deep)');
+		await expect
+			.element(page.getByTestId('effective-target-snacks'))
+			.toHaveTextContent('100 → 125 (Deep)');
+		await expect.element(page.getByText('Needs import', { exact: true })).toBeVisible();
+	});
+
+	it('shows no effective levels under Par', async () => {
+		expect.assertions(2);
+		render(StoreStockTable, {
+			i18n: createI18n('en'),
+			store: policyStore(35),
+			ordinal: 1,
+			latestReport: null,
+			onUpdate: vi.fn()
+		});
+
+		await expect.element(page.getByTestId('effective-reorder-snacks')).not.toBeInTheDocument();
+		await expect.element(page.getByText('Needs import', { exact: true })).toBeVisible();
 	});
 });

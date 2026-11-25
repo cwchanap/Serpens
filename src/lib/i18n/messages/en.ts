@@ -699,6 +699,7 @@ export const en = {
 		},
 		latestReport: '{sold} sold / {missed} missed',
 		noReport: 'No report',
+		effectiveLevels: '{base} → {effective} ({policy})',
 		pressure: {
 			neutral: 'No current pressure',
 			freshness: 'Freshness: {percent}%',

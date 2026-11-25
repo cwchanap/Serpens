@@ -694,6 +694,7 @@ export const ja = {
 		},
 		latestReport: '販売 {sold} / 機会損失 {missed}',
 		noReport: 'レポートなし',
+		effectiveLevels: '{base} → {effective}（{policy}）',
 		pressure: {
 			neutral: '現在の圧力なし',
 			freshness: '鮮度: {percent}%',
