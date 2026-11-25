@@ -4,7 +4,11 @@ import { appendBoundedHistory } from './eventHistory';
 import { getProductDefinition } from './products';
 import { resolveEffectivePolicy, setPolicyOverride, stepPolicyValue } from './policyInheritance';
 import { setRetailSupplySource } from './retailSupply';
-import { updateStoreProduct } from './stock';
+import {
+	getEffectiveStockLevels,
+	getMaxStoredBaseForEffectiveTargetCap,
+	updateStoreProduct
+} from './stock';
 import { getSellableDemandCap } from './stockRecovery';
 import { getWorldCityDefinition } from './worldCatalog';
 import type {
@@ -208,14 +212,21 @@ function buildStoreProposal(
 				if (!hasAvailabilityPressure(selected)) break;
 				const before = findProduct(game, storeId, selected.productId);
 				if (!before) continue;
-				// Without report history — or when the current target already
-				// exceeds the bound — no proposal is made for this product:
-				// growth is bounded, never shrunk.
+				// HPA-1199 UAT #3: the demand bound is compared against the EFFECTIVE
+				// (policy-scaled, rounded) target — not the raw stored Par base — and
+				// the proposed base is clamped so its rounded effective target cannot
+				// exceed the cap. Without report history — or when the effective
+				// target already meets the cap — no proposal is made for this
+				// product: growth is bounded, never shrunk.
 				const demandCap = getSellableDemandCap(game, storeId, selected.productId);
-				if (demandCap === null || before.targetStock > demandCap) continue;
+				if (demandCap === null) continue;
+				if (getEffectiveStockLevels(before, policy.inventory).targetStock >= demandCap) {
+					continue;
+				}
+				const maxBase = getMaxStoredBaseForEffectiveTargetCap(demandCap, policy.inventory);
 				const proposed = {
-					reorderThreshold: Math.min(demandCap, increaseStockValue(before.reorderThreshold)),
-					targetStock: Math.min(demandCap, increaseStockValue(before.targetStock))
+					reorderThreshold: Math.min(maxBase, increaseStockValue(before.reorderThreshold)),
+					targetStock: Math.min(maxBase, increaseStockValue(before.targetStock))
 				};
 				if (sameInventoryValues(before, proposed)) continue;
 				return {

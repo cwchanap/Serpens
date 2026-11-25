@@ -153,6 +153,44 @@ export function getEffectiveStockLevels(
 	return { reorderThreshold, targetStock };
 }
 
+/**
+ * Greatest stored Par base whose ROUNDED effective target under
+ * `inventoryPolicy` does not exceed `cap` — the exact inverse of the
+ * read-time scaling above, so a stored base clamped to this value can never
+ * read back above the cap. `balanced` compares the stored base verbatim, so
+ * the cap itself is the bound. HPA-1199 UAT #3: the manager availability
+ * playbook derives its stored Par-base proposal clamp from this. A
+ * non-finite cap stays non-binding (the read-time MAX_SAFE_INTEGER - 1 clamp
+ * already bounds every effective target), so it passes through instead of
+ * driving an unbounded derivation.
+ */
+export function getMaxStoredBaseForEffectiveTargetCap(
+	cap: number,
+	inventoryPolicy: CompanyPolicy['inventory']
+): number {
+	if (inventoryPolicy === 'balanced' || !Number.isFinite(cap)) return cap;
+	const factor = inventoryPolicy === 'lean' ? LEAN_STOCK_LEVEL_FACTOR : GENEROUS_STOCK_LEVEL_FACTOR;
+	// Binary search the greatest writable stored base (safe integer) whose
+	// rounded effective target respects the cap. The predicate is monotone in
+	// the base (b × factor is IEEE-monotone, the shared rounding monotone), so
+	// mid-point probes settle the exact boundary against float drift — a
+	// linear walk can stall above 2^53 where ulp(base) exceeds one step.
+	const fits = (base: number) => roundStockDefault(base * factor) <= cap;
+	let high = Number.MAX_SAFE_INTEGER;
+	if (fits(high)) return high;
+	// roundStockDefault(b × factor) ≤ cap ⟺ b × factor < cap + 0.5, so the
+	// answer is at most one step above ceil((cap + 0.5) / factor); base 0
+	// always fits for any admissible (non-negative) cap.
+	high = Math.min(high, Math.ceil((cap + 0.5) / factor));
+	let low = 0;
+	while (low < high) {
+		const mid = Math.min(high, Math.max(low + 1, Math.ceil((low + high) / 2)));
+		if (fits(mid)) low = mid;
+		else high = mid - 1;
+	}
+	return low;
+}
+
 export function createStoreProduct(productId: ProductId, receivedDay = 1): StoreProduct {
 	const product = getProductDefinition(productId);
 	return {

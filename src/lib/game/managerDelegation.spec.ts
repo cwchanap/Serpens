@@ -5,6 +5,8 @@ import {
 	removeManagerDelegation,
 	setManagerDelegation
 } from './managerDelegation';
+import { setPolicyOverride } from './policyInheritance';
+import { updateStoreProduct } from './stock';
 import { createNewGame } from './state';
 import type {
 	DailyProductReport,
@@ -1490,6 +1492,254 @@ describe('protect-availability inventory growth (HPA-502)', () => {
 					productReport('bottled-water', { unitsSold: 4, stockoutLostDemand: 5 })
 				])
 			]
+		);
+
+		const result = applyManagerDelegations(game);
+
+		expect(result.records.map((record) => record.change.kind)).toEqual(['staffing-policy']);
+	});
+});
+
+// HPA-1199 UAT #3: protect-availability compares the EFFECTIVE (policy-scaled,
+// rounded) target from getEffectiveStockLevels against the seven-day
+// sellable-demand cap, and clamps the proposed stored Par base so its ROUNDED
+// effective target cannot exceed the cap — never shrinking a stored value and
+// never touching another manager playbook.
+describe('protect-availability effective-cap alignment (HPA-1199 UAT #3)', () => {
+	// Sellable 3/day → cap 21 in every scenario below unless noted.
+	const cap21Report = (storeOverrides: Partial<DailyStoreReport> = {}) =>
+		storeReport('store-1', storeOverrides, [
+			productReport('bottled-water', { unitsSold: 2, stockoutLostDemand: 1 })
+		]);
+	const leanGame = (seed: number, stored: Partial<StoreProduct> = {}) =>
+		withLatestReport(
+			{
+				...withProducts(createNewGame('convenience', seed), [product('bottled-water', stored)]),
+				policy: { ...createNewGame('convenience', seed).policy, inventory: 'lean' },
+				managerDelegations: [delegation({ playbook: 'protect-availability' })]
+			},
+			[cap21Report()]
+		);
+	const generousGame = (seed: number, stored: Partial<StoreProduct> = {}) =>
+		withLatestReport(
+			{
+				...withProducts(createNewGame('convenience', seed), [product('bottled-water', stored)]),
+				policy: { ...createNewGame('convenience', seed).policy, inventory: 'generous' },
+				managerDelegations: [delegation({ playbook: 'protect-availability' })]
+			},
+			[cap21Report()]
+		);
+
+	// The bug: the stored base (20) sits below the cap (21), so the old code
+	// grew it to 22 — but the deep effective target of 20 is already 25, above
+	// the cap, and 22 would read back as 28. The effective comparison must
+	// block the proposal entirely.
+	test('deep policy blocks the proposal when the effective target already exceeds the cap', () => {
+		const result = applyManagerDelegations(generousGame(150));
+
+		expect(result.records).toEqual([]);
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(20);
+		expect(stored.reorderThreshold).toBe(10);
+	});
+
+	// Deep growth clamp: stored 16 reads back as effective 20 (< cap 21), so a
+	// proposal is built — but only up to the greatest base whose ROUNDED
+	// effective target fits: round(17 × 1.25) = 21 = cap, round(18 × 1.25) = 23
+	// > cap. The one-step growth (16 → 18) clamps to 17.
+	test('deep policy clamps the proposed base to the greatest cap-safe integer', () => {
+		const result = applyManagerDelegations(
+			generousGame(151, { reorderThreshold: 8, targetStock: 16 })
+		);
+
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(17);
+		expect(stored.reorderThreshold).toBe(9);
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			applied: { reorderThreshold: 9, targetStock: 17 }
+		});
+	});
+
+	// Lean growth: the stored base 20 reads back as effective 15, well under
+	// cap 21, so the one-step growth keeps the STORED bound (22, whose lean
+	// effective 17 fits) rather than the old raw-cap clamp (21).
+	test('lean policy grows the stored base past the raw cap within the effective bound', () => {
+		const result = applyManagerDelegations(leanGame(152));
+
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(22);
+		expect(stored.reorderThreshold).toBe(11);
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			applied: { reorderThreshold: 11, targetStock: 22 }
+		});
+	});
+
+	// Lean convergence: sustained pressure stops at the greatest cap-safe base
+	// (28: round(28 × 0.75) = 21 = cap; round(29 × 0.75) = 22 > cap) instead of
+	// the raw cap.
+	test('lean policy converges growth at the greatest cap-safe base', () => {
+		const result = applyManagerDelegations(
+			leanGame(153, { reorderThreshold: 12, targetStock: 25 })
+		);
+
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(28);
+		expect(stored.reorderThreshold).toBe(14);
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			applied: { reorderThreshold: 14, targetStock: 28 }
+		});
+	});
+
+	// Exact-cap no-op: stored 28 reads back as lean effective 21 = cap 21 —
+	// already at the cap, so no proposal and no record.
+	test('an effective target exactly at the cap makes no proposal', () => {
+		const game = leanGame(154, { reorderThreshold: 14, targetStock: 28 });
+		const result = applyManagerDelegations(game);
+
+		expect(result.records).toEqual([]);
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(28);
+		expect(stored.reorderThreshold).toBe(14);
+	});
+
+	// An effective target above the cap (lean reads 375 from stored 500 against
+	// cap 84) also holds: growth is bounded, never shrunk, no record.
+	test('a lean-inflated effective target above the cap holds without shrinking', () => {
+		const game = leanGame(155, { reorderThreshold: 100, targetStock: 500 });
+		const result = applyManagerDelegations(game);
+
+		expect(result.records).toEqual([]);
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(500);
+		expect(stored.reorderThreshold).toBe(100);
+	});
+
+	// Per-store scoping: the city sets generous, store-1 overrides lean; the
+	// city-scoped delegation resolves each store's effective policy at the
+	// store — store-1 grows one step, store-2 (generous effective 25 ≥ cap 21)
+	// is blocked.
+	test('a store-scoped lean override scopes the effective comparison per store', () => {
+		let game = addStore(createNewGame('convenience', 156), 'store-2');
+		game = {
+			...game,
+			stores: game.stores.map((store) => ({
+				...store,
+				products: [product('bottled-water')]
+			}))
+		};
+		game = setPolicyOverride(
+			game,
+			{ kind: 'city', cityId: 'harbor-city' },
+			{
+				inventory: 'generous'
+			}
+		);
+		game = setPolicyOverride(
+			game,
+			{ kind: 'store', storeId: 'store-1' },
+			{
+				inventory: 'lean'
+			}
+		);
+		game = withLatestReport(
+			{
+				...game,
+				managerDelegations: [
+					delegation({
+						scope: { kind: 'city', cityId: 'harbor-city' },
+						playbook: 'protect-availability',
+						authority: authority({ pricing: false, staffing: false, supply: false })
+					})
+				]
+			},
+			[
+				cap21Report(),
+				{
+					...cap21Report(),
+					storeId: 'store-2'
+				}
+			]
+		);
+
+		const result = applyManagerDelegations(game);
+
+		expect(result.records.map((record) => record.conflictKey)).toEqual([
+			'inventory:store-1:bottled-water'
+		]);
+		const store1 = result.game.stores.find((store) => store.id === 'store-1')!.products[0]!;
+		const store2 = result.game.stores.find((store) => store.id === 'store-2')!.products[0]!;
+		expect(store1.targetStock).toBe(22);
+		expect(store1.reorderThreshold).toBe(11);
+		expect(store2.targetStock).toBe(20);
+		expect(store2.reorderThreshold).toBe(10);
+	});
+
+	// Player-edited stored base: the comparison and the growth step both run
+	// from the edited Par base, never the founding defaults.
+	test('player-edited stored base drives the comparison and the growth step', () => {
+		const raised = updateStoreProduct(leanGame(157), 'store-1', 'bottled-water', {
+			reorderThreshold: 15,
+			targetStock: 30
+		});
+		// Edited base 30 reads back as lean effective round(22.5) = 23 ≥ cap 21:
+		// the player's headroom is respected, no proposal.
+		const raisedResult = applyManagerDelegations(raised);
+		expect(raisedResult.records).toEqual([]);
+		expect(raisedResult.game.stores[0]!.products[0]!.targetStock).toBe(30);
+
+		const lowered = updateStoreProduct(leanGame(157), 'store-1', 'bottled-water', {
+			reorderThreshold: 6,
+			targetStock: 12
+		});
+		// Edited base 12 reads back as lean effective 9 < cap 21: growth starts
+		// from the edited base (12 → 14, 6 → 7), not the founding defaults.
+		const loweredResult = applyManagerDelegations(lowered);
+		const stored = loweredResult.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(14);
+		expect(stored.reorderThreshold).toBe(7);
+		expect(lastRecord(loweredResult.game).outcome).toBe('applied');
+	});
+
+	// Manager authority and evidence are unchanged: a lean proposal that the
+	// cap comparison would build still records out-of-authority with no write.
+	test('disabled inventory authority still records out-of-authority evidence', () => {
+		const game = withLatestReport(
+			{
+				...leanGame(158),
+				managerDelegations: [
+					delegation({
+						playbook: 'protect-availability',
+						authority: authority({ inventory: false })
+					})
+				]
+			},
+			[cap21Report()]
+		);
+
+		const result = applyManagerDelegations(game);
+
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('out-of-authority');
+		expect(record.reason).toBe('authority-disabled');
+		expect(record.change.applied).toBeNull();
+		expect(result.game.stores[0]!.products[0]!.targetStock).toBe(20);
+	});
+
+	// The staffing fallback stays reachable when the effective target meets the
+	// cap — the product loop skips without stalling the playbook.
+	test('an effective target at the cap still falls through to the staffing fallback', () => {
+		const game = withLatestReport(
+			{
+				...leanGame(159, { reorderThreshold: 14, targetStock: 28 }),
+				managerDelegations: [delegation({ playbook: 'protect-availability' })]
+			},
+			[cap21Report({ warnings: [{ code: 'nearStaffCapacity', storeId: 'store-1' }] })]
 		);
 
 		const result = applyManagerDelegations(game);

@@ -14,6 +14,7 @@ import {
 	createStoreProduct,
 	getAffectedStockProductIds,
 	getEffectiveStockLevels,
+	getMaxStoredBaseForEffectiveTargetCap,
 	getPolicyAdjustedCityProductDemand,
 	getPolicyDemandMultiplier,
 	getStoreProductStock,
@@ -1952,6 +1953,82 @@ describe('getEffectiveStockLevels', () => {
 		const generous = getEffectiveStockLevels(stored, 'generous');
 		expect(generous.reorderThreshold).toBe(125);
 		expect(generous.targetStock).toBe(500);
+	});
+});
+
+describe('getMaxStoredBaseForEffectiveTargetCap', () => {
+	const scaledProduct = (targetStock: number) => ({
+		productId: 'snacks' as ProductId,
+		reorderThreshold: 0,
+		targetStock
+	});
+
+	test('balanced compares the stored base verbatim, so the cap is the bound', () => {
+		expect.assertions(2);
+		expect(getMaxStoredBaseForEffectiveTargetCap(42, 'balanced')).toBe(42);
+		expect(getMaxStoredBaseForEffectiveTargetCap(0, 'balanced')).toBe(0);
+	});
+
+	test('lean cap boundary: the greatest base whose rounded effective target fits', () => {
+		expect.assertions(4);
+		// round(20 × 0.75) = 15 fits cap 15 exactly; round(21 × 0.75) = 16 does not.
+		expect(getMaxStoredBaseForEffectiveTargetCap(15, 'lean')).toBe(20);
+		// Fractional midpoints round half-up (+1e-9 nudge): round(19.5) = 20 keeps
+		// base 26 under cap 20, while round(18.75) = 19 caps base 25 at cap 19.
+		expect(getMaxStoredBaseForEffectiveTargetCap(20, 'lean')).toBe(27);
+		expect(getMaxStoredBaseForEffectiveTargetCap(19, 'lean')).toBe(25);
+		// A zero cap admits only the zero base (effective levels never go below 0).
+		expect(getMaxStoredBaseForEffectiveTargetCap(0, 'lean')).toBe(0);
+	});
+
+	test('generous cap boundary: the greatest base whose rounded effective target fits', () => {
+		expect.assertions(3);
+		// round(21 × 1.25) = 21 (rounded 21.25) fits cap 21; round(22 × 1.25) = 23
+		// (rounded half-up 22.5) does not.
+		expect(getMaxStoredBaseForEffectiveTargetCap(21, 'generous')).toBe(17);
+		expect(getMaxStoredBaseForEffectiveTargetCap(22, 'generous')).toBe(17);
+		expect(getMaxStoredBaseForEffectiveTargetCap(23, 'generous')).toBe(18);
+	});
+
+	test('derived bases verify against the real read-time scaling below the FIFO clamp', () => {
+		expect.assertions(4);
+		// 6e15 stays below the read-time MAX_SAFE_INTEGER - 1 clamp on both
+		// factors, so the greatest-base property can be verified through the
+		// actual getEffectiveStockLevels output.
+		const cap = 6e15;
+		const leanBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'lean');
+		const generousBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'generous');
+		expect(
+			getEffectiveStockLevels(scaledProduct(leanBase), 'lean').targetStock
+		).toBeLessThanOrEqual(cap);
+		expect(
+			getEffectiveStockLevels(scaledProduct(leanBase + 1), 'lean').targetStock
+		).toBeGreaterThan(cap);
+		expect(
+			getEffectiveStockLevels(scaledProduct(generousBase), 'generous').targetStock
+		).toBeLessThanOrEqual(cap);
+		expect(
+			getEffectiveStockLevels(scaledProduct(generousBase + 1), 'generous').targetStock
+		).toBeGreaterThan(cap);
+	});
+
+	test('upper numerical safety: FIFO-ceiling caps and non-finite caps stay safe', () => {
+		expect.assertions(4);
+		const cap = Number.MAX_SAFE_INTEGER - 1;
+		const leanBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'lean');
+		const generousBase = getMaxStoredBaseForEffectiveTargetCap(cap, 'generous');
+		// The derived base remains a writable stored base inside the safe-integer
+		// domain even at the FIFO refill ceiling.
+		expect(Number.isSafeInteger(leanBase)).toBe(true);
+		expect(Number.isSafeInteger(generousBase)).toBe(true);
+		// A non-finite cap cannot hang the derivation; it stays non-binding (the
+		// read-time clamp already bounds every effective target).
+		expect(getMaxStoredBaseForEffectiveTargetCap(Number.POSITIVE_INFINITY, 'lean')).toBe(
+			Number.POSITIVE_INFINITY
+		);
+		expect(getMaxStoredBaseForEffectiveTargetCap(Number.POSITIVE_INFINITY, 'balanced')).toBe(
+			Number.POSITIVE_INFINITY
+		);
 	});
 });
 
