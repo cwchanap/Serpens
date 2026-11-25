@@ -6,7 +6,7 @@ import {
 	setManagerDelegation
 } from './managerDelegation';
 import { setPolicyOverride } from './policyInheritance';
-import { updateStoreProduct } from './stock';
+import { getEffectiveStockLevels, updateStoreProduct } from './stock';
 import { createNewGame } from './state';
 import type {
 	DailyProductReport,
@@ -695,33 +695,45 @@ describe('truthful manager application', () => {
 		expect(record.change.applied).toEqual({ reorderThreshold: 12, targetStock: 12 });
 	});
 
-	test('rejects a transition whose actual inventory values equal before', () => {
-		const max = Number.MAX_SAFE_INTEGER;
+	// HPA-1199 fix round 1: sellable 1_714_285_714_285_715/day puts the cap
+	// (12_000_000_000_000_004) above the greatest writable base. The old
+	// verbatim-cap passthrough proposed 9_900_000_000_000_000 — an unsafe
+	// integer updateStoreProduct refuses to write — so the manager recorded a
+	// threshold-only "applied" change while the target stayed unchanged. The
+	// clamp must bound the proposal to the greatest writable base so the whole
+	// pair applies and the history stays codec-valid.
+	test('a balanced cap above the writable maximum proposes only a writable target pair', () => {
 		const game = withLatestReport(
 			{
 				...withProducts(createNewGame('convenience', 92), [
-					product('bottled-water', { reorderThreshold: max, targetStock: max })
+					product('bottled-water', { reorderThreshold: 10, targetStock: 9_000_000_000_000_000 })
 				]),
 				managerDelegations: [delegation({ playbook: 'protect-availability' })]
 			},
-			// HPA-502: demand cap must exceed the max target so the proposal is
-			// still built (and rejected by the inventory transition, not the cap).
 			[
 				storeReport('store-1', {}, [
-					productReport('bottled-water', {
-						unitsSold: Number.MAX_SAFE_INTEGER,
-						stockoutLostDemand: 1
-					})
+					productReport('bottled-water', { stockoutLostDemand: 1_714_285_714_285_715 })
 				])
 			]
 		);
 
 		const result = applyManagerDelegations(game);
 		const record = lastRecord(result.game);
+		const change = record.change;
+		if (change.kind !== 'inventory-targets') {
+			throw new Error('expected an inventory-targets change');
+		}
 
-		expect(record.outcome).toBe('rejected');
-		expect(record.reason).toBe('transition-rejected');
-		expect(record.change.applied).toBeNull();
+		expect(record.outcome).toBe('applied');
+		expect(Number.isSafeInteger(change.proposed.targetStock)).toBe(true);
+		expect(change.proposed.targetStock).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER - 1);
+		expect(change.applied).toEqual({
+			reorderThreshold: 11,
+			targetStock: Number.MAX_SAFE_INTEGER - 1
+		});
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(Number.MAX_SAFE_INTEGER - 1);
+		expect(stored.targetStock).toBeGreaterThan(9_000_000_000_000_000);
 	});
 
 	test('rejects a supply transition when setRetailSupplySource reports invalid', () => {
@@ -1745,5 +1757,115 @@ describe('protect-availability effective-cap alignment (HPA-1199 UAT #3)', () =>
 		const result = applyManagerDelegations(game);
 
 		expect(result.records.map((record) => record.change.kind)).toEqual(['staffing-policy']);
+	});
+});
+
+describe('protect-availability writable bounds at extreme caps (HPA-1199 fix round 1)', () => {
+	// One report with sellable s/day → cap = ceil(7 × s).
+	const sellableReport = (sellable: number) =>
+		storeReport('store-1', {}, [productReport('bottled-water', { stockoutLostDemand: sellable })]);
+	const capGame = (
+		inventory: GameState['policy']['inventory'],
+		seed: number,
+		stored: Partial<StoreProduct>,
+		sellable: number
+	) =>
+		withLatestReport(
+			{
+				...withProducts(createNewGame('convenience', seed), [product('bottled-water', stored)]),
+				policy: { ...createNewGame('convenience', seed).policy, inventory },
+				managerDelegations: [delegation({ playbook: 'protect-availability' })]
+			},
+			[sellableReport(sellable)]
+		);
+
+	// Review finding: with cap 9_100_000_000_000_000 above the FIFO ceiling,
+	// the generous (deep) effective target of stored 7.5e15/8e15 reads at the
+	// ceiling (≤ cap), so a proposal is built — but the old rounded-product
+	// inverse limited the proposal to 7_280_000_000_000_000, SHRINKING both
+	// stored values. The clamp must hold the proposal at the increase step.
+	test('deep policy never shrinks stored bases when the cap sits above the FIFO ceiling', () => {
+		const result = applyManagerDelegations(
+			capGame(
+				'generous',
+				160,
+				{ reorderThreshold: 7_500_000_000_000_000, targetStock: 8_000_000_000_000_000 },
+				1_300_000_000_000_000
+			)
+		);
+
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			proposed: {
+				reorderThreshold: 8_250_000_000_000_001,
+				targetStock: 8_800_000_000_000_001
+			},
+			applied: {
+				reorderThreshold: 8_250_000_000_000_001,
+				targetStock: 8_800_000_000_000_001
+			}
+		});
+		const stored = result.game.stores[0]!.products[0]!;
+		// No shrink of either stored value.
+		expect(stored.reorderThreshold).toBeGreaterThanOrEqual(7_500_000_000_000_000);
+		expect(stored.targetStock).toBeGreaterThanOrEqual(8_000_000_000_000_000);
+		// The written base still reads at or below the cap.
+		expect(getEffectiveStockLevels(stored, 'generous').targetStock).toBeLessThanOrEqual(
+			9_100_000_000_000_000
+		);
+	});
+
+	// Review finding: at a FIFO-ceiling-range cap the old inverse returned
+	// MAX_SAFE_INTEGER for lean — a target updateStoreProduct refuses — so the
+	// manager recorded an applied threshold increase while the target stayed
+	// unchanged. The proposal must be the exact greatest WRITABLE base.
+	test('a lean proposal at a ceiling-range cap writes the greatest writable target', () => {
+		const result = applyManagerDelegations(
+			capGame(
+				'lean',
+				161,
+				{ reorderThreshold: 10, targetStock: 9_000_000_000_000_000 },
+				1_300_000_000_000_000
+			)
+		);
+
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			proposed: {
+				reorderThreshold: 11,
+				targetStock: Number.MAX_SAFE_INTEGER - 1
+			},
+			applied: {
+				reorderThreshold: 11,
+				targetStock: Number.MAX_SAFE_INTEGER - 1
+			}
+		});
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(stored.targetStock).toBe(Number.MAX_SAFE_INTEGER - 1);
+		expect(stored.targetStock).toBeGreaterThan(9_000_000_000_000_000);
+	});
+
+	// The codec accepts fractional thresholds (never fractional targets, never
+	// a threshold above its target): a fractional threshold near its target
+	// must yield a codec-valid proposed and applied pair. increaseStockValue
+	// keeps the fraction here (value + 1 dominates), so the applied pair really
+	// carries a fractional threshold under an integer target.
+	test('a fractional stored threshold near its target yields a codec-valid pair', () => {
+		const result = applyManagerDelegations(
+			capGame('lean', 162, { reorderThreshold: 4.4, targetStock: 5 }, 3)
+		);
+
+		const record = lastRecord(result.game);
+		expect(record.outcome).toBe('applied');
+		expect(record.change).toMatchObject({
+			proposed: { reorderThreshold: 5.4, targetStock: 6 },
+			applied: { reorderThreshold: 5.4, targetStock: 6 }
+		});
+		const stored = result.game.stores[0]!.products[0]!;
+		expect(Number.isInteger(stored.targetStock)).toBe(true);
+		expect(stored.targetStock).toBeGreaterThanOrEqual(Math.ceil(stored.reorderThreshold));
+		expect(stored.reorderThreshold).toBeGreaterThanOrEqual(4.4);
 	});
 });

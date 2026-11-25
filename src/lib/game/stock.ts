@@ -154,35 +154,42 @@ export function getEffectiveStockLevels(
 }
 
 /**
- * Greatest stored Par base whose ROUNDED effective target under
- * `inventoryPolicy` does not exceed `cap` — the exact inverse of the
- * read-time scaling above, so a stored base clamped to this value can never
- * read back above the cap. `balanced` compares the stored base verbatim, so
- * the cap itself is the bound. HPA-1199 UAT #3: the manager availability
- * playbook derives its stored Par-base proposal clamp from this. A
- * non-finite cap stays non-binding (the read-time MAX_SAFE_INTEGER - 1 clamp
- * already bounds every effective target), so it passes through instead of
- * driving an unbounded derivation.
+ * Greatest stored Par base the manager availability playbook may propose under
+ * `cap`: a bounded binary search over the WRITABLE domain for the greatest
+ * base whose real `getEffectiveStockLevels` read stays within `cap`. Using the
+ * read itself as the predicate — never a re-derived scaling formula — keeps
+ * the inverse exactly aligned with what a stored base reads back as, including
+ * the read-time FIFO ceiling: at a cap at or above
+ * `Number.MAX_SAFE_INTEGER - 1` every writable base already fits, so the
+ * answer is the writable maximum itself. The writable bound is
+ * `Number.MAX_SAFE_INTEGER - 1` because `updateStoreProduct` (and the
+ * saveCodec history validation) refuse a `MAX_SAFE_INTEGER` target — returning
+ * it would make the manager record a threshold-only "applied" change with the
+ * target left unchanged (HPA-1199 fix round 1). The predicate is monotone in
+ * the base (IEEE multiplication by a constant factor, the shared rounding and
+ * the ceiling clamp are all monotone), so binary search is exact; a
+ * floating-point upper estimate is not usable here — `(cap + 0.5) / factor`
+ * can round one step low near 2^53 and exclude the true boundary from the
+ * search before it starts. `balanced` compares the stored base verbatim, so
+ * its bound is the verbatim cap clamped to the writable maximum; a non-finite
+ * cap is non-binding and also yields the writable maximum. Caps are demand
+ * caps from `getSellableDemandCap` (non-negative; null is filtered by the
+ * caller).
  */
 export function getMaxStoredBaseForEffectiveTargetCap(
 	cap: number,
 	inventoryPolicy: CompanyPolicy['inventory']
 ): number {
-	if (inventoryPolicy === 'balanced' || !Number.isFinite(cap)) return cap;
-	const factor = inventoryPolicy === 'lean' ? LEAN_STOCK_LEVEL_FACTOR : GENEROUS_STOCK_LEVEL_FACTOR;
-	// Binary search the greatest writable stored base (safe integer) whose
-	// rounded effective target respects the cap. The predicate is monotone in
-	// the base (b × factor is IEEE-monotone, the shared rounding monotone), so
-	// mid-point probes settle the exact boundary against float drift — a
-	// linear walk can stall above 2^53 where ulp(base) exceeds one step.
-	const fits = (base: number) => roundStockDefault(base * factor) <= cap;
-	let high = Number.MAX_SAFE_INTEGER;
-	if (fits(high)) return high;
-	// roundStockDefault(b × factor) ≤ cap ⟺ b × factor < cap + 0.5, so the
-	// answer is at most one step above ceil((cap + 0.5) / factor); base 0
-	// always fits for any admissible (non-negative) cap.
-	high = Math.min(high, Math.ceil((cap + 0.5) / factor));
+	const maxWritableBase = Number.MAX_SAFE_INTEGER - 1;
+	if (inventoryPolicy === 'balanced') return Math.min(cap, maxWritableBase);
+	// Predicate: the REAL effective read (scaling + shared rounding + FIFO
+	// ceiling + threshold ≤ target coupling), so the inverse can never drift
+	// from what a stored base actually reads back as.
+	const fits = (base: number) =>
+		getEffectiveStockLevels({ reorderThreshold: base, targetStock: base }, inventoryPolicy)
+			.targetStock <= cap;
 	let low = 0;
+	let high = maxWritableBase;
 	while (low < high) {
 		const mid = Math.min(high, Math.max(low + 1, Math.ceil((low + high) / 2)));
 		if (fits(mid)) low = mid;
