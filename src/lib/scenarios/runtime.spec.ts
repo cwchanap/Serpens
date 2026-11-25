@@ -1739,9 +1739,10 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 			outcome: 'failed',
 			completionDay: 21,
 			// HPA-1199 stock retune: richer pantry stock splits shared sales
-			// capacity, trimming the no-action loss score (651 → 554); the
+			// capacity, trimming the no-action loss score (651 → 554); the shipped
+			// 150/75/150 retune narrows the split the other way (554 → 622); the
 			// invariant holds — still fails below Silver on the share floor.
-			score: 554,
+			score: 622,
 			medal: null
 		});
 		// Passive reputation growth alone never reaches the share floor on the
@@ -1755,8 +1756,9 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 		);
 		expect(share.windowComplete).toBe(true);
 		// HPA-1199 stock retune: richer pantry stock shifts the produce share
-		// split (0.4979… → 0.4672…), still below the 0.5 floor.
-		expect(share.actual).toBeCloseTo(0.4672131147540984, 15);
+		// split (0.4979… → 0.4672…); the shipped 150 retune narrows the gap to
+		// the floor (→ 0.4886…), still below the 0.5 floor.
+		expect(share.actual).toBeCloseTo(0.4885831381733021, 15);
 		expect(run.evaluation.required.map((objective) => objective.status)).toEqual([
 			'missed',
 			'satisfied'
@@ -1770,8 +1772,8 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 		expect(run.result).toMatchObject({
 			outcome: 'completed',
 			completionDay: 15,
-			// HPA-1199 stock retune: 949 → 944, still Gold.
-			score: 944,
+			// HPA-1199 stock retune: 949 → 944; the shipped 150 retune → 948, still Gold.
+			score: 948,
 			medal: 'gold'
 		});
 		// The authored grocery rival (competitor-harbor-city-2) genuinely
@@ -1791,13 +1793,15 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 				{ kind: 'trailing-reports', count: 14 },
 				true
 			)
-		).toMatchObject({ actual: 0.5272248243559718, windowComplete: true }); // HPA-1199 stock retune: 0.5289… → 0.5272…
+		).toMatchObject({ actual: 0.5283957845433255, windowComplete: true }); // HPA-1199 stock retune: 0.5289… → 0.5272… → 0.5284…
 		expect(
 			evaluateMetric(run.game, { metric: 'cumulative-net-income' }, { kind: 'run-to-date' }).actual
-		).toBe(14_131); // HPA-1199 stock retune: the 1210-unit pantry founding
+		).toBe(5_918); // HPA-1199 stock retune: the 1210-unit pantry founding
 		// lot now sells through, lifting net income from 3,208; step 2's
-		// generous refill targets add import spend (14,303 → 14,131); (v) still
-		// prevents breadth-2 from adding a founding general (net-zero vs HEAD)
+		// generous refill targets add import spend (14,303 → 14,131); the shipped
+		// 150 retune shrinks the pantry lot (14,131 → 5,918 with leaner imports);
+		// (v) still prevents breadth-2 from adding a founding general (net-zero
+		// vs HEAD)
 		expect(run.evaluation.failures.map((failure) => failure.status)).toEqual(['inactive']);
 	});
 

@@ -1472,12 +1472,14 @@ describe('daily simulation', () => {
 			}>
 		> = {
 			convenience: [
-				// Rows re-pinned for HPA-1199: default stock now covers the weekly
-				// import cycle, so founding cash rides higher on the restored sales.
+				// Rows re-pinned for HPA-1199 (default stock covered the weekly
+				// import cycle) and again at the Task 9 150 retune: founding cash
+				// rides lower on the smaller founding lot, drifting slightly down
+				// across scheduled payments while staying off the reserve warning.
 				{
 					day: 8,
-					cashBefore: 35_364,
-					cashAfter: 35_358,
+					cashBefore: 32_498,
+					cashAfter: 32_534,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1485,8 +1487,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 38_211,
-					cashAfter: 38_172,
+					cashBefore: 32_312,
+					cashAfter: 32_321,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1494,8 +1496,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 40_993,
-					cashAfter: 41_016,
+					cashBefore: 32_127,
+					cashAfter: 32_178,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1505,11 +1507,12 @@ describe('daily simulation', () => {
 			boutique: [
 				// HPA-721 Step 2 boutique normalization (price/cost ×≈0.95)
 				// re-seated the founding cash curve under seed 277_280; HPA-1199
-				// re-pinned it again once default stock covered the import cycle.
+				// re-pinned it again once default stock covered the import cycle;
+				// the Task 9 150 retune re-seated it once more on the smaller lot.
 				{
 					day: 8,
-					cashBefore: 48_591,
-					cashAfter: 51_366,
+					cashBefore: 41_214,
+					cashAfter: 44_151,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1517,8 +1520,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 59_970,
-					cashAfter: 63_015,
+					cashBefore: 43_915,
+					cashAfter: 47_293,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1526,8 +1529,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 71_279,
-					cashAfter: 73_822,
+					cashBefore: 46_616,
+					cashAfter: 49_519,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1538,11 +1541,12 @@ describe('daily simulation', () => {
 				// Electronics rows re-pinned for Ruling 13 (task 5d): the ×1.08
 				// family demandWeight deepens daily gross under seed 277_280;
 				// HPA-1199 re-pinned them again once default stock covered the
-				// import cycle.
+				// import cycle; the Task 9 150 retune re-seated them on the
+				// smaller lot.
 				{
 					day: 8,
-					cashBefore: 57_447,
-					cashAfter: 59_284,
+					cashBefore: 48_672,
+					cashAfter: 50_509,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1550,8 +1554,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 67_419,
-					cashAfter: 69_166,
+					cashBefore: 50_317,
+					cashAfter: 52_064,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1559,8 +1563,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 76_801,
-					cashAfter: 78_432,
+					cashBefore: 51_964,
+					cashAfter: 53_595,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1574,9 +1578,10 @@ describe('daily simulation', () => {
 					// from adding a founding general (requirement net-zero vs HEAD), so
 					// cash tracks the old curve with higher per-unit margins
 					// (verified 1.47–1.86× sizing, 10/10). HPA-1199 re-pinned the
-					// figures once default stock covered the import cycle.
-					cashBefore: 47_711,
-					cashAfter: 47_478,
+					// figures once default stock covered the import cycle; the Task 9
+					// 150 retune re-seated them on the smaller lot.
+					cashBefore: 44_237,
+					cashAfter: 44_004,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1584,8 +1589,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 50_944,
-					cashAfter: 50_687,
+					cashBefore: 45_264,
+					cashAfter: 45_007,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1593,8 +1598,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 54_972,
-					cashAfter: 54_690,
+					cashBefore: 46_294,
+					cashAfter: 46_012,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
