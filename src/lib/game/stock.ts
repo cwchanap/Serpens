@@ -91,6 +91,10 @@ export interface StockStatusContext {
 /** Per-product status contexts for a whole store's product list. */
 export type StockStatusContextByProduct = ReadonlyMap<ProductId, StockStatusContext>;
 
+/** Per-store status contexts for a whole game, keyed by store id: the
+ * caller-owned read model shared by alert selection and localization. */
+export type StockStatusContextByStoreId = ReadonlyMap<string, StockStatusContextByProduct>;
+
 /**
  * Owner-side resolution: derive per-product status contexts from one store
  * inventory policy. Pure — policy resolution itself stays with the caller.

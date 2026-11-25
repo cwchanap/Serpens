@@ -8,7 +8,11 @@ import {
 	type RouteOperationalSummary
 } from './logisticsReadModels';
 import { summarizeStoreStaffing } from './staffing';
-import { buildStockStatusContexts, getAffectedStockProductIds } from './stock';
+import {
+	buildStockStatusContexts,
+	getAffectedStockProductIds,
+	type StockStatusContextByStoreId
+} from './stock';
 import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
 import type { ManagementPanelId } from './keyboardShortcuts';
 import type {
@@ -39,6 +43,21 @@ export function resolveStoreInventoryPolicy(
 	return isValidPolicyScope(game, scope)
 		? resolveEffectivePolicy(game, scope).values.inventory
 		: 'balanced';
+}
+
+/**
+ * Caller-owned read model for the alert pipeline (HPA-1199 UAT #1, fix round
+ * 1): resolve every store's effective inventory policy exactly once so alert
+ * selection (collectGameAlerts) and localization (localizeAlert) consume the
+ * same derived contexts and cannot drift.
+ */
+export function buildStockStatusContextsByStore(game: GameState): StockStatusContextByStoreId {
+	return new Map(
+		game.stores.map((store) => [
+			store.id,
+			buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+		])
+	);
 }
 
 /** Debt-service coverage ratio below which a covenant-risk alert fires. */
@@ -329,13 +348,19 @@ function isRouteCapacityConstrainedAttempt(
 	);
 }
 
-export function collectGameAlerts(game: GameState): GameAlert[] {
+export function collectGameAlerts(
+	game: GameState,
+	stockContextsByStoreId?: StockStatusContextByStoreId
+): GameAlert[] {
 	const alerts: GameAlert[] = [];
 
 	for (const store of game.stores) {
 		const affectedProductIds = getAffectedStockProductIds(
 			store.products,
-			buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+			// Caller-shared contexts when provided; otherwise resolve as before
+			// so legacy one-argument callers keep current behavior.
+			stockContextsByStoreId?.get(store.id) ??
+				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
 		);
 		if (affectedProductIds.length === 0) {
 			continue;

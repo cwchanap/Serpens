@@ -40,6 +40,7 @@ import {
 	getAffectedStockProductIds,
 	getStoreProductStatus,
 	type StockStatusContextByProduct,
+	type StockStatusContextByStoreId,
 	type StoreProductStatus
 } from '$lib/game/stock';
 import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
@@ -657,16 +658,23 @@ function localizeAffectedStockProducts(
 	return i18n.format.list(affectedIds.map((productId) => i18n.labels.productCategory(productId)));
 }
 
-export function localizeAlert(alert: GameAlert, game: GameState, i18n: I18nBundle): string {
+export function localizeAlert(
+	alert: GameAlert,
+	game: GameState,
+	i18n: I18nBundle,
+	stockContextsByStoreId?: StockStatusContextByStoreId
+): string {
 	if (alert.kind === 'store-stock' && alert.storeId) {
 		const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 		if (store) {
-			// Resolve the store's effective inventory policy once for this
-			// alert's live labels (HPA-1199 UAT #1).
+			// Use the caller's shared per-store contexts when provided so labels
+			// cannot drift from selection; resolve internally only for legacy
+			// callers that pass none (HPA-1199 UAT #1).
 			const summary = localizeAffectedStockProducts(
 				store.products,
 				i18n,
-				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+				stockContextsByStoreId?.get(store.id) ??
+					buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
 			);
 			if (summary) {
 				return i18n.t('copy.alerts.storeStock', {
@@ -821,9 +829,10 @@ export function localizeAlert(alert: GameAlert, game: GameState, i18n: I18nBundl
 export function localizeGameAlert(
 	game: GameState,
 	alert: GameAlert,
-	i18n: I18nBundle
+	i18n: I18nBundle,
+	stockContextsByStoreId?: StockStatusContextByStoreId
 ): LocalizedGameAlert {
-	return { ...alert, message: localizeAlert(alert, game, i18n) };
+	return { ...alert, message: localizeAlert(alert, game, i18n, stockContextsByStoreId) };
 }
 
 export function localizeEventSourceTitle(eventId: string, i18n: I18nBundle): string {
