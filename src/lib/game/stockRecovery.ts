@@ -6,7 +6,12 @@ import {
 	REPLENISHMENT_INTERVAL_DAYS,
 	resolveRetailSupplyContext
 } from './retailSupply';
-import { getEffectiveStockLevels, getStoreProductStock, type EffectiveStockLevels } from './stock';
+import {
+	getEffectiveStockLevels,
+	getStoreProductStock,
+	type EffectiveStockLevels,
+	type StockStatusContextByProduct
+} from './stock';
 import type {
 	CompanyPolicy,
 	GameState,
@@ -63,6 +68,30 @@ export interface StockRecoveryView {
  */
 export function getSalesDaysUntilRefill(currentDay: number): number {
 	return getNextReplenishmentCheckDay(currentDay) - currentDay + 1;
+}
+
+/**
+ * Shared prorated projection: the slice of the seven-day cap that must
+ * survive across the inclusive sales days up to the refill. The ceiling is
+ * the only stock margin (day 7 with a cap of 71 projects 11, not 10.14).
+ * Exported so the recovery row and the risk rule quote the same number.
+ */
+export function getProjectedCycleNeed(cycleCap: number, salesDaysUntilRefill: number): number {
+	return Math.ceil((cycleCap * salesDaysUntilRefill) / REPLENISHMENT_INTERVAL_DAYS);
+}
+
+/** The truthful cycle-risk rule, shared verbatim by the views and the lightweight alert contexts. */
+function isCycleRisk(
+	cycleCap: number | null,
+	effective: EffectiveStockLevels,
+	currentStock: number,
+	salesDaysUntilRefill: number
+): boolean {
+	return (
+		cycleCap !== null &&
+		effective.targetStock < cycleCap &&
+		currentStock < getProjectedCycleNeed(cycleCap, salesDaysUntilRefill)
+	);
 }
 
 /**
@@ -145,10 +174,7 @@ export function buildStoreStockRecoveryViews(
 		// target under the cap AND current stock under the inclusive projected
 		// need. No history means coverage is unverified — never certified.
 		const cycleCap = getSellableDemandCap(game, storeId, product.productId);
-		const atRisk =
-			cycleCap !== null &&
-			effective.targetStock < cycleCap &&
-			currentStock < Math.ceil((cycleCap * salesDaysUntilRefill) / REPLENISHMENT_INTERVAL_DAYS);
+		const atRisk = isCycleRisk(cycleCap, effective, currentStock, salesDaysUntilRefill);
 
 		views.set(product.productId, {
 			eligibility,
@@ -164,6 +190,44 @@ export function buildStoreStockRecoveryViews(
 	}
 
 	return views;
+}
+
+/**
+ * Lightweight per-product status contexts for one store with the cycle-risk
+ * flag precomputed — the exact risk rule of `buildStoreStockRecoveryViews`
+ * minus the supply context and the full-history receipt search, so the
+ * all-store alert path (and every status owner) stays cheap. Risk reaches
+ * `stock.ts` only as this precomputed context flag; there is no
+ * stock → stockRecovery dependency.
+ */
+export function buildStockRiskStatusContexts(
+	game: GameState,
+	storeId: string,
+	// Caller-owned policy resolution (simulate-day map or per-store resolve);
+	// defaults to the stored Par base until a caller passes the store's
+	// effective inventory policy.
+	inventoryPolicy: CompanyPolicy['inventory'] = 'balanced'
+): StockStatusContextByProduct {
+	const store = game.stores.find((candidate) => candidate.id === storeId);
+	if (!store) {
+		return new Map();
+	}
+	const salesDaysUntilRefill = getSalesDaysUntilRefill(game.day);
+	return new Map(
+		store.products.map((product) => {
+			const effective = getEffectiveStockLevels(product, inventoryPolicy);
+			const atRisk = isCycleRisk(
+				getSellableDemandCap(game, storeId, product.productId),
+				effective,
+				getStoreProductStock(product),
+				salesDaysUntilRefill
+			);
+			return [
+				product.productId,
+				atRisk ? { effectiveLevels: effective, atRisk: true } : { effectiveLevels: effective }
+			] as const;
+		})
+	);
 }
 
 /**

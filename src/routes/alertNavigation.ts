@@ -1,6 +1,7 @@
 import type { GameAlert } from '$lib/game/alerts';
 import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
-import { buildStockStatusContexts, getAffectedStockProductIds } from '$lib/game/stock';
+import { getAffectedStockProductIds } from '$lib/game/stock';
+import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
 import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import type { GameState, ProductId } from '$lib/game/types';
 
@@ -66,9 +67,11 @@ export function resolveStockAlertDestination(
 		productId:
 			getAffectedStockProductIds(
 				store.products,
-				// Resolve the store's effective inventory policy once for this
-				// destination (HPA-1199 UAT #1).
-				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+				// Resolve the store's effective inventory policy and cycle risk
+				// once for this destination (HPA-1199 UAT #1, fix round 1) so a
+				// risk-only product is actionable and the destination agrees with
+				// selection and labels.
+				buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
 			)[0] ?? null
 	};
 }

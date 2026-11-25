@@ -8,11 +8,8 @@ import {
 	type RouteOperationalSummary
 } from './logisticsReadModels';
 import { summarizeStoreStaffing } from './staffing';
-import {
-	buildStockStatusContexts,
-	getAffectedStockProductIds,
-	type StockStatusContextByStoreId
-} from './stock';
+import { getAffectedStockProductIds, type StockStatusContextByStoreId } from './stock';
+import { buildStockRiskStatusContexts } from './stockRecovery';
 import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
 import type { ManagementPanelId } from './keyboardShortcuts';
 import type {
@@ -47,15 +44,18 @@ export function resolveStoreInventoryPolicy(
 
 /**
  * Caller-owned read model for the alert pipeline (HPA-1199 UAT #1, fix round
- * 1): resolve every store's effective inventory policy exactly once so alert
- * selection (collectGameAlerts) and localization (localizeAlert) consume the
- * same derived contexts and cannot drift.
+ * 1): resolve every store's effective inventory policy exactly once and
+ * precompute its cycle-risk flag, so alert selection (collectGameAlerts) and
+ * localization (localizeAlert) consume the same derived contexts and cannot
+ * drift — including risk-only products above their reorder threshold. The
+ * lightweight risk contexts keep the all-store path off the full-history
+ * receipt search.
  */
 export function buildStockStatusContextsByStore(game: GameState): StockStatusContextByStoreId {
 	return new Map(
 		game.stores.map((store) => [
 			store.id,
-			buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+			buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
 		])
 	);
 }
@@ -357,10 +357,10 @@ export function collectGameAlerts(
 	for (const store of game.stores) {
 		const affectedProductIds = getAffectedStockProductIds(
 			store.products,
-			// Caller-shared contexts when provided; otherwise resolve as before
-			// so legacy one-argument callers keep current behavior.
+			// Caller-shared contexts when provided; otherwise resolve risk-aware
+			// as before so legacy one-argument callers keep current behavior.
 			stockContextsByStoreId?.get(store.id) ??
-				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+				buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
 		);
 		if (affectedProductIds.length === 0) {
 			continue;

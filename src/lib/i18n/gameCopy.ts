@@ -36,13 +36,13 @@ import type { DecisionOptionAvailability } from '$lib/game/eventEffects';
 import type { DecisionContext } from '$lib/game/decisionContext';
 import type { WorldCityStatus } from '$lib/game/world';
 import {
-	buildStockStatusContexts,
 	getAffectedStockProductIds,
 	getStoreProductStatus,
 	type StockStatusContextByProduct,
 	type StockStatusContextByStoreId,
 	type StoreProductStatus
 } from '$lib/game/stock';
+import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
 import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 import type { StoreProduct } from '$lib/game/types';
 import type { I18nBundle } from './index';
@@ -612,8 +612,10 @@ function formatCountMessage(i18n: I18nBundle, baseKey: string, count: number): s
 
 /**
  * Compact count summary for the TileInspector attention line, e.g.
- * "1 product out of stock, 2 products need import". Deliberately does NOT
- * name products — alert copy names them via `localizeAffectedStockProducts`.
+ * "1 product out of stock, 2 products need import, 1 product at risk".
+ * At-risk products are counted — described as at risk, never out-of-stock —
+ * but deliberately NOT named; alert copy names them via
+ * `localizeAffectedStockProducts`.
  */
 export function localizeStockTrouble(
 	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
@@ -622,6 +624,7 @@ export function localizeStockTrouble(
 ): string | null {
 	let outOfStock = 0;
 	let needsImport = 0;
+	let atRisk = 0;
 
 	for (const product of products) {
 		const status = getStoreProductStatus(product, contexts?.get(product.productId));
@@ -629,6 +632,8 @@ export function localizeStockTrouble(
 			outOfStock += 1;
 		} else if (status === 'Needs import') {
 			needsImport += 1;
+		} else if (status === 'At risk') {
+			atRisk += 1;
 		}
 	}
 
@@ -639,14 +644,17 @@ export function localizeStockTrouble(
 	if (needsImport > 0) {
 		parts.push(formatCountMessage(i18n, 'copy.stockTrouble.needsImport', needsImport));
 	}
+	if (atRisk > 0) {
+		parts.push(formatCountMessage(i18n, 'copy.stockTrouble.atRisk', atRisk));
+	}
 
 	return parts.length > 0 ? i18n.format.list(parts) : null;
 }
 
 /**
  * Alert-only product namer: lists every live affected product by its
- * localized label in OOS-first stable order. Healthy products are absent.
- * Module-private because only `localizeAlert` needs it.
+ * localized label in OOS > needs-import > at-risk stable order. Healthy
+ * products are absent. Module-private because only `localizeAlert` needs it.
  */
 function localizeAffectedStockProducts(
 	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
@@ -670,13 +678,13 @@ export function localizeAlert(
 		const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 		if (store) {
 			// Use the caller's shared per-store contexts when provided so labels
-			// cannot drift from selection; resolve internally only for legacy
-			// callers that pass none (HPA-1199 UAT #1).
+			// cannot drift from selection; resolve internally (risk-aware) only
+			// for legacy callers that pass none (HPA-1199 UAT #1).
 			const summary = localizeAffectedStockProducts(
 				store.products,
 				i18n,
 				stockContextsByStoreId?.get(store.id) ??
-					buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+					buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
 			);
 			if (summary) {
 				return i18n.t('copy.alerts.storeStock', {

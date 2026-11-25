@@ -1,4 +1,5 @@
 import { buildWarehouseFlowGraph } from '$lib/game/productChainGraph';
+import { buildStockStatusContextsByStore } from '$lib/game/alerts';
 import { buildStockStatusContexts } from '$lib/game/stock';
 import { createNewGame, getExpansionSetupCost } from '$lib/game/state';
 import { openStoreAtTile } from '$lib/game/placement';
@@ -24,6 +25,7 @@ import type {
 	DailyRouteModifierRecovery,
 	DecisionItem,
 	EventDecisionItem,
+	GameState,
 	MaterialId,
 	ProductId,
 	Store,
@@ -84,7 +86,8 @@ import {
 	localizeStockTrouble,
 	localizeStructuredCopy,
 	localizeWorldCityStatus,
-	storeDisplayName
+	storeDisplayName,
+	tScoped
 } from './gameCopy';
 import { flattenStrings } from './testUtils';
 
@@ -2453,7 +2456,10 @@ describe('game copy builders', () => {
 			'outOfStock.one',
 			'outOfStock.other',
 			'needsImport.one',
-			'needsImport.other'
+			'needsImport.other',
+			// Fix round 1: risk-only products are counted as at-risk trouble.
+			'atRisk.one',
+			'atRisk.other'
 		]);
 
 		const englishRecoveryKeys = flattenStrings(messagesByLocale.en.storeStockTable)
@@ -2988,16 +2994,89 @@ describe('game copy builders', () => {
 		expect(localizeStockStatus('At risk', ja)).not.toBe('At risk');
 	});
 
-	it('localizeStockTrouble does not count At risk products as trouble', () => {
-		expect.assertions(2);
-		const i18n = createI18n('en');
+	// Fix round 1: risk-only products ARE trouble — the summary describes
+	// them as at risk, never out-of-stock, in every locale.
+	it('localizeStockTrouble counts At risk products as at-risk trouble', () => {
+		expect.assertions(6);
 		const contexts = new Map([['snacks' as ProductId, { atRisk: true }]]);
 
-		// An at-risk product above its threshold is not stock trouble.
-		expect(localizeStockTrouble([stockProduct('snacks', 12)], i18n, contexts)).toBeNull();
-		// A below-threshold product stays trouble even when also at risk.
-		expect(localizeStockTrouble([stockProduct('snacks', 2)], i18n, contexts)).toContain(
+		const en = createI18n('en');
+		expect(localizeStockTrouble([stockProduct('snacks', 12)], en, contexts)).toBe(
+			'1 product at risk'
+		);
+		// Plural and never the out-of-stock wording.
+		const twoAtRisk = new Map([
+			['snacks' as ProductId, { atRisk: true }],
+			['soft-drinks' as ProductId, { atRisk: true }]
+		]);
+		expect(
+			localizeStockTrouble(
+				[stockProduct('snacks', 12), stockProduct('soft-drinks', 30)],
+				en,
+				twoAtRisk
+			)
+		).toBe('2 products at risk');
+		// A below-threshold product stays Needs import (the higher tier) even
+		// when also at risk.
+		expect(localizeStockTrouble([stockProduct('snacks', 2)], en, contexts)).toBe(
 			'1 product needs import'
+		);
+		const ja = createI18n('ja');
+		expect(localizeStockTrouble([stockProduct('snacks', 12)], ja, contexts)).toBe(
+			tScoped(ja, 'copy.stockTrouble.atRisk', 'one', { count: 1 })
+		);
+		const zhHant = createI18n('zh-Hant');
+		expect(localizeStockTrouble([stockProduct('snacks', 12)], zhHant, contexts)).toBe(
+			tScoped(zhHant, 'copy.stockTrouble.atRisk', 'one', { count: 1 })
+		);
+		expect(localizeStockTrouble([stockProduct('snacks', 12)], ja, contexts)).not.toContain(
+			tScoped(ja, 'copy.stockTrouble.outOfStock', 'one', { count: 1 })
+		);
+	});
+
+	// Fix round 1: the store-stock alert names risk-only products through the
+	// SAME risk-aware contexts selection used — selection and copy agree.
+	it('localizeAlert names at-risk products when the shared contexts carry the risk flag', () => {
+		expect.assertions(3);
+		const game = createNewGame('grocery', 55);
+		const riskyGame: GameState = {
+			...game,
+			stores: [
+				{
+					...game.stores[0]!,
+					products: [stockProduct('snacks', 12)]
+				}
+			],
+			// Seven flat 12-unit sales days cap the cycle at ceil(7 × 84 / 7) = 84,
+			// far above the effective target 16, with 12 on hand under the need.
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				storeReports: [
+					{
+						storeId: game.stores[0]!.id,
+						productReports: [{ productId: 'snacks', unitsSold: 12, stockoutLostDemand: 0 }],
+						replenishment: null
+					}
+				]
+			})) as GameState['reports']
+		};
+		const i18n = createI18n('en');
+		const alert: GameAlert = {
+			id: `store-stock:${riskyGame.stores[0]!.id}`,
+			kind: 'store-stock',
+			storeId: riskyGame.stores[0]!.id
+		};
+
+		// With the caller-owned risk-aware map the alert names the product.
+		const shared = buildStockStatusContextsByStore(riskyGame);
+		expect(localizeAlert(alert, riskyGame, i18n, shared)).toContain('Snacks');
+		// The internal fallback (no map) resolves the same risk and agrees.
+		expect(localizeAlert(alert, riskyGame, i18n)).toBe(
+			localizeAlert(alert, riskyGame, i18n, shared)
+		);
+		// And the wrapper forwards the shared map unchanged.
+		expect(localizeGameAlert(riskyGame, alert, i18n, shared).message).toBe(
+			localizeAlert(alert, riskyGame, i18n, shared)
 		);
 	});
 

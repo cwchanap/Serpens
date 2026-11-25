@@ -129,6 +129,79 @@ function pressureReport(): DailyStoreReport {
 }
 
 describe('StoreDetailModal', () => {
+	// Fix round 1: the policy-resolving OWNER mounts end-to-end — the modal
+	// resolves the store's scoped inventory policy, builds the recovery views
+	// itself, and the same At-risk tier reaches the stock table without
+	// injected views.
+	function scopedPolicyGame(inventory: 'lean' | null): GameState {
+		const riskyStore = {
+			...store(),
+			products: [
+				{
+					productId: 'snacks' as const,
+					brandId: 'common-ground' as const,
+					lots: [{ receivedDay: 1, quantity: 20 }],
+					reorderThreshold: 10,
+					// Base 80 covers the 70 cap; Lean reads 60 and does not.
+					targetStock: 80,
+					sellingPrice: 5
+				}
+			]
+		};
+		const base = game();
+		return {
+			...base,
+			day: 1,
+			stores: [riskyStore],
+			policyOverrides:
+				inventory === null
+					? []
+					: [
+							{
+								scope: { kind: 'store' as const, storeId: riskyStore.id },
+								values: { inventory }
+							}
+						],
+			// Seven flat 10-unit sales days cap the cycle at 70; 20 on hand sits
+			// under the day-1 projected need of 70.
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				storeReports: [
+					{
+						storeId: riskyStore.id,
+						productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+						replenishment: null
+					}
+				]
+			})) as GameState['reports']
+		};
+	}
+
+	it('flags scoped-policy cycle risk in the table through the mounted owner', async () => {
+		expect.assertions(3);
+		const riskyGame = scopedPolicyGame('lean');
+		render(StoreDetailModal, { ...props(), game: riskyGame, store: riskyGame.stores[0]! });
+
+		// Lean override: effective target 60 < cap 70 → At risk in the table.
+		await expect.element(page.getByText('At risk', { exact: true })).toBeVisible();
+		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
+		await expect
+			.element(page.getByTestId('recovery-cycle-snacks'))
+			.toHaveTextContent(
+				'about 70 units of sales over a full seven-day cycle — about 70 units across the 7-sales-day window up to the next check on day 7'
+			);
+	});
+
+	it('shows the same game as Healthy under the balanced policy', async () => {
+		expect.assertions(2);
+		const balancedGame = scopedPolicyGame(null);
+		render(StoreDetailModal, { ...props(), game: balancedGame, store: balancedGame.stores[0]! });
+
+		// Without the override the base target 80 covers the cap — no At risk.
+		await expect.element(page.getByTestId('store-product-row-snacks')).toBeVisible();
+		await expect.element(page.getByText('At risk', { exact: true })).not.toBeInTheDocument();
+	});
+
 	it('opens on the Stock tab and switches to Staff', async () => {
 		expect.assertions(3);
 		render(StoreDetailModal, props());

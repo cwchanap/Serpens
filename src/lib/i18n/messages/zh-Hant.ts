@@ -721,7 +721,7 @@ export const zhHant = {
 			supplyUnavailable: '已指派的供貨城市 {cityName} 目前無法使用，短缺將以進口補足。',
 			nextCheck: '下次檢查：第 {day} 天結束後、銷售結算後執行——這是排定檢查，不保證到貨。',
 			cycleRisk:
-				'週期警告：依已完成的報告推估，下次檢查（第 {day} 天）前 {days} 個銷售日約可售出 {cap} 單位——目前貨架庫存可能在補充前耗盡。',
+				'週期警告：依已完成的報告推估，完整七天週期約可售出 {cap} 單位，下次檢查（第 {day} 天）前 {days} 個銷售日約需 {need} 單位——目前貨架庫存可能在補充前耗盡。',
 			coverageUnverified:
 				'七天涵蓋未經確認：此商品尚無可用的銷售報告，每週循環尚未對照實際需求檢驗。',
 			eligibility: {
@@ -1690,6 +1690,10 @@ export const zhHant = {
 			needsImport: {
 				one: '{count} 項商品需要進口',
 				other: '{count} 項商品需要進口'
+			},
+			atRisk: {
+				one: '{count} 項商品有缺貨風險',
+				other: '{count} 項商品有缺貨風險'
 			}
 		},
 		alerts: {

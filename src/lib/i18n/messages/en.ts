@@ -731,7 +731,7 @@ export const en = {
 			nextCheck:
 				'Next check: closing day {day}, after sales — a scheduled check, not a guaranteed delivery.',
 			cycleRisk:
-				'Cycle warning: completed reports project about {cap} units of sales over the {days} sales days up to the next check on day {day} — current shelf stock may run out before refill.',
+				'Cycle warning: completed reports project about {cap} units of sales over a full seven-day cycle — about {need} units across the {days}-sales-day window up to the next check on day {day} — current shelf stock may run out before refill.',
 			coverageUnverified:
 				'Seven-day coverage unverified: no usable sales reports for this product yet, so the weekly cycle has not been checked against real demand.',
 			eligibility: {
@@ -1743,6 +1743,10 @@ export const en = {
 			needsImport: {
 				one: '{count} product needs import',
 				other: '{count} products need import'
+			},
+			atRisk: {
+				one: '{count} product at risk',
+				other: '{count} products at risk'
 			}
 		},
 		alerts: {

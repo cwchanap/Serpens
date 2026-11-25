@@ -209,6 +209,47 @@ describe('TileInspector basic card', () => {
 		expect(onOpenDetails).toHaveBeenCalledWith(null);
 	});
 
+	// Fix round 1: a cycle-risk-only store gets the attention flag — the
+	// summary describes it as at risk, never out-of-stock.
+	it('shows an at-risk attention flag for a product above its threshold', async () => {
+		expect.assertions(2);
+		const riskyStore: Store = {
+			...store,
+			id: 'store-risky',
+			products: [
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 12 }],
+					reorderThreshold: 10,
+					targetStock: 16,
+					sellingPrice: 5
+				}
+			]
+		};
+		// Seven flat 10-unit sales days cap the cycle at 70: target 16 under
+		// the cap, 12 on hand under the projected need — risk with full shelves.
+		const riskyGame: GameState = {
+			...defaultGame,
+			stores: [riskyStore],
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				storeReports: [
+					{
+						storeId: 'store-risky',
+						productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+						replenishment: null
+					}
+				]
+			})) as GameState['reports']
+		};
+
+		renderInspector({ game: riskyGame, store: riskyStore, latestStoreReport });
+
+		await expect.element(page.getByText('1 product at risk')).toBeVisible();
+		expect(document.querySelector('.attention')?.textContent).not.toContain('out of stock');
+	});
+
 	it('shows the vital gauges (revenue, stock health, staff morale)', async () => {
 		expect.assertions(3);
 

@@ -582,8 +582,12 @@ describe('stock rules', () => {
 		).toBe('At risk');
 	});
 
-	test('At risk products are not stock trouble: affected ids and summaries skip them', () => {
-		expect.assertions(3);
+	// Fix round 1: a risk-only product IS actionable stock trouble — the
+	// alert, navigation, and summary must see it — but it always ranks AFTER
+	// Out of stock and Needs import and is described as at risk, never
+	// out-of-stock.
+	test('At risk products are affected: ids and summaries rank them below the trouble tiers', () => {
+		expect.assertions(5);
 		const atRiskOnly = [
 			{
 				productId: 'snacks' as const,
@@ -593,10 +597,10 @@ describe('stock rules', () => {
 		];
 		const contexts = new Map([['snacks' as const, { atRisk: true }]]);
 
-		expect(getAffectedStockProductIds(atRiskOnly, contexts)).toEqual([]);
-		expect(summarizeStockTrouble(atRiskOnly, contexts)).toBeNull();
-		// A product below its threshold stays Needs import trouble even when
-		// the recovery model also flags cycle risk.
+		expect(getAffectedStockProductIds(atRiskOnly, contexts)).toEqual(['snacks']);
+		expect(summarizeStockTrouble(atRiskOnly, contexts)).toBe('1 product at risk');
+		// A product below its threshold stays Needs import (the higher tier)
+		// even when the recovery model also flags cycle risk.
 		const belowThresholdAtRisk = [
 			{
 				productId: 'snacks' as const,
@@ -605,6 +609,33 @@ describe('stock rules', () => {
 			}
 		];
 		expect(getAffectedStockProductIds(belowThresholdAtRisk, contexts)).toEqual(['snacks']);
+		// Ordering: Out of stock > Needs import > At risk, store order within
+		// each tier; the summary never describes at-risk as out-of-stock.
+		const mixed = [
+			{ productId: 'soft-drinks' as const, lots: [], reorderThreshold: 10 },
+			{
+				productId: 'snacks' as const,
+				lots: [{ receivedDay: 1, quantity: 12 }],
+				reorderThreshold: 10
+			},
+			{
+				productId: 'essentials' as const,
+				lots: [{ receivedDay: 1, quantity: 4 }],
+				reorderThreshold: 10
+			}
+		];
+		const mixedContexts = new Map([
+			['soft-drinks' as const, { atRisk: true }],
+			['snacks' as const, { atRisk: true }]
+		]);
+		expect(getAffectedStockProductIds(mixed, mixedContexts)).toEqual([
+			'soft-drinks',
+			'essentials',
+			'snacks'
+		]);
+		expect(summarizeStockTrouble(mixed, mixedContexts)).toBe(
+			'1 product out of stock, 1 product needs import, 1 product at risk'
+		);
 	});
 
 	test('calculates stock health from product stock ratios', () => {
