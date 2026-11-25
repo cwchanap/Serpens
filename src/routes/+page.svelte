@@ -13,7 +13,11 @@
 	import ScenarioResultsHost from './ScenarioResultsHost.svelte';
 	import ShortcutCheatSheet from '$lib/components/game/ShortcutCheatSheet.svelte';
 	import type { SfxCueId } from '$lib/audio/audioCatalog';
-	import { collectGameAlerts, type GameAlert } from '$lib/game/alerts';
+	import {
+		buildStockStatusContextsByStore,
+		collectGameAlerts,
+		type GameAlert
+	} from '$lib/game/alerts';
 	import { localizeGameAlert } from '$lib/i18n/gameCopy';
 	import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
 	import { resolveMapAlertDestination } from './mapNavigationRoute';
@@ -275,9 +279,15 @@
 	const audio = createRouteAudio({ getView: () => session.activeMapView });
 	let alerts = $derived.by((): LocalizedGameAlert[] => {
 		const currentGame: GameState | null = game;
-		return currentGame
-			? collectGameAlerts(currentGame).map((alert) => localizeGameAlert(currentGame, alert, i18n))
-			: [];
+		if (!currentGame) {
+			return [];
+		}
+		// Caller-owned contexts: alert selection and localization share one
+		// per-store resolution so the two paths cannot drift (HPA-1199 UAT #1).
+		const stockContexts = buildStockStatusContextsByStore(currentGame);
+		return collectGameAlerts(currentGame, stockContexts).map((alert) =>
+			localizeGameAlert(currentGame, alert, i18n, stockContexts)
+		);
 	});
 	let { openingGuidanceHint, showOpeningGuidance, cashRecoveryPlan } = $derived(
 		selectRouteGuidance({

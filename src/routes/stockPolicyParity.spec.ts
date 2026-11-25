@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectGameAlerts } from '$lib/game/alerts';
+import { buildStockStatusContextsByStore, collectGameAlerts } from '$lib/game/alerts';
 import { resolveEffectivePolicy } from '$lib/game/policyInheritance';
 import { applyWeeklyReplenishment } from '$lib/game/retailSupply';
 import {
@@ -11,7 +11,7 @@ import {
 import { createNewGame } from '$lib/game/state';
 import type { GameState, Store, StoreProduct } from '$lib/game/types';
 import { createI18n } from '$lib/i18n';
-import { localizeAlert, localizeStockTrouble } from '$lib/i18n/gameCopy';
+import { localizeAlert, localizeGameAlert, localizeStockTrouble } from '$lib/i18n/gameCopy';
 import { resolveStockAlertDestination } from './alertNavigation';
 
 // HPA-1199 UAT #1/#6 parity: under Lean/Deep the top-bar alert set, the alert
@@ -133,3 +133,76 @@ describe.each(STOCK_QUANTITY_CASES)(
 		});
 	}
 );
+
+describe('caller-owned shared stock contexts (fix round 1)', () => {
+	it('selection and localized labels agree under one shared context map in the scoped Lean/Deep game', () => {
+		expect.assertions(7);
+		const game = stockGame(35);
+		const i18n = createI18n('en');
+		const shared = buildStockStatusContextsByStore(game);
+
+		const selected = new Set(
+			collectGameAlerts(game, shared)
+				.filter((alert) => alert.kind === 'store-stock')
+				.map((alert) => alert.storeId)
+		);
+		expect([...selected].sort()).toEqual(['store-balanced', 'store-generous']);
+
+		for (const store of game.stores) {
+			const alert = {
+				id: `store-stock:${store.id}`,
+				kind: 'store-stock' as const,
+				storeId: store.id
+			};
+			const message = localizeAlert(alert, game, i18n, shared);
+			// Localization names products under the SAME map the selection used.
+			expect(message.includes('Snacks')).toBe(selected.has(store.id));
+			// The page-facing wrapper forwards the shared map unchanged.
+			expect(localizeGameAlert(game, alert, i18n, shared).message).toBe(message);
+		}
+	});
+
+	it('both paths follow caller-supplied contexts that differ from internal resolution', () => {
+		expect.assertions(6);
+		const game = stockGame(35);
+		const i18n = createI18n('en');
+		// Caller resolved every store as Deep — different from the game's scoped
+		// Lean/Deep overrides, so internal resolution would disagree.
+		const callerOwned = new Map(
+			game.stores.map((store) => [store.id, buildStockStatusContexts(store.products, 'generous')])
+		);
+
+		const selected = collectGameAlerts(game, callerOwned)
+			.filter((alert) => alert.kind === 'store-stock')
+			.map((alert) => alert.storeId)
+			.sort();
+		// 35 < Deep threshold 50: the caller map selects every store.
+		expect(selected).toEqual(['store-balanced', 'store-generous', 'store-lean']);
+		for (const storeId of selected) {
+			// Localization agrees with selection under the same caller map.
+			expect(
+				localizeAlert(
+					{ id: `store-stock:${storeId}`, kind: 'store-stock', storeId },
+					game,
+					i18n,
+					callerOwned
+				).includes('Snacks')
+			).toBe(true);
+		}
+
+		// Legacy no-context callers keep the scoped effective behavior.
+		expect(
+			collectGameAlerts(game)
+				.filter((alert) => alert.kind === 'store-stock')
+				.map((alert) => alert.storeId)
+				.sort()
+		).toEqual(['store-balanced', 'store-generous']);
+		expect(
+			localizeAlert(
+				{ id: 'store-stock:store-lean', kind: 'store-stock', storeId: 'store-lean' },
+				game,
+				i18n
+			).includes('Snacks')
+		).toBe(false);
+	});
+});
