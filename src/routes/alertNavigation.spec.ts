@@ -240,6 +240,78 @@ describe('alert navigation', () => {
 			const leanGame = { ...game, policy: { ...game.policy, inventory: 'lean' as const } };
 			expect(resolveStockAlertDestination(stockAlert, leanGame)?.productId).toBeNull();
 		});
+
+		// Fix round 1: cycle-risk products are actionable destinations, ranked
+		// after the Out of stock / Needs import tiers.
+		function riskHistoryGame(storeFixtureValue: Store): GameState {
+			const game = gameFixture(storeFixtureValue);
+			// Seven flat 10-unit sales days cap the cycle at 70.
+			return {
+				...game,
+				reports: Array.from({ length: 7 }, (_, index) => ({
+					day: index + 1,
+					storeReports: [
+						{
+							storeId: 'store-1',
+							productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+							replenishment: null
+						}
+					]
+				})) as GameState['reports']
+			};
+		}
+
+		it('resolves a risk-only product as the destination without losing healthy-store nulls', () => {
+			expect.assertions(2);
+			// snacks: 12 on hand above its threshold 10, target 50 under the 70 cap
+			// with 12 under the projected need → cycle risk only.
+			const riskStore = storeFixture([
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 12 }],
+					reorderThreshold: 10,
+					targetStock: 50,
+					sellingPrice: 5
+				}
+			]);
+
+			expect(resolveStockAlertDestination(stockAlert, riskHistoryGame(riskStore))?.productId).toBe(
+				'snacks'
+			);
+			// The same store without report history stays unaffected: coverage is
+			// unverified, never asserted.
+			expect(
+				resolveStockAlertDestination(stockAlert, gameFixture(riskStore))?.productId
+			).toBeNull();
+		});
+
+		it('keeps the trouble tiers ahead of cycle risk in the destination ranking', () => {
+			expect.assertions(1);
+			// bottled-water: out of stock (highest tier); snacks: cycle risk only.
+			const mixedStore = storeFixture([
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 12 }],
+					reorderThreshold: 10,
+					targetStock: 50,
+					sellingPrice: 5
+				},
+				{
+					productId: 'bottled-water',
+					brandId: 'common-ground',
+					lots: [],
+					reorderThreshold: 10,
+					targetStock: 50,
+					sellingPrice: 5
+				}
+			]);
+
+			expect(resolveStockAlertDestination(stockAlert, riskHistoryGame(mixedStore))?.productId).toBe(
+				'bottled-water'
+			);
+		});
 	});
 
 	it('returns null focusedFinanceLoanId for finance panel without a loanId', () => {

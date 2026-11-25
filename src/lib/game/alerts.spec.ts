@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collectGameAlerts } from './alerts';
+import { buildStockStatusContextsByStore, collectGameAlerts } from './alerts';
+import { createI18n } from '$lib/i18n';
+import { localizeGameAlert } from '$lib/i18n/gameCopy';
 import { createEmptyFinanceState } from './finance';
 import * as finance from './finance';
 import * as financeMetrics from './financeMetrics';
@@ -494,6 +496,49 @@ describe('collectGameAlerts', () => {
 		);
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]).toMatchObject({ kind: 'store-stock', storeId: 'store-1' });
+	});
+
+	// Fix round 1: a product above its threshold can still be cycle-risk —
+	// the risk-only store must fire the existing store-stock alert.
+	function riskOnlyGame(): GameState {
+		const game = baseGame({
+			stores: [store({ products: [product({ initialQuantity: 12 })] })]
+		});
+		// Seven flat 10-unit sales days cap the cycle at 70 — far above the
+		// effective target 60, with 12 on hand under the projected need.
+		return {
+			...game,
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				logistics: { routeDispatchAttempts: [] },
+				storeReports: [
+					{
+						storeId: 'store-1',
+						productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+						replenishment: null
+					}
+				]
+			})) as unknown as GameState['reports']
+		};
+	}
+
+	it('flags a store whose only stock problem is cycle risk', () => {
+		expect.assertions(2);
+		const alerts = collectGameAlerts(riskOnlyGame());
+
+		expect(alerts).toHaveLength(1);
+		expect(alerts[0]).toMatchObject({ kind: 'store-stock', storeId: 'store-1' });
+	});
+
+	it('selection and localization agree on risk-only stores under the shared context map', () => {
+		expect.assertions(2);
+		const game = riskOnlyGame();
+		const shared = buildStockStatusContextsByStore(game);
+		const alerts = collectGameAlerts(game, shared);
+		const i18n = createI18n('en');
+
+		expect(alerts).toHaveLength(1);
+		expect(localizeGameAlert(game, alerts[0]!, i18n, shared).message).toContain('Snacks');
 	});
 
 	// HPA-1199 UAT #1: the alert selection must follow the policy-effective

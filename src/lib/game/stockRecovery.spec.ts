@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createNewGame } from './state';
 import {
+	buildStockRiskStatusContexts,
 	buildStoreStockRecoveryViews,
 	getSalesDaysUntilRefill,
 	getSellableDemandCap
@@ -549,6 +550,86 @@ describe('cycle risk read model', () => {
 		expect(viewFor(coveredStock, 'snacks').atRisk).toBe(false);
 		// Strict comparison: stock exactly at the projected need is not at risk.
 		expect(viewFor(coveredStock, 'snacks').cycleCap).toBe(70);
+	});
+
+	// Fix round 1: pin the target boundary at EXACT equality, not merely
+	// above the cap.
+	test('an effective target exactly equal to the cap is not at risk', () => {
+		expect.assertions(2);
+		// 10/day caps at 70; target exactly 70 = cap, stock 20 under the need.
+		const game = storeGame([product('snacks', { targetStock: 70, initialQuantity: 20 })], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+		const view = viewFor(game, 'snacks');
+
+		expect(view.cycleCap).toBe(70);
+		expect(view.atRisk).toBe(false);
+	});
+
+	// Fix round 1: the day-7 projection must take the ceiling of a FRACTIONAL
+	// need — caps divisible by seven never exercise the rounding.
+	test('the day-7 projection ceilings a fractional need', () => {
+		expect.assertions(4);
+		// 6 days of 10 and one of 11 → total 71 → cap 71; day 7 leaves 1 sales
+		// day: need ceil(71 × 1 / 7) = ceil(10.14…) = 11.
+		const reports = [
+			...Array.from({ length: 6 }, (_, index) =>
+				salesReport(index + 1, 'store-1', [
+					{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0, demandMissed: 0 }
+				])
+			),
+			salesReport(7, 'store-1', [
+				{ productId: 'snacks', unitsSold: 11, stockoutLostDemand: 0, demandMissed: 0 }
+			])
+		];
+		const justUnder = storeGame([product('snacks', { initialQuantity: 10, targetStock: 16 })], {
+			day: 7,
+			reports
+		});
+		const view = viewFor(justUnder, 'snacks');
+
+		expect(view.cycleCap).toBe(71);
+		expect(view.salesDaysUntilRefill).toBe(1);
+		// 10 < 11 → at risk; 11 = the ceiled need → not at risk (strict).
+		expect(view.atRisk).toBe(true);
+		const justCovered = storeGame([product('snacks', { initialQuantity: 11, targetStock: 16 })], {
+			day: 7,
+			reports
+		});
+		expect(viewFor(justCovered, 'snacks').atRisk).toBe(false);
+	});
+
+	// Fix round 1: the lightweight alert-path contexts share the exact risk
+	// rule and effective levels of the full views, minus receipt evidence.
+	test('buildStockRiskStatusContexts matches the views without receipt searches', () => {
+		expect.assertions(5);
+		const risky = storeGame([product('snacks', { initialQuantity: 20 })], {
+			reports: flatSalesHistory('store-1', 10)
+		});
+		const storeId = risky.stores[0]!.id;
+		const contexts = buildStockRiskStatusContexts(risky, storeId, 'balanced');
+		const view = viewFor(risky, 'snacks');
+
+		expect(contexts.get('snacks')).toEqual({
+			effectiveLevels: view.effectiveLevels,
+			atRisk: view.atRisk
+		});
+		expect(contexts.get('snacks')?.atRisk).toBe(true);
+		// Policy follows the caller, exactly like the views.
+		expect(
+			buildStockRiskStatusContexts(risky, storeId, 'generous').get('snacks')?.atRisk ?? false
+		).toBe(false);
+		// No history → no risk flag (coverage unverified, never certified).
+		const noHistory = storeGame([product('snacks', { initialQuantity: 4 })]);
+		const noHistoryContexts = buildStockRiskStatusContexts(
+			noHistory,
+			noHistory.stores[0]!.id,
+			'balanced'
+		);
+		expect(noHistoryContexts.get('snacks')?.atRisk ?? false).toBe(false);
+		expect(noHistoryContexts.get('snacks')).toEqual({
+			effectiveLevels: { reorderThreshold: 10, targetStock: 60 }
+		});
 	});
 
 	test('the projected need follows the inclusive sales-day math', () => {

@@ -205,4 +205,58 @@ describe('caller-owned shared stock contexts (fix round 1)', () => {
 			).includes('Snacks')
 		).toBe(false);
 	});
+
+	// Fix round 1: caller-owned risk contexts flow consistently through
+	// selection, navigation, and labels even with MULTIPLE affected products.
+	it('risk-only contexts reach selection, navigation, and labels for every affected product', () => {
+		expect.assertions(4);
+		const base = createNewGame('convenience', 292_601);
+		const productAt = (productId: StoreProduct['productId'], quantity: number): StoreProduct => ({
+			productId,
+			brandId: 'common-ground',
+			lots: [{ receivedDay: 1, quantity }],
+			reorderThreshold: 10,
+			targetStock: 50,
+			sellingPrice: 5
+		});
+		// Both products sit above their thresholds (cycle risk only) — snacks
+		// first in store order. Seven flat 10-unit days cap the cycle at 70.
+		const riskGame: GameState = {
+			...base,
+			stores: [
+				{
+					...base.stores[0]!,
+					id: 'store-1',
+					products: [productAt('snacks', 12), productAt('essentials', 12)]
+				}
+			],
+			reports: Array.from({ length: 7 }, (_, index) => ({
+				day: index + 1,
+				logistics: { routeDispatchAttempts: [] },
+				storeReports: [
+					{
+						storeId: 'store-1',
+						productReports: [
+							{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 },
+							{ productId: 'essentials', unitsSold: 10, stockoutLostDemand: 0 }
+						],
+						replenishment: null
+					}
+				]
+			})) as unknown as GameState['reports']
+		};
+		const shared = buildStockStatusContextsByStore(riskGame);
+		const alert = { id: 'store-stock:store-1', kind: 'store-stock' as const, storeId: 'store-1' };
+
+		// Selection fires for the risk-only store under the shared map.
+		expect(collectGameAlerts(riskGame, shared).map((candidate) => candidate.id)).toContain(
+			'store-stock:store-1'
+		);
+		// Navigation lands on the FIRST at-risk product in store order.
+		expect(resolveStockAlertDestination(alert, riskGame)?.productId).toBe('snacks');
+		// Labels name BOTH affected products.
+		const message = localizeAlert(alert, riskGame, createI18n('en'), shared);
+		expect(message).toContain('Snacks');
+		expect(message).toContain('Essentials');
+	});
 });

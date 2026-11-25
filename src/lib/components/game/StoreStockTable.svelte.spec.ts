@@ -885,6 +885,39 @@ describe('StoreStockTable recovery context', () => {
 		};
 	}
 
+	// Six days of 10 and one of 11 → total 71 → cap 71 (not divisible by 7),
+	// so the ceil of the prorated projection is observable.
+	function fractionalHistoryGame(storeFixture: Store, day: number): GameState {
+		const game = stockTableGame(storeFixture);
+		const flatDays = Array.from({ length: 6 }, (_, index) => ({
+			day: index + 1,
+			storeReports: [
+				{
+					storeId: 'store-1',
+					productReports: [{ productId: 'snacks', unitsSold: 10, stockoutLostDemand: 0 }],
+					replenishment: null
+				}
+			]
+		}));
+		return {
+			...game,
+			day,
+			reports: [
+				...flatDays,
+				{
+					day: 7,
+					storeReports: [
+						{
+							storeId: 'store-1',
+							productReports: [{ productId: 'snacks', unitsSold: 11, stockoutLostDemand: 0 }],
+							replenishment: null
+						}
+					]
+				}
+			]
+		} as GameState;
+	}
+
 	it('shows the localized At risk status, badge, and cycle warning the recovery model flags', async () => {
 		expect.assertions(5);
 		const atRiskStore: Store = { ...store, products: [productWithStock('snacks', 20)] };
@@ -905,11 +938,56 @@ describe('StoreStockTable recovery context', () => {
 		const badge = page.getByTestId('product-pressure-snacks');
 		await expect.element(badge).toHaveTextContent('At risk before refill');
 		await expect.element(badge).toHaveAttribute('data-pressure-kind', 'live-at-risk');
-		// The recovery row translates the projection into plain numbers.
+		// The recovery row separates the seven-day estimate from the prorated
+		// projection instead of reading the cap as demand over one stretch.
 		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
 		await expect
 			.element(page.getByTestId('recovery-cycle-snacks'))
-			.toHaveTextContent('70 units of sales over the 7 sales days up to the next check on day 7');
+			.toHaveTextContent(
+				'about 70 units of sales over a full seven-day cycle — about 70 units across the 7-sales-day window up to the next check on day 7'
+			);
+	});
+
+	// Fix round 1: on day 7 a cap of 71 must read as the SEVEN-DAY estimate
+	// with a prorated need of ceil(71 × 1 / 7) = 11 — the ceiling is visible,
+	// and the warning can no longer claim ~71 units over one day.
+	it('shows the prorated day-7 need with a non-divisible cap on day 7', async () => {
+		expect.assertions(2);
+		// 10 on hand sits under the ceiled need 11 but above the threshold 4:
+		// cycle risk only, and day 7 leaves exactly one sales day.
+		const day7Store: Store = { ...store, products: [productWithStock('snacks', 10)] };
+		render(StoreStockTable, {
+			i18n: createI18n('en'),
+			store: day7Store,
+			ordinal: 1,
+			latestReport: { ...latestReport, productReports: [] },
+			onUpdate: vi.fn(),
+			recoveryViews: buildStoreStockRecoveryViews(fractionalHistoryGame(day7Store, 7), 'store-1'),
+			plannerProductIds: ['snacks'],
+			onManageSupplySource: vi.fn(),
+			onPlanSupply: vi.fn()
+		});
+
+		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
+		await expect
+			.element(page.getByTestId('recovery-cycle-snacks'))
+			.toHaveTextContent(
+				'about 71 units of sales over a full seven-day cycle — about 11 units across the 1-sales-day window up to the next check on day 7'
+			);
+	});
+
+	// Fix round 1: a healthy on-hand product with NO report history (the
+	// normal opening-day case) must surface the unverified-coverage note
+	// WITHOUT an alert focus.
+	it('says coverage is unverified for a healthy unfocused product without reports', async () => {
+		expect.assertions(2);
+		const openingDayStore: Store = { ...store, products: [productWithStock('snacks', 20)] };
+		renderWithRecovery(openingDayStore);
+
+		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
+		await expect
+			.element(page.getByTestId('recovery-coverage-snacks'))
+			.toHaveTextContent('coverage unverified');
 	});
 
 	it('says coverage is unverified rather than asserting seven-day sufficiency without history', async () => {
@@ -929,7 +1007,13 @@ describe('StoreStockTable recovery context', () => {
 			...store,
 			products: [productWithStock('bottled-water', 0), productWithStock('snacks', 20)]
 		};
-		renderWithRecovery(mixedStore, { focusedProductId: 'bottled-water' });
+		// Snacks gets a covered history (2/day caps at 14: target 16 and stock
+		// 20 both cover it) so it stays Healthy WITH verified coverage — the
+		// row stays hidden; no history would now show the coverage note.
+		renderWithRecovery(mixedStore, {
+			focusedProductId: 'bottled-water',
+			recoveryViews: buildStoreStockRecoveryViews(salesHistoryGame(mixedStore, 2), 'store-1')
+		});
 
 		const detail = page.getByTestId('store-recovery-bottled-water');
 		await expect.element(detail).toBeVisible();
@@ -945,7 +1029,9 @@ describe('StoreStockTable recovery context', () => {
 			page.getByRole('spinbutton', { name: 'Reorder threshold for Bottled Water' }).elements()
 		).toHaveLength(1);
 
-		// A healthy, unfocused product gets no recovery detail row.
+		// A healthy, unfocused product with verified coverage gets no recovery
+		// detail row (unverified coverage WOULD show one — see the fix-round-1
+		// opening-day test above).
 		expect(document.querySelector('[data-testid="store-recovery-snacks"]')).toBeNull();
 	});
 

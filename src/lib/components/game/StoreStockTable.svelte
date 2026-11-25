@@ -6,7 +6,7 @@
 	import { getSupportedBrands } from '$lib/game/brands';
 	import { getProductDefinition, getProductFreshnessPercent } from '$lib/game/products';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
-	import type { StockRecoveryView } from '$lib/game/stockRecovery';
+	import { getProjectedCycleNeed, type StockRecoveryView } from '$lib/game/stockRecovery';
 	import {
 		buildStockStatusContexts,
 		getStoreProductStatus,
@@ -570,7 +570,7 @@
 							{/if}
 						</td>
 					</tr>
-					{#if recoveryView && recoveryView.eligibility !== 'not-replenishable-product' && (getStoreProductStatus(product, stockContexts.get(product.productId)) !== 'Healthy' || product.productId === focusedProductId)}
+					{#if recoveryView && recoveryView.eligibility !== 'not-replenishable-product' && (getStoreProductStatus(product, stockContexts.get(product.productId)) !== 'Healthy' || product.productId === focusedProductId || recoveryView.cycleCap === null)}
 						<tr class="recovery-row" data-testid={`store-recovery-${product.productId}`}>
 							<td colspan={9}>
 								<div class="recovery-detail">
@@ -594,7 +594,16 @@
 									{:else if recoveryView.atRisk}
 										<p data-testid={`recovery-cycle-${product.productId}`}>
 											{i18n.t('storeStockTable.recovery.cycleRisk', {
+												// The cap is the SEVEN-DAY estimate; the prorated need
+												// quotes the shared read-model projection for the days
+												// actually left before the check (day 7 → one day's need).
 												cap: i18n.format.integer(recoveryView.cycleCap),
+												need: i18n.format.integer(
+													getProjectedCycleNeed(
+														recoveryView.cycleCap,
+														recoveryView.salesDaysUntilRefill
+													)
+												),
 												days: i18n.format.integer(recoveryView.salesDaysUntilRefill),
 												day: i18n.format.integer(recoveryView.nextCheckDay)
 											})}

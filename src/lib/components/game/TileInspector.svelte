@@ -3,11 +3,8 @@
 	import { getProductArt, getStoreArt } from '$lib/assets/gameArt';
 	import HudIcon from './HudIcon.svelte';
 	import StaffPortrait from './StaffPortrait.svelte';
-	import {
-		buildStockStatusContexts,
-		getStoreProductStock,
-		type StockStatusContext
-	} from '$lib/game/stock';
+	import { getStoreProductStock, type StockStatusContextByProduct } from '$lib/game/stock';
+	import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
 	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import { ARCHETYPES } from '$lib/game/archetypes';
 	import { summarizeStoreStaffing } from '$lib/game/staffing';
@@ -99,10 +96,12 @@
 	// The store's effective inventory policy, resolved ONCE for every stock
 	// read here (attention line, badge, meter, tooltip) so the inspector never
 	// disagrees with the top-bar alerts or the actual refill (HPA-1199 UAT #1).
+	// The contexts carry the precomputed cycle-risk flag (fix round 1), so a
+	// risk-only product above its threshold gets the at-risk attention line.
 	const stockContexts = $derived(
 		store
-			? buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
-			: new Map<ProductId, StockStatusContext>()
+			? buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
+			: (new Map() as StockStatusContextByProduct)
 	);
 	const attentionMessage = $derived(
 		store ? localizeStockTrouble(store.products, i18n, stockContexts) : null

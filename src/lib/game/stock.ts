@@ -307,10 +307,12 @@ export function getStoreProductStatus(
 
 /**
  * Deterministic affected-product ordering for stock trouble: out-of-stock
- * products first, then needs-import products, each group preserving the
- * store's product order. Healthy AND at-risk products are omitted — cycle
- * risk alone is not alert trouble, so alert selection and localization stay
- * in parity.
+ * products first, then needs-import products, then at-risk products, each
+ * group preserving the store's product order. Healthy products are omitted.
+ * At-risk products ARE affected (they must stay actionable through the stock
+ * alert, its navigation destination, and the localized labels) but always
+ * rank below the two zero/low-stock tiers, and summaries describe them as at
+ * risk — never out-of-stock.
  */
 export function getAffectedStockProductIds(
 	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
@@ -318,6 +320,7 @@ export function getAffectedStockProductIds(
 ): readonly ProductId[] {
 	const outOfStock: ProductId[] = [];
 	const needsImport: ProductId[] = [];
+	const atRisk: ProductId[] = [];
 
 	for (const product of products) {
 		const status = getStoreProductStatus(product, contexts?.get(product.productId));
@@ -325,17 +328,21 @@ export function getAffectedStockProductIds(
 			outOfStock.push(product.productId);
 		} else if (status === 'Needs import') {
 			needsImport.push(product.productId);
+		} else if (status === 'At risk') {
+			atRisk.push(product.productId);
 		}
 	}
 
-	return [...outOfStock, ...needsImport];
+	return [...outOfStock, ...needsImport, ...atRisk];
 }
 
 /**
  * Human-readable summary of a store's stock trouble, e.g.
- * "1 product out of stock, 2 products need import", or null when everything is
- * healthy. Out-of-stock and needs-import products are counted separately so the
- * message never overstates how many are actually at zero stock.
+ * "1 product out of stock, 2 products need import, 1 product at risk", or
+ * null when everything is healthy. Out-of-stock, needs-import, and at-risk
+ * products are counted separately so the message never overstates how many
+ * are actually at zero stock — at-risk products are never counted as
+ * out-of-stock.
  */
 export function summarizeStockTrouble(
 	products: Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
@@ -343,6 +350,7 @@ export function summarizeStockTrouble(
 ): string | null {
 	let outOfStock = 0;
 	let needImport = 0;
+	let atRisk = 0;
 
 	for (const product of products) {
 		const status = getStoreProductStatus(product, contexts?.get(product.productId));
@@ -350,6 +358,8 @@ export function summarizeStockTrouble(
 			outOfStock += 1;
 		} else if (status === 'Needs import') {
 			needImport += 1;
+		} else if (status === 'At risk') {
+			atRisk += 1;
 		}
 	}
 
@@ -359,6 +369,9 @@ export function summarizeStockTrouble(
 	}
 	if (needImport > 0) {
 		parts.push(`${needImport} ${needImport === 1 ? 'product needs' : 'products need'} import`);
+	}
+	if (atRisk > 0) {
+		parts.push(`${atRisk} ${atRisk === 1 ? 'product' : 'products'} at risk`);
 	}
 
 	return parts.length > 0 ? parts.join(', ') : null;
