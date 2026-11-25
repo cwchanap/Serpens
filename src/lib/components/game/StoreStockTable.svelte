@@ -7,12 +7,17 @@
 	import { getProductDefinition, getProductFreshnessPercent } from '$lib/game/products';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
 	import type { StockRecoveryView } from '$lib/game/stockRecovery';
-	import { getStoreProductStatus, getStoreProductStock } from '$lib/game/stock';
+	import {
+		buildStockStatusContexts,
+		getStoreProductStatus,
+		getStoreProductStock
+	} from '$lib/game/stock';
 	import { localizeStockStatus, tScoped } from '$lib/i18n/gameCopy';
 	import type { I18nBundle } from '$lib/i18n';
 	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import type {
 		BrandId,
+		CompanyPolicy,
 		DailyProductReport,
 		DailyStoreReport,
 		ProductId,
@@ -41,6 +46,8 @@
 		focusedProductId?: ProductId | null;
 		/** Per-product recovery read model derived by the owner (StoreDetailModal). */
 		recoveryViews?: ReadonlyMap<ProductId, StockRecoveryView>;
+		/** The store's effective inventory policy, resolved by the owning modal. */
+		inventoryPolicy?: CompanyPolicy['inventory'];
 		/** Product ids the supply planner currently supports; gates the Plan supply action. */
 		plannerProductIds?: readonly ProductId[];
 		onManageSupplySource?: (retailCityId: string) => void;
@@ -61,6 +68,7 @@
 		disabledReason = null,
 		focusedProductId = null,
 		recoveryViews = new Map<ProductId, StockRecoveryView>(),
+		inventoryPolicy = 'balanced',
 		plannerProductIds = [],
 		onManageSupplySource = () => {},
 		onPlanSupply = () => {}
@@ -69,6 +77,13 @@
 	const hasDisallowedProduct = $derived(
 		store.products.some((product) => !allowedProductSet.has(product.productId))
 	);
+	// Per-product effective levels from the owner-resolved policy; the status
+	// column and the base → effective display read the SAME contexts the refill
+	// uses (HPA-1199 UAT #1).
+	const stockContexts = $derived(buildStockStatusContexts(store.products, inventoryPolicy));
+	// Balanced keeps the stored Par base verbatim, so there is nothing
+	// effective to display next to the editors.
+	const showEffectiveLevels = $derived(inventoryPolicy !== 'balanced');
 
 	function getProductName(productId: ProductId): string {
 		return i18n.labels.productCategory(productId);
@@ -118,7 +133,7 @@
 			if (freshnessPercent !== null && freshnessPercent < 100) return 'freshness';
 		}
 
-		switch (getStoreProductStatus(product)) {
+		switch (getStoreProductStatus(product, stockContexts.get(product.productId))) {
 			case 'Out of stock':
 				return 'live-stockout';
 			case 'Needs import':
@@ -409,6 +424,16 @@
 								})}
 								onchange={(event) => updateNumber(product.productId, 'reorderThreshold', event)}
 							/>
+							{#if showEffectiveLevels}
+								{@const effective = stockContexts.get(product.productId)?.effectiveLevels}
+								<p class="effective-levels" data-testid={`effective-reorder-${product.productId}`}>
+									{i18n.t('storeStockTable.effectiveLevels', {
+										base: i18n.format.decimal(product.reorderThreshold),
+										effective: i18n.format.decimal(effective?.reorderThreshold ?? 0),
+										policy: i18n.t(`policyPanel.compactValues.inventory.${inventoryPolicy}`)
+									})}
+								</p>
+							{/if}
 						</td>
 						<td>
 							<input
@@ -422,6 +447,16 @@
 								})}
 								onchange={(event) => updateNumber(product.productId, 'targetStock', event)}
 							/>
+							{#if showEffectiveLevels}
+								{@const effective = stockContexts.get(product.productId)?.effectiveLevels}
+								<p class="effective-levels" data-testid={`effective-target-${product.productId}`}>
+									{i18n.t('storeStockTable.effectiveLevels', {
+										base: i18n.format.integer(product.targetStock),
+										effective: i18n.format.integer(effective?.targetStock ?? 0),
+										policy: i18n.t(`policyPanel.compactValues.inventory.${inventoryPolicy}`)
+									})}
+								</p>
+							{/if}
 						</td>
 						<td>
 							<span
@@ -433,7 +468,10 @@
 								{pressureLabel(product.productId, report, pressureKind)}
 							</span>
 							<div class="stock-status">
-								{localizeStockStatus(getStoreProductStatus(product), i18n)}
+								{localizeStockStatus(
+									getStoreProductStatus(product, stockContexts.get(product.productId)),
+									i18n
+								)}
 							</div>
 							{#if inventoryStatus?.productId === product.productId}
 								<p
@@ -516,7 +554,7 @@
 							{/if}
 						</td>
 					</tr>
-					{#if recoveryView && recoveryView.eligibility !== 'not-replenishable-product' && (getStoreProductStatus(product) !== 'Healthy' || product.productId === focusedProductId)}
+					{#if recoveryView && recoveryView.eligibility !== 'not-replenishable-product' && (getStoreProductStatus(product, stockContexts.get(product.productId)) !== 'Healthy' || product.productId === focusedProductId)}
 						<tr class="recovery-row" data-testid={`store-recovery-${product.productId}`}>
 							<td colspan={9}>
 								<div class="recovery-detail">
@@ -691,12 +729,17 @@
 	}
 
 	.stock-status,
+	.effective-levels,
 	.report-evidence {
 		margin-top: 0.25rem;
 		color: var(--ink-500);
 		font-family: var(--font-body);
 		font-size: 0.72rem;
 		white-space: normal;
+	}
+
+	.effective-levels {
+		margin: 0.2rem 0 0;
 	}
 
 	.inventory-status {

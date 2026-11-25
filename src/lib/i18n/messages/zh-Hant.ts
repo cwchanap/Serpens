@@ -691,6 +691,7 @@ export const zhHant = {
 		},
 		latestReport: '售出 {sold} / 錯失 {missed}',
 		noReport: '沒有報表',
+		effectiveLevels: '{base} → {effective}（{policy}）',
 		pressure: {
 			neutral: '目前沒有壓力',
 			freshness: '新鮮度：{percent}%',

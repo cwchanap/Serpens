@@ -1,5 +1,6 @@
 import type { GameAlert } from '$lib/game/alerts';
-import { getAffectedStockProductIds } from '$lib/game/stock';
+import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
+import { buildStockStatusContexts, getAffectedStockProductIds } from '$lib/game/stock';
 import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import type { GameState, ProductId } from '$lib/game/types';
 
@@ -62,6 +63,12 @@ export function resolveStockAlertDestination(
 		cityId: store.cityId,
 		tileId: store.tileId,
 		storeId: store.id,
-		productId: getAffectedStockProductIds(store.products)[0] ?? null
+		productId:
+			getAffectedStockProductIds(
+				store.products,
+				// Resolve the store's effective inventory policy once for this
+				// destination (HPA-1199 UAT #1).
+				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+			)[0] ?? null
 	};
 }

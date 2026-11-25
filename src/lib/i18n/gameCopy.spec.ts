@@ -1,4 +1,5 @@
 import { buildWarehouseFlowGraph } from '$lib/game/productChainGraph';
+import { buildStockStatusContexts } from '$lib/game/stock';
 import { createNewGame, getExpansionSetupCost } from '$lib/game/state';
 import { openStoreAtTile } from '$lib/game/placement';
 import { isTileBuildable } from '$lib/game/city';
@@ -2395,6 +2396,55 @@ describe('game copy builders', () => {
 		expect(localizeAlert(alert, recoveredGame, en)).toBe('Keep original message');
 	});
 
+	// HPA-1199 UAT #1: the alert label must resolve the store's effective
+	// inventory policy before choosing affected products.
+	it('store-stock alert resolves the effective inventory policy before naming products', () => {
+		expect.assertions(3);
+		const en = createI18n('en');
+		const game = createNewGame('convenience', 20260708);
+		// Stock 35: below the Par threshold 40 but at/above the Lean threshold 30.
+		const borderlineStore = {
+			...game.stores[0]!,
+			products: [stockProduct('snacks', 35, { reorderThreshold: 40, targetStock: 100 })]
+		};
+		const borderlineGame = { ...game, stores: [borderlineStore, ...game.stores.slice(1)] };
+		const alert: GameAlert = {
+			id: 'store-stock:store-1',
+			kind: 'store-stock',
+			message: 'stale',
+			storeId: 'store-1'
+		};
+
+		expect(localizeAlert(alert, borderlineGame, en)).toContain('Snacks');
+		const leanGame = {
+			...borderlineGame,
+			policy: { ...borderlineGame.policy, inventory: 'lean' as const }
+		};
+		// Under Lean the shelf is healthy, so no products are named and the
+		// stored message fallback applies.
+		expect(localizeAlert(alert, leanGame, en)).toBe('stale');
+		const deepGame = {
+			...borderlineGame,
+			policy: { ...borderlineGame.policy, inventory: 'generous' as const }
+		};
+		expect(localizeAlert(alert, deepGame, en)).toContain('Snacks');
+	});
+
+	it('localizeStockTrouble accepts per-product effective contexts and stays Par when omitted', () => {
+		expect.assertions(3);
+		const en = createI18n('en');
+		// Stock 3: below the Par threshold 4, at/above the Lean threshold 3.
+		const products = [stockProduct('bottled-water', 3, { reorderThreshold: 4, targetStock: 16 })];
+
+		expect(localizeStockTrouble(products, en)).toBe('1 product needs import');
+		expect(
+			localizeStockTrouble(products, en, buildStockStatusContexts(products, 'lean'))
+		).toBeNull();
+		expect(localizeStockTrouble(products, en, buildStockStatusContexts(products, 'generous'))).toBe(
+			'1 product needs import'
+		);
+	});
+
 	it('keeps the stock trouble and stock recovery copy key sets identical across locales', () => {
 		const englishTroubleKeys = flattenStrings(messagesByLocale.en.copy.stockTrouble).map(
 			({ key }) => key
@@ -2448,7 +2498,11 @@ describe('game copy builders', () => {
 		}
 	});
 
-	function stockProduct(productId: ProductId, quantity: number): StoreProduct {
+	function stockProduct(
+		productId: ProductId,
+		quantity: number,
+		overrides: Partial<StoreProduct> = {}
+	): StoreProduct {
 		const definition = getProductDefinition(productId);
 		return {
 			productId,
@@ -2456,7 +2510,8 @@ describe('game copy builders', () => {
 			lots: quantity > 0 ? [{ receivedDay: 1, quantity }] : [],
 			reorderThreshold: 4,
 			targetStock: 16,
-			sellingPrice: definition.defaultSellingPrice
+			sellingPrice: definition.defaultSellingPrice,
+			...overrides
 		};
 	}
 

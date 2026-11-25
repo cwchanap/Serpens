@@ -3,7 +3,12 @@
 	import { getProductArt, getStoreArt } from '$lib/assets/gameArt';
 	import HudIcon from './HudIcon.svelte';
 	import StaffPortrait from './StaffPortrait.svelte';
-	import { getStoreProductStock } from '$lib/game/stock';
+	import {
+		buildStockStatusContexts,
+		getStoreProductStock,
+		type StockStatusContext
+	} from '$lib/game/stock';
+	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import { ARCHETYPES } from '$lib/game/archetypes';
 	import { summarizeStoreStaffing } from '$lib/game/staffing';
 	import { getStoreOrdinal, previewStoreUpgrade } from '$lib/game/state';
@@ -91,7 +96,17 @@
 			: null
 	);
 
-	const attentionMessage = $derived(store ? localizeStockTrouble(store.products, i18n) : null);
+	// The store's effective inventory policy, resolved ONCE for every stock
+	// read here (attention line, badge, meter, tooltip) so the inspector never
+	// disagrees with the top-bar alerts or the actual refill (HPA-1199 UAT #1).
+	const stockContexts = $derived(
+		store
+			? buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+			: new Map<ProductId, StockStatusContext>()
+	);
+	const attentionMessage = $derived(
+		store ? localizeStockTrouble(store.products, i18n, stockContexts) : null
+	);
 	const staffing = $derived(
 		store && storeHasKnownArchetype ? summarizeStoreStaffing(game, store) : null
 	);
@@ -307,13 +322,14 @@
 			<div class="product-strip">
 				{#each store.products as product (product.productId)}
 					{@const quantity = getStoreProductStock(product)}
+					{@const effective = stockContexts.get(product.productId)?.effectiveLevels}
+					{@const threshold = effective ? effective.reorderThreshold : product.reorderThreshold}
+					{@const target = effective ? effective.targetStock : product.targetStock}
 					<div
 						class="product"
-						class:low-stock={quantity <= product.reorderThreshold}
-						style:--meter-color={quantity <= product.reorderThreshold
-							? 'var(--wax-red)'
-							: 'var(--moss)'}
-						title={`${i18n.labels.productCategory(product.productId)} · ${quantity} / ${product.targetStock}`}
+						class:low-stock={quantity < threshold}
+						style:--meter-color={quantity < threshold ? 'var(--wax-red)' : 'var(--moss)'}
+						title={`${i18n.labels.productCategory(product.productId)} · ${quantity} / ${target}${target !== product.targetStock ? ` (${product.targetStock})` : ''}`}
 					>
 						<img
 							src={asset(getProductArt(product.productId).path)}
@@ -323,7 +339,7 @@
 						/>
 						<meter
 							min="0"
-							max={Math.max(1, product.targetStock)}
+							max={Math.max(1, target)}
 							value={quantity}
 							aria-label={i18n.labels.productCategory(product.productId)}
 						></meter>

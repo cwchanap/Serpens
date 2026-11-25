@@ -471,6 +471,52 @@ describe('StoreDetailModal', () => {
 		expect(p.onPlanSupply).toHaveBeenCalledWith('snacks');
 	});
 
+	// HPA-1199 UAT #1/#6: recovery eligibility must follow the store's
+	// effective inventory policy (Par base 10 → Lean 8 / Deep 13), not the
+	// stored Par base. Stock 8 sits between the Lean and Par thresholds.
+	it('lets the store inventory policy drive recovery eligibility', async () => {
+		expect.assertions(3);
+		const lowStockStore: Store = {
+			...store(),
+			products: [
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [{ receivedDay: 1, quantity: 8 }],
+					reorderThreshold: 10,
+					targetStock: 50,
+					sellingPrice: 5
+				}
+			]
+		};
+		const p = props();
+		const par = render(StoreDetailModal, {
+			...p,
+			store: lowStockStore,
+			game: { ...p.game, stores: [lowStockStore] },
+			focusedProductId: 'snacks'
+		});
+
+		// Par: stock 8 is below the Par threshold 10 → eligible, status Needs import.
+		const detail = page.getByTestId('store-recovery-snacks');
+		await expect.element(detail).toHaveTextContent('below the reorder threshold');
+		await expect.element(page.getByText('Needs import', { exact: true })).toBeVisible();
+		par.unmount();
+
+		// Lean: threshold 8 → the shelf is healthy and not eligible yet.
+		const leanGame = { ...p.game, policy: { ...p.game.policy, inventory: 'lean' as const } };
+		const lean = render(StoreDetailModal, {
+			...p,
+			store: lowStockStore,
+			game: { ...leanGame, stores: [lowStockStore] },
+			focusedProductId: 'snacks'
+		});
+		await expect
+			.element(page.getByTestId('store-recovery-snacks'))
+			.toHaveTextContent('not eligible yet');
+		lean.unmount();
+	});
+
 	it('renders the neutral pressure summary when the latest report has no pressure', async () => {
 		expect.assertions(2);
 		const neutralReport: DailyStoreReport = {

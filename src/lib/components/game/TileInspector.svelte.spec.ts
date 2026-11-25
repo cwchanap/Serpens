@@ -902,3 +902,71 @@ describe('TileInspector capability', () => {
 		await expect.element(page.getByTestId('upgrade-card')).toBeVisible();
 	});
 });
+
+// HPA-1199 UAT #1/#6: the inspector badge, meter, attention line, and tooltip
+// must follow the store's policy-effective levels (Par base 40/100 → Lean
+// 30/75, Deep 50/125), not the stored base.
+describe('TileInspector stock levels vs inventory policy', () => {
+	const policyProduct = (quantity: number): Store['products'][number] => ({
+		productId: 'snacks',
+		brandId: 'common-ground',
+		lots: [{ receivedDay: 1, quantity }],
+		reorderThreshold: 40,
+		targetStock: 100,
+		sellingPrice: 5
+	});
+	const policyGame = (
+		inventory: 'lean' | 'balanced' | 'generous',
+		quantity: number
+	): GameState => ({
+		...defaultGame,
+		policy: { ...defaultGame.policy, inventory },
+		stores: [{ ...store, products: [policyProduct(quantity)] }]
+	});
+
+	function productTile(): HTMLElement {
+		const image = page.getByRole('img', { name: 'Snacks' }).element() as HTMLImageElement;
+		return image.closest('.product') as HTMLElement;
+	}
+
+	function renderPolicy(inventory: 'lean' | 'balanced' | 'generous', quantity: number): void {
+		const game = policyGame(inventory, quantity);
+		renderInspector({ game, store: game.stores[0]! });
+	}
+
+	it('shows the Par badge strictly below the stored threshold with no effective suffix', async () => {
+		expect.assertions(3);
+		renderPolicy('balanced', 39);
+
+		expect(productTile().classList.contains('low-stock')).toBe(true);
+		expect(productTile().title).toBe('Snacks · 39 / 100');
+		await expect.element(page.getByText('1 product needs import')).toBeVisible();
+	});
+
+	it('hides the badge exactly at the effective threshold (strict <)', async () => {
+		expect.assertions(2);
+		renderPolicy('balanced', 40);
+
+		expect(productTile().classList.contains('low-stock')).toBe(false);
+		await expect.element(page.getByText('1 product needs import')).not.toBeInTheDocument();
+	});
+
+	it('follows Lean levels: healthy shelf, effective tooltip, and meter target', async () => {
+		expect.assertions(4);
+		renderPolicy('lean', 35);
+
+		expect(productTile().classList.contains('low-stock')).toBe(false);
+		expect(productTile().title).toBe('Snacks · 35 / 75 (100)');
+		expect((productTile().querySelector('meter') as HTMLMeterElement).max).toBe(75);
+		await expect.element(page.getByText('1 product needs import')).not.toBeInTheDocument();
+	});
+
+	it('follows Deep levels: badge, effective tooltip, and attention line', async () => {
+		expect.assertions(3);
+		renderPolicy('generous', 35);
+
+		expect(productTile().classList.contains('low-stock')).toBe(true);
+		expect(productTile().title).toBe('Snacks · 35 / 125 (100)');
+		await expect.element(page.getByText('1 product needs import')).toBeVisible();
+	});
+});

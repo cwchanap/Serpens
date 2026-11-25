@@ -8,9 +8,38 @@ import {
 	type RouteOperationalSummary
 } from './logisticsReadModels';
 import { summarizeStoreStaffing } from './staffing';
-import { getAffectedStockProductIds } from './stock';
+import { buildStockStatusContexts, getAffectedStockProductIds } from './stock';
+import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
 import type { ManagementPanelId } from './keyboardShortcuts';
-import type { GameState, LoanInstrument, ManagerActionRecord } from './types';
+import type {
+	CompanyPolicy,
+	GameState,
+	LoanInstrument,
+	ManagerActionRecord,
+	PolicyOverrideScope
+} from './types';
+
+/**
+ * Owner-side resolution of one store's effective inventory policy for status
+ * reads (HPA-1199 UAT #1): every operational reader calls this once per store
+ * and passes the derived levels down through the stock helpers. Stores outside
+ * any opened materialized retail city (synthetic fixtures) keep the stored Par
+ * base, matching supplyPlanner's guard.
+ */
+export function resolveStoreInventoryPolicy(
+	game: GameState,
+	storeId: string
+): CompanyPolicy['inventory'] {
+	const scope: PolicyOverrideScope = { kind: 'store', storeId };
+	// isValidPolicyScope dereferences world.openedCityIds, which synthetic
+	// fixtures may omit entirely — probe before trusting it.
+	if (!Array.isArray(game.world?.openedCityIds)) {
+		return 'balanced';
+	}
+	return isValidPolicyScope(game, scope)
+		? resolveEffectivePolicy(game, scope).values.inventory
+		: 'balanced';
+}
 
 /** Debt-service coverage ratio below which a covenant-risk alert fires. */
 export const COVENANT_THRESHOLD = 1.25;
@@ -304,7 +333,10 @@ export function collectGameAlerts(game: GameState): GameAlert[] {
 	const alerts: GameAlert[] = [];
 
 	for (const store of game.stores) {
-		const affectedProductIds = getAffectedStockProductIds(store.products);
+		const affectedProductIds = getAffectedStockProductIds(
+			store.products,
+			buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+		);
 		if (affectedProductIds.length === 0) {
 			continue;
 		}

@@ -36,10 +36,13 @@ import type { DecisionOptionAvailability } from '$lib/game/eventEffects';
 import type { DecisionContext } from '$lib/game/decisionContext';
 import type { WorldCityStatus } from '$lib/game/world';
 import {
+	buildStockStatusContexts,
 	getAffectedStockProductIds,
 	getStoreProductStatus,
+	type StockStatusContextByProduct,
 	type StoreProductStatus
 } from '$lib/game/stock';
+import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 import type { StoreProduct } from '$lib/game/types';
 import type { I18nBundle } from './index';
 import type {
@@ -610,14 +613,15 @@ function formatCountMessage(i18n: I18nBundle, baseKey: string, count: number): s
  * name products — alert copy names them via `localizeAffectedStockProducts`.
  */
 export function localizeStockTrouble(
-	products: readonly Pick<StoreProduct, 'lots' | 'reorderThreshold'>[],
-	i18n: I18nBundle
+	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
+	i18n: I18nBundle,
+	contexts?: StockStatusContextByProduct
 ): string | null {
 	let outOfStock = 0;
 	let needsImport = 0;
 
 	for (const product of products) {
-		const status = getStoreProductStatus(product);
+		const status = getStoreProductStatus(product, contexts?.get(product.productId));
 		if (status === 'Out of stock') {
 			outOfStock += 1;
 		} else if (status === 'Needs import') {
@@ -643,9 +647,10 @@ export function localizeStockTrouble(
  */
 function localizeAffectedStockProducts(
 	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
-	i18n: I18nBundle
+	i18n: I18nBundle,
+	contexts?: StockStatusContextByProduct
 ): string | null {
-	const affectedIds = getAffectedStockProductIds(products);
+	const affectedIds = getAffectedStockProductIds(products, contexts);
 	if (affectedIds.length === 0) {
 		return null;
 	}
@@ -656,7 +661,13 @@ export function localizeAlert(alert: GameAlert, game: GameState, i18n: I18nBundl
 	if (alert.kind === 'store-stock' && alert.storeId) {
 		const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 		if (store) {
-			const summary = localizeAffectedStockProducts(store.products, i18n);
+			// Resolve the store's effective inventory policy once for this
+			// alert's live labels (HPA-1199 UAT #1).
+			const summary = localizeAffectedStockProducts(
+				store.products,
+				i18n,
+				buildStockStatusContexts(store.products, resolveStoreInventoryPolicy(game, store.id))
+			);
 			if (summary) {
 				return i18n.t('copy.alerts.storeStock', {
 					storeName: storeDisplayName(
