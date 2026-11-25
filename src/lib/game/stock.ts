@@ -54,13 +54,21 @@ export interface ProductSalesResult {
 }
 
 // HPA-1199 UAT #1: retail imports refill only on the seven-day check
-// (retailSupply.ts), so the defaults must carry a full weekly cycle. The
-// founding lot is sized to the target itself (it is the only stock until the
-// first check), the target carries a ~10% buffer over a capacity-bound week
-// (measured on the Harbor City anchor across all four archetypes), and the
-// threshold sits at half the target so a check-day refill is never skipped
-// while a cycle's demand remains.
-export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 550;
+// (retailSupply.ts), so the founding lot is sized to the target itself (it is
+// the only stock until the first check) and the threshold sits at half the
+// target so a check-day refill is never skipped while a cycle's demand
+// remains. Task 9 retuned the target from the interim 550 to 150 (×demand
+// weight, all three defaults scale together: initial = target,
+// threshold = target / 2): 550 left shelves fully stocked but broke Gate A
+// viability / managed-vs-idle / forecast and let an IDLE store compound past
+// the tier-1 70000 peak-book-value goal (measured idle peak 580875). At 150
+// those gates measure PASS (tests/balance/stockRetune.spec.ts pins both
+// regressions), and the Harbor City anchor drops from 20 (pre-fix base)
+// to 16 zero-revenue days — NOT zero: the founding lot can still run dry
+// before a check-day on high-demand tiles. This residual empty-shelf window
+// is the accepted, disclosed tradeoff of the retune (see
+// .superpowers/sdd/.../task-9-retune-report.md; anchor pin stays < 20).
+export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 150;
 export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER;
 export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
 	DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER / 2;

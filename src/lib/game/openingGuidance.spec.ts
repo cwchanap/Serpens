@@ -174,34 +174,23 @@ describe('opening guidance — real sandbox walk', { timeout: 30_000 }, () => {
 			guidance: { kind: 'first-result' }
 		});
 
-		// Days 2-5: the HPA-1199 founding mix covers the first half of the
-		// import cycle, so no stock alert fires yet and guidance stays
-		// report-backed (covenantRisk never hijacks it once reports exist).
-		for (const entry of walk.slice(1, 5)) {
-			expect(entry.guidance?.kind).toBe('result-evidence');
-		}
-
-		// Days 6-7: the real stock-recovery period. The mix runs low only at the
-		// end of the first import cycle, and stock-recovery guidance wins over
-		// any structural alert while the store-stock alert is live: the founding
-		// loan's day-8 payment keeps the structural upcomingLoanPayment alert
-		// coexisting with store-stock on both days.
-		for (const entry of walk.slice(5, -1)) {
+		// Days 2-8 (Task 9 150 retune): the founding mix runs low within the
+		// first selling days, so the real stock-recovery period starts on day 2
+		// and lasts the whole window — the weekly check tops up to the smaller
+		// target, which sells down past its threshold again before the next
+		// check. stock-recovery guidance still wins over every coexisting alert
+		// (covenantRisk on day 2, the structural upcomingLoanPayment from day 5)
+		// while the store-stock alert is live.
+		for (const entry of walk.slice(1)) {
 			expect(entry.alertKinds).toContain('store-stock');
-			expect(entry.alertKinds).toContain('upcomingLoanPayment');
 			expect(entry.guidance?.kind).toBe('stock-recovery');
 			expect(entry.guidance?.kind === 'stock-recovery' && entry.guidance.alert.kind).toBe(
 				'store-stock'
 			);
 		}
-
-		// Day 8 (still inside the window at 7 reports): only the structural
-		// upcomingLoanPayment alert remains, and it must not hijack result-evidence.
-		expect(walk.at(-1)).toMatchObject({
-			day: 8,
-			alertKinds: ['upcomingLoanPayment'],
-			guidance: { kind: 'result-evidence' }
-		});
+		for (const entry of walk.slice(4)) {
+			expect(entry.alertKinds).toContain('upcomingLoanPayment');
+		}
 
 		// The allowlisted cash lanes never fire in this walk.
 		expect(walk.every((entry) => entry.guidance?.kind !== 'cash-risk')).toBe(true);
@@ -232,19 +221,26 @@ describe('opening guidance — First Profit walk', { timeout: 30_000 }, () => {
 		expect(run.game.reports).toHaveLength(0);
 		expect(selectOpeningGuidance(run.game, dayOneAlerts)).toEqual({ kind: 'first-result' });
 
-		// First advance: a real report exists, so guidance becomes report-backed.
+		// First advance: a real report exists. Under the Task 9 150 retune the
+		// founding mix runs low on the first selling day, so the live store-stock
+		// alert legitimately outranks report-backed guidance into stock-recovery
+		// (the structural covenantRisk still never hijacks it).
 		const advanced = executeScenarioCommand(run, definition, { kind: 'advanceDay' });
 		if (!advanced.ok || !advanced.changed) throw new Error('first advance failed');
 		run = advanced.run;
 		expect(run.game.reports).toHaveLength(1);
-		expect(collectGameAlerts(run.game).map((alert) => alert.kind)).toEqual(['covenantRisk']);
-		expect(selectOpeningGuidance(run.game, collectGameAlerts(run.game))).toEqual({
-			kind: 'result-evidence'
-		});
+		expect(collectGameAlerts(run.game).map((alert) => alert.kind)).toEqual([
+			'store-stock',
+			'covenantRisk'
+		]);
+		expect(selectOpeningGuidance(run.game, collectGameAlerts(run.game))?.kind).toBe(
+			'stock-recovery'
+		);
 
-		// Continue the no-action trace: guidance stays report-backed (never
-		// hijacked by the structural covenantRisk alert) until the scenario
-		// naturally terminates on day 4. No guidance is planned beyond it.
+		// Continue the no-action trace: guidance stays legitimate — report- or
+		// stock-alert-backed, never hijacked by the structural covenantRisk
+		// alert and never a cash-risk lane — until the scenario naturally
+		// terminates on day 4. No guidance is planned beyond it.
 		while (run.status === 'active') {
 			const alerts = collectGameAlerts(run.game);
 			const guidance = selectOpeningGuidance(run.game, alerts);
