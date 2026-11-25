@@ -599,6 +599,8 @@ export function localizeStockStatus(status: StoreProductStatus, i18n: I18nBundle
 			return i18n.t('copy.stockStatus.outOfStock');
 		case 'Needs import':
 			return i18n.t('copy.stockStatus.needsImport');
+		case 'At risk':
+			return i18n.t('copy.stockStatus.atRisk');
 		default:
 			return i18n.t('copy.stockStatus.healthy');
 	}

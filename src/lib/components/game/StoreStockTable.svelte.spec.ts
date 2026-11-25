@@ -517,7 +517,7 @@ describe('StoreStockTable', () => {
 
 		await expect
 			.element(page.getByTestId('product-pressure-bottled-water'))
-			.toHaveTextContent('Stockout loss: 4 units');
+			.toHaveTextContent('Last-day stockout loss: 4 units');
 		await expect.element(page.getByTestId('stockout-loss-bottled-water')).toHaveTextContent('4');
 		await expect.element(page.getByTestId('derived-stock-bottled-water')).toHaveTextContent('2');
 	});
@@ -862,6 +862,67 @@ describe('StoreStockTable recovery context', () => {
 		});
 	}
 
+	// Seven reports of flat sales for the row product: 10/day caps the cycle
+	// at 70 units, which the default fixture target (16) cannot cover.
+	function salesHistoryGame(storeFixture: Store, unitsSold: number): GameState {
+		const game = stockTableGame(storeFixture);
+		return {
+			...game,
+			reports: Array.from(
+				{ length: 7 },
+				(_, index) =>
+					({
+						day: index + 1,
+						storeReports: [
+							{
+								storeId: 'store-1',
+								productReports: [{ productId: 'snacks', unitsSold, stockoutLostDemand: 0 }],
+								replenishment: null
+							}
+						]
+					}) as unknown as DailyReport
+			)
+		};
+	}
+
+	it('shows the localized At risk status, badge, and cycle warning the recovery model flags', async () => {
+		expect.assertions(5);
+		const atRiskStore: Store = { ...store, products: [productWithStock('snacks', 20)] };
+		render(StoreStockTable, {
+			i18n: createI18n('en'),
+			store: atRiskStore,
+			ordinal: 1,
+			latestReport: { ...latestReport, productReports: [] },
+			onUpdate: vi.fn(),
+			recoveryViews: buildStoreStockRecoveryViews(salesHistoryGame(atRiskStore, 10), 'store-1'),
+			plannerProductIds: ['snacks'],
+			onManageSupplySource: vi.fn(),
+			onPlanSupply: vi.fn()
+		});
+
+		// Status column carries the four-way tier, the badge echoes it live.
+		await expect.element(page.getByText('At risk', { exact: true })).toBeVisible();
+		const badge = page.getByTestId('product-pressure-snacks');
+		await expect.element(badge).toHaveTextContent('At risk before refill');
+		await expect.element(badge).toHaveAttribute('data-pressure-kind', 'live-at-risk');
+		// The recovery row translates the projection into plain numbers.
+		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
+		await expect
+			.element(page.getByTestId('recovery-cycle-snacks'))
+			.toHaveTextContent('70 units of sales over the 7 sales days up to the next check on day 7');
+	});
+
+	it('says coverage is unverified rather than asserting seven-day sufficiency without history', async () => {
+		expect.assertions(2);
+		const healthyFocusedStore: Store = { ...store, products: [productWithStock('snacks', 20)] };
+		renderWithRecovery(healthyFocusedStore, { focusedProductId: 'snacks' });
+
+		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
+		await expect
+			.element(page.getByTestId('recovery-coverage-snacks'))
+			.toHaveTextContent('coverage unverified');
+	});
+
 	it('shows supply, timing, and eligibility context for a focused unhealthy row without duplicating table columns', async () => {
 		expect.assertions(9);
 		const mixedStore: Store = {
@@ -1160,6 +1221,10 @@ describe('StoreStockTable recovery context', () => {
 		const inconsistentView: StockRecoveryView = {
 			eligibility: 'eligible-at-current-stock',
 			nextCheckDay: 7,
+			effectiveLevels: { reorderThreshold: 10, targetStock: 60 },
+			salesDaysUntilRefill: 7,
+			cycleCap: null,
+			atRisk: false,
 			supplyContext: {
 				retailCityId: 'harbor-city',
 				configuredSupplyCityId: null,

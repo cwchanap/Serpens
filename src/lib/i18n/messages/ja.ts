@@ -702,9 +702,10 @@ export const ja = {
 			shrink: '在庫減耗: {units} 単位',
 			markdown: '値下げ: {amount}',
 			obsolescence: '陳腐化: 需要 {percent}',
-			stockout: '在庫切れ損失: {units} 単位',
+			stockout: '直近確定日の在庫切れ損失: {units} 単位',
 			liveStockout: '現在在庫切れ',
-			liveReorder: '現在補充が必要'
+			liveReorder: '現在補充が必要',
+			liveAtRisk: '補充前に在庫リスク'
 		},
 		evidence: {
 			shelfPrice: '棚価格: {price}',
@@ -715,7 +716,7 @@ export const ja = {
 			shrink: '在庫減耗: {units} 単位',
 			markdown: '値下げ: {amount}',
 			obsolescence: '陳腐化: 需要 {percent}',
-			stockout: '在庫切れによる需要損失: {units} 単位'
+			stockout: '直近確定日の在庫切れによる需要損失: {units} 単位'
 		},
 		recovery: {
 			supplyAssigned: '仕入都市:{cityName}。都市倉庫が少なくなった場合は輸入で不足を補います。',
@@ -724,6 +725,10 @@ export const ja = {
 				'設定済みの仕入都市 {cityName} が現在利用できないため、輸入で不足を補います。',
 			nextCheck:
 				'次の確認は {day} 日の締め後、販売処理後に実施です。予定された確認であり、届く保証はありません。',
+			cycleRisk:
+				'サイクル警告: 直近の確定報告では、次の確認（{day} 日）までの販売 {days} 日間に約 {cap} 単位の販売が見込まれます。現在の店頭在庫では補充前に尽きるおそれがあります。',
+			coverageUnverified:
+				'7日分の充足は未確認: この商品にはまだ利用できる販売報告がなく、週次サイクルは実需要に対して検証されていません。',
 			eligibility: {
 				'eligible-at-current-stock':
 					'在庫が再発注しきい値を下回っているため、次の締め日確認で補充対象になります。',
@@ -765,7 +770,7 @@ export const ja = {
 			neutral: '商品圧力は検出されませんでした。',
 			waste: '{productName}: {units} 単位を廃棄。',
 			shrink: '{productName}: {units} 単位の在庫減耗。',
-			stockout: '{productName}: 在庫切れで {units} 単位の需要を損失。',
+			stockout: '{productName}: 直近の確定日に在庫切れで {units} 単位の需要を損失。',
 			markdown: '{productName}: 値下げにより {amount} の売上を損失。',
 			obsolescence: '{productName}: 陳腐化により需要が {percent} に低下。',
 			freshness: '{productName}: 鮮度は {percent}%。',
@@ -1697,6 +1702,7 @@ export const ja = {
 		stockStatus: {
 			healthy: '健全',
 			needsImport: '輸入が必要',
+			atRisk: '欠品リスク',
 			outOfStock: '在庫切れ'
 		},
 		stockTrouble: {

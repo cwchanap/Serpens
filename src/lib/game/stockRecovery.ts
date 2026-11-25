@@ -3,9 +3,10 @@ import { resolveWorldCityId } from './cityInventory';
 import {
 	getNextReplenishmentCheckDay,
 	getRetailReplenishmentOutcome,
+	REPLENISHMENT_INTERVAL_DAYS,
 	resolveRetailSupplyContext
 } from './retailSupply';
-import { getEffectiveStockLevels, getStoreProductStock } from './stock';
+import { getEffectiveStockLevels, getStoreProductStock, type EffectiveStockLevels } from './stock';
 import type {
 	CompanyPolicy,
 	GameState,
@@ -35,9 +36,68 @@ export interface StockReceiptEvidence {
 export interface StockRecoveryView {
 	eligibility: StockRecoveryEligibility;
 	nextCheckDay: number;
+	/** Effective policy levels this view's eligibility and risk resolved against. */
+	effectiveLevels: EffectiveStockLevels;
+	/** Inclusive sales days from today through the next check day (day 7 → 1). */
+	salesDaysUntilRefill: number;
+	/**
+	 * Seven-day sellable-demand cap from completed reports; null when no usable
+	 * report history exists, meaning seven-day coverage is unverified, never
+	 * certified.
+	 */
+	cycleCap: number | null;
+	/**
+	 * Precomputed cycle risk from the read model: known history AND effective
+	 * target under the cap AND current stock under ceil(cap × days / 7).
+	 */
+	atRisk: boolean;
 	supplyContext: RetailReplenishmentContext;
 	supplyMode: StockRecoverySupplyMode;
 	lastReceipt: StockReceiptEvidence | null;
+}
+
+/**
+ * Next check day is a sales day too — sales happen before the check-day
+ * refill — so the count is inclusive: day 1 → 7, day 6 → 2, day 7 → 1,
+ * day 8 → 7, day 14 → 1. The exclusive form would falsely reach 0 on day 7.
+ */
+export function getSalesDaysUntilRefill(currentDay: number): number {
+	return getNextReplenishmentCheckDay(currentDay) - currentDay + 1;
+}
+
+/**
+ * HPA-502: ceil(7 × average recent daily sellable demand) for one store
+ * product, from the retained daily reports. Sellable demand is
+ * `unitsSold + stockoutLostDemand` (never `demandMissed`). Seven days matches
+ * the replenishment cadence, so the bound covers one full order cycle; the
+ * ceil's fractional rounding is the entire stock margin (flat 12/day demand
+ * caps at exactly 84) — no additive margin is added on top. Short history
+ * averages the available days; no report entry for the product returns null
+ * (no proposal). Extracted verbatim from managerDelegation so the manager
+ * playbook and this recovery read model share one demand-cap rule.
+ */
+export function getSellableDemandCap(
+	game: GameState,
+	storeId: string,
+	productId: ProductId
+): number | null {
+	const sellableByDay = game.reports
+		.slice(-REPLENISHMENT_INTERVAL_DAYS)
+		.flatMap((report) =>
+			(report.storeReports ?? [])
+				.filter((storeReport) => storeReport.storeId === storeId)
+				.flatMap((storeReport) =>
+					(storeReport.productReports ?? [])
+						.filter((productReport) => productReport.productId === productId)
+						.map(
+							(productReport) =>
+								(productReport.unitsSold ?? 0) + (productReport.stockoutLostDemand ?? 0)
+						)
+				)
+		);
+	if (sellableByDay.length === 0) return null;
+	const totalSellable = sellableByDay.reduce((total, sellable) => total + sellable, 0);
+	return Math.ceil((REPLENISHMENT_INTERVAL_DAYS * totalSellable) / sellableByDay.length);
 }
 
 /**
@@ -69,6 +129,7 @@ export function buildStoreStockRecoveryViews(
 				? 'unassigned-import-fallback'
 				: 'unavailable-source-import-fallback';
 	const nextCheckDay = getNextReplenishmentCheckDay(game.day);
+	const salesDaysUntilRefill = getSalesDaysUntilRefill(game.day);
 
 	for (const product of store.products) {
 		const currentStock = getStoreProductStock(product);
@@ -80,10 +141,22 @@ export function buildStoreStockRecoveryViews(
 				: currentStock < effective.reorderThreshold
 					? 'eligible-at-current-stock'
 					: 'not-below-threshold';
+		// Truthful cycle risk (HPA-1199 UAT #2): known history AND the effective
+		// target under the cap AND current stock under the inclusive projected
+		// need. No history means coverage is unverified — never certified.
+		const cycleCap = getSellableDemandCap(game, storeId, product.productId);
+		const atRisk =
+			cycleCap !== null &&
+			effective.targetStock < cycleCap &&
+			currentStock < Math.ceil((cycleCap * salesDaysUntilRefill) / REPLENISHMENT_INTERVAL_DAYS);
 
 		views.set(product.productId, {
 			eligibility,
 			nextCheckDay,
+			effectiveLevels: effective,
+			salesDaysUntilRefill,
+			cycleCap,
+			atRisk,
 			supplyContext: context,
 			supplyMode,
 			lastReceipt: findLastReceipt(game, storeId, product.productId)

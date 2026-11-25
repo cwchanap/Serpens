@@ -2974,6 +2974,33 @@ describe('game copy builders', () => {
 		expect(localizeStockStatus('Needs import', en)).toBe(en.t('copy.stockStatus.needsImport'));
 	});
 
+	// HPA-1199 UAT #2 (task 7): the At risk tier is localized in every locale.
+	it('localizeStockStatus exposes the At risk tier in en, ja, and zh-Hant', () => {
+		expect.assertions(4);
+		const en = createI18n('en');
+		const ja = createI18n('ja');
+		const zhHant = createI18n('zh-Hant');
+
+		expect(localizeStockStatus('At risk', en)).toBe(en.t('copy.stockStatus.atRisk'));
+		expect(localizeStockStatus('At risk', ja)).toBe(ja.t('copy.stockStatus.atRisk'));
+		expect(localizeStockStatus('At risk', zhHant)).toBe(zhHant.t('copy.stockStatus.atRisk'));
+		// Localized copy, never the raw union member.
+		expect(localizeStockStatus('At risk', ja)).not.toBe('At risk');
+	});
+
+	it('localizeStockTrouble does not count At risk products as trouble', () => {
+		expect.assertions(2);
+		const i18n = createI18n('en');
+		const contexts = new Map([['snacks' as ProductId, { atRisk: true }]]);
+
+		// An at-risk product above its threshold is not stock trouble.
+		expect(localizeStockTrouble([stockProduct('snacks', 12)], i18n, contexts)).toBeNull();
+		// A below-threshold product stays trouble even when also at risk.
+		expect(localizeStockTrouble([stockProduct('snacks', 2)], i18n, contexts)).toContain(
+			'1 product needs import'
+		);
+	});
+
 	it('localizeDecisionContextValue covers cashPressure, expansionOpportunity, supplierTerms, and railSelfConnected contexts', () => {
 		const en = createI18n('en');
 		const contexts = [

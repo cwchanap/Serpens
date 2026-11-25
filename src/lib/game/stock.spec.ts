@@ -550,6 +550,63 @@ describe('stock rules', () => {
 		expect(getStoreProductStatus(product, {})).toBe('Needs import');
 	});
 
+	// HPA-1199 UAT #2 (task 7): the closed status union grows a contextual
+	// 'At risk' tier, precomputed by the stock recovery read model and passed
+	// through the optional context. Priority: Out of stock > Needs import >
+	// At risk > Healthy.
+	test('flags At risk only from a precomputed risk context, below the other trouble tiers', () => {
+		expect.assertions(6);
+		const aboveThreshold = { lots: [{ receivedDay: 1, quantity: 12 }], reorderThreshold: 10 };
+
+		// No risk flag in the context stays Healthy even above the threshold.
+		expect(getStoreProductStatus(aboveThreshold)).toBe('Healthy');
+		expect(getStoreProductStatus(aboveThreshold, { atRisk: false })).toBe('Healthy');
+		expect(getStoreProductStatus(aboveThreshold, { atRisk: true })).toBe('At risk');
+
+		// Priority: out-of-stock and needs-import outrank the cycle risk.
+		expect(getStoreProductStatus({ lots: [], reorderThreshold: 10 }, { atRisk: true })).toBe(
+			'Out of stock'
+		);
+		expect(
+			getStoreProductStatus(
+				{ lots: [{ receivedDay: 1, quantity: 9 }], reorderThreshold: 10 },
+				{ atRisk: true }
+			)
+		).toBe('Needs import');
+		// Exactly at the threshold is not Needs import, so the risk surfaces.
+		expect(
+			getStoreProductStatus(
+				{ lots: [{ receivedDay: 1, quantity: 10 }], reorderThreshold: 10 },
+				{ atRisk: true }
+			)
+		).toBe('At risk');
+	});
+
+	test('At risk products are not stock trouble: affected ids and summaries skip them', () => {
+		expect.assertions(3);
+		const atRiskOnly = [
+			{
+				productId: 'snacks' as const,
+				lots: [{ receivedDay: 1, quantity: 12 }],
+				reorderThreshold: 10
+			}
+		];
+		const contexts = new Map([['snacks' as const, { atRisk: true }]]);
+
+		expect(getAffectedStockProductIds(atRiskOnly, contexts)).toEqual([]);
+		expect(summarizeStockTrouble(atRiskOnly, contexts)).toBeNull();
+		// A product below its threshold stays Needs import trouble even when
+		// the recovery model also flags cycle risk.
+		const belowThresholdAtRisk = [
+			{
+				productId: 'snacks' as const,
+				lots: [{ receivedDay: 1, quantity: 5 }],
+				reorderThreshold: 10
+			}
+		];
+		expect(getAffectedStockProductIds(belowThresholdAtRisk, contexts)).toEqual(['snacks']);
+	});
+
 	test('calculates stock health from product stock ratios', () => {
 		expect.assertions(4);
 

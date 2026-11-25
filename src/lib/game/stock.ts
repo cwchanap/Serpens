@@ -37,7 +37,9 @@ import type {
 	StoreProductPatch
 } from './types';
 
-export type StoreProductStatus = 'Out of stock' | 'Needs import' | 'Healthy';
+// Priority order is Out of stock > Needs import > At risk > Healthy; the
+// helpers below must keep that ranking when new tiers surface.
+export type StoreProductStatus = 'Out of stock' | 'Needs import' | 'At risk' | 'Healthy';
 export type EffectivePolicyByStoreId = ReadonlyMap<string, CompanyPolicy>;
 
 export interface ProductSalesResult {
@@ -81,11 +83,14 @@ export interface EffectiveStockLevels {
  * Optional read context for the stock status helpers, resolved ONCE per store
  * by the owning reader (alerts, navigation, gameCopy, UI) from the store's
  * effective policy. `effectiveLevels` comes from `getEffectiveStockLevels`;
- * omitted means the stored Par base, which is exactly balanced. Named
- * generically so the read model can grow (risk) without a rename.
+ * omitted means the stored Par base, which is exactly balanced.
+ * `atRisk` is the contextual cycle-risk flag PRECOMPUTED by the stock
+ * recovery read model (stockRecovery.ts) — stock.ts never computes risk
+ * itself, so there is no stock→recovery dependency.
  */
 export interface StockStatusContext {
 	effectiveLevels?: EffectiveStockLevels;
+	atRisk?: boolean;
 }
 
 /** Per-product status contexts for a whole store's product list. */
@@ -291,13 +296,21 @@ export function getStoreProductStatus(
 		return 'Needs import';
 	}
 
+	// Cycle risk comes in precomputed via the context (read-model owned);
+	// priority keeps it below the two actionable trouble tiers.
+	if (context?.atRisk) {
+		return 'At risk';
+	}
+
 	return 'Healthy';
 }
 
 /**
  * Deterministic affected-product ordering for stock trouble: out-of-stock
  * products first, then needs-import products, each group preserving the
- * store's product order. Healthy products are omitted.
+ * store's product order. Healthy AND at-risk products are omitted — cycle
+ * risk alone is not alert trouble, so alert selection and localization stay
+ * in parity.
  */
 export function getAffectedStockProductIds(
 	products: readonly Pick<StoreProduct, 'productId' | 'lots' | 'reorderThreshold'>[],
