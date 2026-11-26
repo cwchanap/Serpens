@@ -143,7 +143,7 @@ describe('staffing rules', () => {
 		expect(summary.coverage).toBe(25);
 	});
 
-	test('hires a candidate as an unassigned staff member', () => {
+	test('auto-assigns the hire to the first store with a shortage in the hired role', () => {
 		expect.assertions(8);
 		const game = createGame({
 			hiringCandidates: [
@@ -163,11 +163,96 @@ describe('staffing rules', () => {
 		expect(hired).not.toBe(game);
 		expect(hired.staff).toHaveLength(1);
 		expect(hired.staff[0]?.id).toBe('staff-candidate-4-1');
-		expect(hired.staff[0]?.assignedStoreId).toBeNull();
+		// HPA-1199 task 12: the fixture's only store needs 1 mgr + 2 gen and has
+		// none assigned, so the general hire lands there without a second
+		// assignment command and without depending on any UI selection.
+		expect(hired.staff[0]?.assignedStoreId).toBe('store-1');
 		expect(hired.staff[0]?.hiredOnDay).toBe(game.day);
 		expect(hired.hiringCandidates).toHaveLength(0);
 		expect(game.staff).toHaveLength(0);
 		expect(game.hiringCandidates).toHaveLength(1);
+	});
+
+	test('keeps the hire unassigned when no store is short the hired role', () => {
+		expect.assertions(2);
+		const game = createGame({
+			staff: [
+				createStaff({ id: 'staff-1', role: 'manager' }),
+				createStaff({ id: 'staff-2', role: 'general' }),
+				createStaff({ id: 'staff-3', role: 'general' })
+			],
+			hiringCandidates: [
+				{
+					id: 'candidate-9-1',
+					name: 'Quinn Brooks',
+					role: 'general',
+					monthlySalary: 2_700,
+					skill: 55,
+					morale: 60
+				}
+			]
+		});
+
+		const hired = hireCandidate(game, 'candidate-9-1');
+
+		expect(hired).not.toBe(game);
+		// The game already has three staffers, so index 0 is not the hire —
+		// locate the new member by its stable candidate-derived id.
+		expect(
+			hired.staff.find((member) => member.id === 'staff-candidate-9-1')?.assignedStoreId
+		).toBeNull();
+	});
+
+	test('does not auto-assign when only another role is short', () => {
+		expect.assertions(1);
+		const game = createGame({
+			staff: [
+				createStaff({ id: 'staff-2', role: 'general' }),
+				createStaff({ id: 'staff-3', role: 'general' })
+			],
+			hiringCandidates: [
+				{
+					id: 'candidate-9-1',
+					name: 'Quinn Brooks',
+					role: 'general',
+					monthlySalary: 2_700,
+					skill: 55,
+					morale: 60
+				}
+			]
+		});
+
+		// store-1 is short its manager, not generals — a general hire stays idle
+		// (found by id: the fixture's pre-existing staffers occupy index 0).
+		expect(
+			hireCandidate(game, 'candidate-9-1').staff.find(
+				(member) => member.id === 'staff-candidate-9-1'
+			)?.assignedStoreId
+		).toBeNull();
+	});
+
+	test('walks game.stores order instead of the largest shortage', () => {
+		expect.assertions(1);
+		const game = createGame({
+			stores: [
+				createStore({ id: 'store-2', archetypeId: 'convenience' }),
+				createStore({ id: 'store-1', archetypeId: 'boutique' })
+			],
+			hiringCandidates: [
+				{
+					id: 'candidate-9-1',
+					name: 'Quinn Brooks',
+					role: 'general',
+					monthlySalary: 2_700,
+					skill: 55,
+					morale: 60
+				}
+			]
+		});
+
+		// Both stores are empty; the boutique's shortage is larger (3 vs 2) but
+		// game.stores order puts store-2 first.
+		expect(hireCandidate(game, 'candidate-9-1').staff[0]?.assignedStoreId).toBe('store-2');
 	});
 
 	test('returns the same game when hiring an unknown candidate', () => {

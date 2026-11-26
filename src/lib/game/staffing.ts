@@ -125,10 +125,16 @@ export function hireCandidate(game: GameState, candidateId: string): GameState {
 		return game;
 	}
 
+	// HPA-1199 task 12: land the hire in the first game.stores entry short the
+	// hired role (pre-hire shortage, never the UI's selected store); else idle.
+	const shortageStoreId =
+		game.stores.find((store) => summarizeStoreStaffing(game, store).shortage[candidate.role] > 0)
+			?.id ?? null;
+
 	const hiredMember: StaffMember = {
 		...candidate,
 		id: `staff-${candidate.id}`,
-		assignedStoreId: null,
+		assignedStoreId: shortageStoreId,
 		hiredOnDay: game.day,
 		level: 1,
 		xp: 0
