@@ -2496,10 +2496,11 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	// first advance the card is stock-recovery, not report-backed (the Task 9
 	// 150 retune runs the founding mix low on the first selling day; the
 	// official-seed unit trace in openingGuidance.spec.ts pins the same shape),
-	// so the browser walk now pins the stock handoff, then — once a UI stock
-	// fix clears the alert — the report-backed evidence card with its dated
-	// Dashboard evidence. No Day-5 path, no gameplay change beyond the player
-	// restocking through the stock tab.
+	// so the browser walk now pins the stock handoff, then — once a
+	// target-stock settings edit clears the cycle-risk alert — the
+	// report-backed evidence card with its dated Dashboard evidence. No
+	// Day-5 path, no gameplay change beyond the player editing stock
+	// settings through the stock tab.
 	await page.goto('/');
 	await openChallengeCatalog(page);
 	const firstProfitCard = challengeCard(page, 'First Profit');
@@ -2565,26 +2566,43 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	await expect(stockModal.getByTestId('store-product-row-bottled-water')).toBeFocused();
 	await expect(stockModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
 
-	// Result-evidence coverage in a case without a stock alert: restocking
-	// through this same stock tab (target above the 7-day sellable cap,
-	// threshold 0) clears the store-stock alert, so the card flips to the
-	// evidence lane backed by the persisted day-1 report.
+	// Result-evidence coverage in a case without a stock alert: after day 1
+	// Bottled Water is At risk — cycle risk, because the effective target
+	// (108, scaled by the generous policy) sits below the 7-day sellable
+	// demand cap while the on-hand stock cannot cover the cycle (isCycleRisk
+	// in stockRecovery.ts). Raising the saved target above that cap is a pure
+	// settings edit that moves no units — it only makes the risk rule read
+	// false, so the product drops to Healthy and the store-stock alert
+	// clears, flipping the card to the evidence lane backed by the persisted
+	// day-1 report.
 	const targetStock = stockModal.getByRole('spinbutton', {
 		name: /target stock for bottled water/i
 	});
 	await targetStock.fill('1200');
 	await targetStock.blur();
+	// The saved threshold stays untouched: at 30 it is positive and below the
+	// on-hand stock, and a zero threshold would make every weekly
+	// replenishment check skip the product (retailSupply.ts).
 	const reorderThreshold = stockModal.getByRole('spinbutton', {
 		name: /reorder threshold for bottled water/i
 	});
-	await reorderThreshold.fill('0');
-	await reorderThreshold.blur();
+	const thresholdBefore = await reorderThreshold.inputValue();
+	expect(Number(thresholdBefore)).toBeGreaterThan(0);
 	await stockModal.getByRole('button', { name: /close store details/i }).click();
 	// The deep link also selects the store's tile, so the tile inspector is
 	// now open. Unlike the sandbox stock walk (which closes it), scenario mode
 	// keeps the scenario-progress strip whose hit area intercepts the
-	// inspector's close button, and the remaining steps never touch the map —
-	// so the walk simply continues with the inspector open.
+	// inspector's close button — reopen the store detail from the inspector
+	// to assert the persisted settings before trusting the evidence lane,
+	// then continue with the inspector open.
+	const reopenedStockModal = await openStoreDetail(page);
+	await expect(
+		reopenedStockModal.getByRole('spinbutton', { name: /target stock for bottled water/i })
+	).toHaveValue('1200');
+	await expect(
+		reopenedStockModal.getByRole('spinbutton', { name: /reorder threshold for bottled water/i })
+	).toHaveValue(thresholdBefore);
+	await reopenedStockModal.getByRole('button', { name: /close store details/i }).click();
 
 	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
 	// Keyboard reachable again on the evidence card; the action opens via a
