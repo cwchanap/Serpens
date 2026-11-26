@@ -1,0 +1,183 @@
+$ vitest src/lib/game/simulateDay.spec.ts -t "store morale bounded convergence" --run
+(node:665406) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v4.1.5 /home/opc/orca/workspaces/Serpens/docs-hpa-1199-electronics-uat-bug-fixes-design-a
+
+ ❯ |server| src/lib/game/simulateDay.spec.ts (80 tests | 8 failed | 72 skipped) 1565ms
+     × fully staffed default-policy game stabilizes above an explicit floor instead of drifting to zero 346ms
+     × poor assigned morale pulls store morale down and clamps above zero deterministically 168ms
+     × zero assigned staff falls back to store morale so the pull is zero and only penalties drive drift 112ms
+     × short staffing keeps the general shortage penalty and stabilizes below full staffing 116ms
+     × staffing and service policy tiers keep their distinct morale effects and clamps 268ms
+     × manager quality keeps its morale benefit with clamps retained 245ms
+     × capacity overload penalty stays on: identical morale inputs differing only in skill split by exactly the -2 102ms
+     × aggregate scorecard staffMorale stays deterministic and converges with store morale 204ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > fully staffed default-policy game stabilizes above an explicit floor instead of drifting to zero
+AssertionError: expected 34 to be greater than or equal to 35
+ ❯ src/lib/game/simulateDay.spec.ts:2983:19
+    2981|   expect(moralePath.length).toBe(60);
+    2982|   for (const morale of moralePath) {
+    2983|    expect(morale).toBeGreaterThanOrEqual(35);
+       |                   ^
+    2984|   }
+    2985|   // Pinned convergence onto the team's fixed point (73), not a linear…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > poor assigned morale pulls store morale down and clamps above zero deterministically
+AssertionError: expected 54 to be 55 // Object.is equality
+
+- Expected
++ Received
+
+- 55
++ 54
+
+ ❯ src/lib/game/simulateDay.spec.ts:3015:25
+    3013|
+    3014|   // Bounded pull (max 2/day) drags morale toward the poor team averag…
+    3015|   expect(moralePath[0]).toBe(55);
+       |                         ^
+    3016|   expect(moralePath[9]).toBe(28);
+    3017|   expect(moralePath[29]).toBe(18);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > zero assigned staff falls back to store morale so the pull is zero and only penalties drive drift
+AssertionError: expected [ 45, 32, 18, 3, +0, +0, +0, +0 ] to deeply equal [ 48, 38, 27, 16, 4, +0, +0, +0 ]
+
+- Expected
++ Received
+
+  [
+-   48,
+-   38,
+-   27,
+-   16,
+-   4,
++   45,
++   32,
++   18,
++   3,
++   0,
+    0,
+    0,
+    0,
+  ]
+
+ ❯ src/lib/game/simulateDay.spec.ts:3040:22
+    3038|   // residual pull would change them. Manager+general shortage and the
+    3039|   // capacity overload penalty remain fully in force.
+    3040|   expect(moralePath).toEqual([48, 38, 27, 16, 4, 0, 0, 0]);
+       |                      ^
+    3041|   // Clamped at zero without NaN runaway.
+    3042|   expect(states[7]!.stores[0]!.staffMorale).toBe(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > short staffing keeps the general shortage penalty and stabilizes below full staffing
+AssertionError: expected 55 to be 59 // Object.is equality
+
+- Expected
++ Received
+
+- 59
++ 55
+
+ ❯ src/lib/game/simulateDay.spec.ts:3060:25
+    3058|   const { states, moralePath } = simulateDays(short, 60);
+    3059|
+    3060|   expect(moralePath[0]).toBe(59);
+       |                         ^
+    3061|   expect(moralePath[59]).toBe(59);
+    3062|   // The -2 general shortage penalty holds: below the fully-staffed 73.
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > staffing and service policy tiers keep their distinct morale effects and clamps
+AssertionError: expected +0 to be 58 // Object.is equality
+
+- Expected
++ Received
+
+- 58
++ 0
+
+ ❯ src/lib/game/simulateDay.spec.ts:3080:34
+    3078|
+    3079|   // Tier ordering is retained; the positive tiers clamp at 100.
+    3080|   expect(minimal.moralePath[59]).toBe(58);
+       |                                  ^
+    3081|   expect(serviceTier.moralePath[59]).toBe(100);
+    3082|   expect(speed.moralePath[59]).toBe(69);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > manager quality keeps its morale benefit with clamps retained
+AssertionError: expected +0 to be 68 // Object.is equality
+
+- Expected
++ Received
+
+- 68
++ 0
+
+ ❯ src/lib/game/simulateDay.spec.ts:3102:30
+    3100|   );
+    3101|
+    3102|   expect(low.moralePath[59]).toBe(68);
+       |                              ^
+    3103|   expect(high.moralePath[59]).toBe(100);
+    3104|   expect(low.moralePath[59]).toBeLessThan(73);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > capacity overload penalty stays on: identical morale inputs differing only in skill split by exactly the -2
+AssertionError: expected 9 to be 10 // Object.is equality
+
+- Expected
++ Received
+
+- 10
++ 9
+
+ ❯ src/lib/game/simulateDay.spec.ts:3129:36
+    3127|   const healthy = simulateDays(overloadTwin(100), 1);
+    3128|
+    3129|   expect(overloaded.moralePath[0]).toBe(10);
+       |                                    ^
+    3130|   expect(healthy.moralePath[0]).toBe(12);
+    3131|   expect(healthy.moralePath[0] - overloaded.moralePath[0]).toBe(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  |server| src/lib/game/simulateDay.spec.ts > store morale bounded convergence (HPA-1199 step 3) > aggregate scorecard staffMorale stays deterministic and converges with store morale
+AssertionError: expected 1 to be 72 // Object.is equality
+
+- Expected
++ Received
+
+- 72
++ 1
+
+ ❯ src/lib/game/simulateDay.spec.ts:3141:45
+    3139|   const repeat = simulateDays(foundingGame(), 60);
+    3140|
+    3141|   expect(states[59]!.scorecard.staffMorale).toBe(72);
+       |                                             ^
+    3142|   expect(repeat.states[59]!.scorecard.staffMorale).toBe(states[59]!.sc…
+    3143|   expect(states[59]!.scorecard.staffMorale).toBeGreaterThanOrEqual(35);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 72 skipped (80)
+   Start at  03:46:57
+   Duration  4.17s (transform 1.73s, setup 0ms, import 2.02s, tests 1.57s, environment 0ms)
+
+error: script "test:unit" exited with code 1

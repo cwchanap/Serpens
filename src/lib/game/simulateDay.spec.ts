@@ -17,6 +17,7 @@ import { createRngFromState } from './rng';
 import { setPolicyOverride } from './policyInheritance';
 import { getRailCellDailyCapacity } from './rail';
 import { createNewGame, resolveDecision, updatePolicy } from './state';
+import { getAssignedStaff, releaseStaff, summarizeStoreStaffing, unassignStaff } from './staffing';
 import { getStaffXpForLevel } from './staffLeveling';
 import { buildStoreStockRecoveryViews } from './stockRecovery';
 import { DEFAULT_SIMULATION_RULES, type SimulationRules } from './simulationRules';
@@ -1476,6 +1477,8 @@ describe('daily simulation', () => {
 				// import cycle) and again at the Task 9 150 retune: founding cash
 				// rides lower on the smaller founding lot, drifting slightly down
 				// across scheduled payments while staying off the reserve warning.
+				// Task 10 store-morale convergence nudged only the late rows (the
+				// pull needs about a week to lift store morale).
 				{
 					day: 8,
 					cashBefore: 32_498,
@@ -1497,7 +1500,7 @@ describe('daily simulation', () => {
 				{
 					day: 22,
 					cashBefore: 32_127,
-					cashAfter: 32_178,
+					cashAfter: 32_226,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1542,11 +1545,12 @@ describe('daily simulation', () => {
 				// family demandWeight deepens daily gross under seed 277_280;
 				// HPA-1199 re-pinned them again once default stock covered the
 				// import cycle; the Task 9 150 retune re-seated them on the
-				// smaller lot.
+				// smaller lot; Task 10 store-morale convergence lifted the
+				// cashAfter column again.
 				{
 					day: 8,
 					cashBefore: 48_672,
-					cashAfter: 50_509,
+					cashAfter: 51_085,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1555,7 +1559,7 @@ describe('daily simulation', () => {
 				{
 					day: 15,
 					cashBefore: 50_317,
-					cashAfter: 52_064,
+					cashAfter: 52_832,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1564,7 +1568,7 @@ describe('daily simulation', () => {
 				{
 					day: 22,
 					cashBefore: 51_964,
-					cashAfter: 53_595,
+					cashAfter: 54_603,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1579,9 +1583,10 @@ describe('daily simulation', () => {
 					// cash tracks the old curve with higher per-unit margins
 					// (verified 1.47–1.86× sizing, 10/10). HPA-1199 re-pinned the
 					// figures once default stock covered the import cycle; the Task 9
-					// 150 retune re-seated them on the smaller lot.
+					// 150 retune re-seated them on the smaller lot; Task 10
+					// store-morale convergence lifted them again.
 					cashBefore: 44_237,
-					cashAfter: 44_004,
+					cashAfter: 44_112,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1589,8 +1594,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 15,
-					cashBefore: 45_264,
-					cashAfter: 45_007,
+					cashBefore: 45_276,
+					cashAfter: 45_163,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1598,8 +1603,8 @@ describe('daily simulation', () => {
 				},
 				{
 					day: 22,
-					cashBefore: 46_294,
-					cashAfter: 46_012,
+					cashBefore: 46_318,
+					cashAfter: 46_225,
 					reserveWarning: false,
 					cashPressureDecision: false,
 					missedPaymentCount: 0,
@@ -1824,7 +1829,10 @@ describe('daily simulation', () => {
 				localDemand: 30,
 				stockHealth: 80,
 				staffCapacity: 100,
-				staffMorale: 35,
+				// Start low enough that the bounded morale pull (max +2/day toward
+				// the healthy team average) still lands the post-day value below
+				// the 30-point warning branch.
+				staffMorale: 30,
 				managerQuality: 0
 			}))
 		});
@@ -2930,5 +2938,216 @@ describe('daily simulation', () => {
 		const nextDay = game.reports.at(-1)!;
 		expect(nextDay.operatingIncome).toBeGreaterThan(0);
 		expect(game.scorecard.profit).toBeLessThan(50);
+	});
+});
+
+describe('store morale bounded convergence (HPA-1199 step 3)', () => {
+	const MORALE_SEED = 424_242;
+
+	function simulateDays(
+		game: GameState,
+		days: number
+	): { states: GameState[]; moralePath: number[] } {
+		const states: GameState[] = [];
+		const moralePath: number[] = [];
+		let current = game;
+		for (let day = 1; day <= days; day += 1) {
+			current = simulateDay(current);
+			states.push(current);
+			moralePath.push(current.reports[day - 1]!.storeReports[0]!.staffMorale);
+		}
+		return { states, moralePath };
+	}
+
+	function foundingGame(): GameState {
+		return createNewGame('convenience', MORALE_SEED);
+	}
+
+	test('fully staffed default-policy game stabilizes above an explicit floor instead of drifting to zero', () => {
+		const first = foundingGame();
+		const store = first.stores[0]!;
+
+		// Fixture guard: fully staffed founding roster with 60-80 assigned morale.
+		expect(summarizeStoreStaffing(first, store).shortage).toEqual({ manager: 0, general: 0 });
+		const assigned = getAssignedStaff(first.staff, store.id);
+		expect(assigned.length).toBe(3);
+		const assignedAverage =
+			assigned.reduce((total, member) => total + member.morale, 0) / assigned.length;
+		expect(assignedAverage).toBeGreaterThanOrEqual(60);
+		expect(assignedAverage).toBeLessThanOrEqual(80);
+		// Default policies contribute zero morale: the old unconditional -3 was
+		// the only daily drift.
+		expect(first.policy.staffing).toBe('efficient');
+		expect(first.policy.service).toBe('balanced');
+
+		const { states, moralePath } = simulateDays(first, 60);
+
+		// Pinned explicit floor: morale must never sink toward zero.
+		expect(moralePath.length).toBe(60);
+		for (const morale of moralePath) {
+			expect(morale).toBeGreaterThanOrEqual(35);
+		}
+		// Pinned convergence onto the team's fixed point (73), not a linear drift.
+		expect(moralePath.slice(0, 9)).toEqual([62, 65, 67, 69, 70, 71, 72, 73, 73]);
+		expect(moralePath[59]).toBe(73);
+		expect(new Set(moralePath.slice(30))).toEqual(new Set([73]));
+
+		// The pull moves store morale only; employees keep their morale and the
+		// store's capacity is never mutated.
+		expect(states[59]!.staff.map((member) => member.morale)).toEqual(
+			first.staff.map((member) => member.morale)
+		);
+		expect(states[59]!.stores[0]!.staffCapacity).toBe(store.staffCapacity);
+
+		// Repeated-seed determinism: identical state, rngState and morale path.
+		const repeat = simulateDays(foundingGame(), 60);
+		expect(repeat.states[59]).toEqual(states[59]);
+		expect(repeat.states[59]!.rngState).toBe(states[59]!.rngState);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('poor assigned morale pulls store morale down and clamps above zero deterministically', () => {
+		const base = foundingGame();
+		const poor = {
+			...base,
+			staff: base.staff.map((member) =>
+				member.assignedStoreId ? { ...member, morale: 20 } : member
+			)
+		};
+		const { states, moralePath } = simulateDays(poor, 30);
+
+		// Bounded pull (max 2/day) drags morale toward the poor team average.
+		expect(moralePath[0]).toBe(55);
+		expect(moralePath[9]).toBe(28);
+		expect(moralePath[29]).toBe(18);
+		for (const morale of moralePath) {
+			expect(morale).toBeGreaterThanOrEqual(0);
+			expect(morale).toBeLessThanOrEqual(100);
+		}
+
+		const repeat = simulateDays(poor, 30);
+		expect(repeat.states[29]).toEqual(states[29]);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('zero assigned staff falls back to store morale so the pull is zero and only penalties drive drift', () => {
+		let empty = foundingGame();
+		for (const member of empty.staff) empty = unassignStaff(empty, member.id);
+		for (const member of empty.staff) empty = releaseStaff(empty, member.id);
+		expect(empty.staff).toEqual([]);
+
+		const { states, moralePath } = simulateDays(empty, 8);
+
+		// With the summary fallback the pull term is exactly zero, so these pins
+		// are pure manager-quality minus shortage/overload arithmetic; any
+		// residual pull would change them. Manager+general shortage and the
+		// capacity overload penalty remain fully in force.
+		expect(moralePath).toEqual([48, 38, 27, 16, 4, 0, 0, 0]);
+		// Clamped at zero without NaN runaway.
+		expect(states[7]!.stores[0]!.staffMorale).toBe(0);
+
+		const repeat = simulateDays(empty, 8);
+		expect(repeat.states[7]).toEqual(states[7]);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('short staffing keeps the general shortage penalty and stabilizes below full staffing', () => {
+		const base = foundingGame();
+		const general = base.staff.find((member) => member.role === 'general')!;
+		const short = releaseStaff(unassignStaff(base, general.id), general.id);
+		expect(summarizeStoreStaffing(short, short.stores[0]!).shortage).toEqual({
+			manager: 0,
+			general: 1
+		});
+
+		const { states, moralePath } = simulateDays(short, 60);
+
+		expect(moralePath[0]).toBe(59);
+		expect(moralePath[59]).toBe(59);
+		// The -2 general shortage penalty holds: below the fully-staffed 73.
+		expect(moralePath[59]).toBeLessThan(73);
+
+		const repeat = simulateDays(short, 60);
+		expect(repeat.states[59]).toEqual(states[59]);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('staffing and service policy tiers keep their distinct morale effects and clamps', () => {
+		const base = foundingGame();
+		const storeScope = { kind: 'store' as const, storeId: base.stores[0]!.id };
+
+		const minimal = simulateDays(setPolicyOverride(base, storeScope, { staffing: 'minimal' }), 60);
+		const serviceTier = simulateDays(
+			setPolicyOverride(base, storeScope, { staffing: 'service' }),
+			60
+		);
+		const speed = simulateDays(setPolicyOverride(base, storeScope, { service: 'speed' }), 60);
+		const highTouch = simulateDays(
+			setPolicyOverride(base, storeScope, { service: 'highTouch' }),
+			60
+		);
+
+		// Tier ordering is retained; the positive tiers clamp at 100.
+		expect(minimal.moralePath[59]).toBe(58);
+		expect(serviceTier.moralePath[59]).toBe(100);
+		expect(speed.moralePath[59]).toBe(69);
+		expect(highTouch.moralePath[59]).toBe(100);
+		expect(minimal.moralePath[59]).toBeLessThan(73);
+		expect(speed.moralePath[59]).toBeLessThan(highTouch.moralePath[59]);
+
+		const repeat = simulateDays(setPolicyOverride(base, storeScope, { staffing: 'service' }), 60);
+		expect(repeat.moralePath).toEqual(serviceTier.moralePath);
+	});
+
+	test('manager quality keeps its morale benefit with clamps retained', () => {
+		const base = foundingGame();
+		const low = simulateDays({ ...base, stores: [{ ...base.stores[0]!, managerQuality: 10 }] }, 60);
+		const high = simulateDays(
+			{ ...base, stores: [{ ...base.stores[0]!, managerQuality: 90 }] },
+			60
+		);
+
+		expect(low.moralePath[59]).toBe(68);
+		expect(high.moralePath[59]).toBe(100);
+		expect(low.moralePath[59]).toBeLessThan(73);
+		expect(high.moralePath[59]).toBeGreaterThan(73);
+	});
+
+	test('capacity overload penalty stays on: identical morale inputs differing only in skill split by exactly the -2', () => {
+		// Staffing 'minimal' + zero team morale + store morale 20 puts the
+		// skill-0 roster's staff limit under 45% of capacity (overload -2) while
+		// the skill-100 roster stays above it; skill never enters the morale
+		// arithmetic directly, so the report gap is exactly the overload penalty.
+		function overloadTwin(skill: number): GameState {
+			const base = foundingGame();
+			const storeId = base.stores[0]!.id;
+			return {
+				...base,
+				policy: { ...base.policy, staffing: 'minimal' },
+				staff: base.staff
+					.slice(0, 3)
+					.map((member) => ({ ...member, skill, morale: 0, assignedStoreId: storeId })),
+				stores: [{ ...base.stores[0]!, staffMorale: 20 }]
+			};
+		}
+
+		const overloaded = simulateDays(overloadTwin(0), 1);
+		const healthy = simulateDays(overloadTwin(100), 1);
+
+		expect(overloaded.moralePath[0]).toBe(10);
+		expect(healthy.moralePath[0]).toBe(12);
+		expect(healthy.moralePath[0] - overloaded.moralePath[0]).toBe(2);
+
+		const repeat = simulateDays(overloadTwin(0), 1);
+		expect(repeat.states[0]).toEqual(overloaded.states[0]);
+	});
+
+	test('aggregate scorecard staffMorale stays deterministic and converges with store morale', () => {
+		const { states } = simulateDays(foundingGame(), 60);
+		const repeat = simulateDays(foundingGame(), 60);
+
+		expect(states[59]!.scorecard.staffMorale).toBe(72);
+		expect(repeat.states[59]!.scorecard.staffMorale).toBe(states[59]!.scorecard.staffMorale);
+		expect(states[59]!.scorecard.staffMorale).toBeGreaterThanOrEqual(35);
 	});
 });
