@@ -27,9 +27,11 @@ import {
 	createFoundingGame,
 	executeAdvisorAction,
 	runBot,
+	runProgressionStaffing,
 	runStaffingPlaybook,
 	selectFoundingTile,
-	type BotLedger
+	type BotLedger,
+	type ProgressionLedger
 } from './bots';
 import { openStoreAtTile } from '$lib/game/placement';
 
@@ -453,6 +455,154 @@ describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
 
 		// The bot's first hire (for store-1) auto-assigned into store-2, so the
 		// playbook reassigns it to its intended store...
+		expect(
+			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
+		).toBe(store.id);
+		// ...which covers store-1, so the second hire auto-assigns straight into
+		// store-2 with no further assignment recorded. Exactly one assignStaff
+		// remains: the reassignment.
+		expect(
+			next.staff.find((member) => member.id === `staff-${secondCandidate.id}`)?.assignedStoreId
+		).toBe(store2.id);
+		expect(
+			ledger.actions
+				.filter((action) => action.action === 'assignStaff' && action.outcome === 'applied')
+				.map((action) => action.detail)
+		).toEqual([`staff-${candidate.id} -> ${store.id}`]);
+	});
+});
+
+describe('progression staffing harness (HPA-1199 hire identity)', () => {
+	function progressionLedgers(
+		founded: GameState,
+		tileId: string
+	): { ledger: BotLedger; progression: ProgressionLedger } {
+		return {
+			ledger: {
+				seed: SEED,
+				archetypeId: 'convenience',
+				bot: 'progression',
+				foundingTileId: tileId,
+				foundingCash: founded.cash,
+				openings: [],
+				actions: []
+			},
+			progression: {
+				claims: [],
+				creditEvents: [],
+				repayments: [],
+				supplyChainsComplete: new Set()
+			}
+		};
+	}
+
+	it('skips assignment when the hire auto-assigns to the intended store, and never touches an older idle staffer', () => {
+		const { game: founded, tile } = createFoundingGame('convenience', SEED);
+		const store = founded.stores[0]!;
+		// Same fixture shape as the playbook skip case: an older unassigned
+		// employee whose id sorts before the new hire's, next to a general
+		// shortage the hire will auto-fill.
+		const older: StaffMember = {
+			id: 'staff-aaa-older-idle',
+			name: 'Older Idle',
+			role: 'general',
+			monthlySalary: 2_900,
+			skill: 50,
+			morale: 50,
+			assignedStoreId: null,
+			hiredOnDay: founded.day,
+			level: 1,
+			xp: 0
+		};
+		const foundingGeneral = founded.staff.find(
+			(member) => member.role === 'general' && member.assignedStoreId === store.id
+		);
+		expect(foundingGeneral).toBeDefined();
+		const candidate: HiringCandidate = {
+			id: 'candidate-001',
+			name: 'Fresh Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const game: GameState = {
+			...founded,
+			staff: [...founded.staff.filter((member) => member !== foundingGeneral), older],
+			hiringCandidates: [candidate]
+		};
+		const { ledger, progression } = progressionLedgers(founded, tile.id);
+
+		const next = runProgressionStaffing(game, ledger, progression, game.day);
+
+		// The hire auto-assigned straight into the intended store, so the sweep
+		// must skip the assignment and never send the older idle employee there
+		// on top of the hire.
+		expect(
+			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
+		).toBe(store.id);
+		expect(ledger.actions.some((action) => action.action === 'assignStaff')).toBe(false);
+		expect(next.staff.find((member) => member.id === older.id)?.assignedStoreId).toBeNull();
+	});
+
+	it('reassigns a hire that auto-assigned to a different store than the sweep intends', () => {
+		const { game: founded, tile } = createFoundingGame('convenience', SEED);
+		const city = founded.cities[0]!;
+		const store = founded.stores[0]!;
+		// Same fixture shape as the playbook reassign case: a real second store,
+		// placed first in game.stores order so the hire auto-assigns there while
+		// the sweep — which processes stores sorted by id — is covering store-1.
+		const lookup = createCityTileLookup(city);
+		const occupiedTileIds = getOccupiedStoreTileIds(city, founded.stores, lookup);
+		const expansionTile = city.tiles.find(
+			(candidate) =>
+				isTileBuildable(candidate) &&
+				candidate.id !== store.tileId &&
+				getStoreFootprintPlacementBlockReason(lookup, candidate, occupiedTileIds) === null
+		);
+		expect(expansionTile).toBeDefined();
+		const expanded = openStoreAtTile(
+			{ ...founded, cash: 500_000 },
+			{ tileId: expansionTile!.id, archetypeId: 'convenience' }
+		);
+		expect(expanded.stores).toHaveLength(2);
+		const store2 = expanded.stores[1]!;
+		// Drop one founding general so store-1 is also short a general: with the
+		// reordered array both stores are short, and auto-assignment picks
+		// store-2 while the sweep wants store-1.
+		const foundingGeneral = expanded.staff.find(
+			(member) => member.role === 'general' && member.assignedStoreId === store.id
+		);
+		expect(foundingGeneral).toBeDefined();
+		const candidate: HiringCandidate = {
+			id: 'candidate-001',
+			name: 'First Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const secondCandidate: HiringCandidate = {
+			id: 'candidate-002',
+			name: 'Second Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const game: GameState = {
+			...expanded,
+			stores: [store2, store],
+			staff: expanded.staff.filter((member) => member !== foundingGeneral),
+			hiringCandidates: [candidate, secondCandidate]
+		};
+		const { ledger, progression } = progressionLedgers(founded, tile.id);
+
+		const next = runProgressionStaffing(game, ledger, progression, game.day);
+
+		// The sweep's first hire (for store-1) auto-assigned into store-2, so it
+		// must reassign that exact hire — not whichever staffer happens to be
+		// idle — to its intended store...
 		expect(
 			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
 		).toBe(store.id);
