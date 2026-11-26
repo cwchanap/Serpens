@@ -7,13 +7,26 @@
 	import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
 	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import { ARCHETYPES } from '$lib/game/archetypes';
-	import { summarizeStoreStaffing } from '$lib/game/staffing';
+	import { getStaffingShortageWarnings, summarizeStoreStaffing } from '$lib/game/staffing';
 	import { getStoreOrdinal, previewStoreUpgrade } from '$lib/game/state';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
 	import { MAX_STORE_LEVEL } from '$lib/game/leveling';
-	import { formatStoreLocation, localizeStockTrouble, storeDisplayName } from '$lib/i18n/gameCopy';
+	import {
+		formatStoreLocation,
+		localizeReportWarning,
+		localizeStockTrouble,
+		storeDisplayName
+	} from '$lib/i18n/gameCopy';
 	import type { I18nBundle } from '$lib/i18n';
-	import type { CityTile, DailyStoreReport, GameState, ProductId, Store } from '$lib/game/types';
+	import type {
+		CityTile,
+		DailyStoreReport,
+		GameState,
+		ProductId,
+		StaffingRequirement,
+		Store,
+		StoreReportWarning
+	} from '$lib/game/types';
 	import type { Attachment } from 'svelte/attachments';
 	import { on } from 'svelte/events';
 
@@ -136,6 +149,8 @@
 	let upgradeAck = $state<{
 		kind: UpgradeAckKind;
 		unlockedProductId: ProductId | null;
+		staffingRequirementBefore: StaffingRequirement;
+		staffingRequirementAfter: StaffingRequirement;
 	} | null>(null);
 
 	// One-shot acknowledgement: changing the selected store retires the status,
@@ -154,6 +169,23 @@
 		selectionGeneration += 1;
 		upgradeAck = null;
 	});
+
+	// Success-only acknowledgement (HPA-1199 task 11): the completed upgrade's
+	// staffing-requirement increase plus the store's current shortage warnings
+	// from the same pure source the daily report and overview use. No-op and
+	// rejected upgrades acknowledge nothing.
+	const upgradeAckStaffingIncreased = $derived(
+		upgradeAck?.kind === 'success' &&
+			(upgradeAck.staffingRequirementBefore.manager !==
+				upgradeAck.staffingRequirementAfter.manager ||
+				upgradeAck.staffingRequirementBefore.general !==
+					upgradeAck.staffingRequirementAfter.general)
+	);
+	const upgradeAckShortageWarnings = $derived(
+		upgradeAck?.kind === 'success' && staffing && store
+			? getStaffingShortageWarnings(staffing, store.id)
+			: ([] as StoreReportWarning[])
+	);
 
 	const upgradeAckText = $derived(
 		upgradeAck === null
@@ -196,7 +228,9 @@
 			}
 			upgradeAck = {
 				kind,
-				unlockedProductId: sourcePreview.unlockedProductId
+				unlockedProductId: sourcePreview.unlockedProductId,
+				staffingRequirementBefore: sourcePreview.staffingRequirementBefore,
+				staffingRequirementAfter: sourcePreview.staffingRequirementAfter
 			};
 		} finally {
 			upgradePending = false;
@@ -467,6 +501,19 @@
 					data-testid="upgrade-status"
 				>
 					<p role="status">{upgradeAckText}</p>
+					{#if upgradeAckStaffingIncreased}
+						<p>
+							{i18n.t('tileInspector.upgradeCard.staffing', {
+								beforeManagers: i18n.format.integer(upgradeAck.staffingRequirementBefore.manager),
+								beforeGeneral: i18n.format.integer(upgradeAck.staffingRequirementBefore.general),
+								afterManagers: i18n.format.integer(upgradeAck.staffingRequirementAfter.manager),
+								afterGeneral: i18n.format.integer(upgradeAck.staffingRequirementAfter.general)
+							})}
+						</p>
+					{/if}
+					{#each upgradeAckShortageWarnings as warning (warning.code)}
+						<p>{localizeReportWarning(warning, game.stores, i18n)}</p>
+					{/each}
 					{#if upgradeAck.kind === 'success' && upgradeAck.unlockedProductId !== null}
 						{@const unlockedProductId = upgradeAck.unlockedProductId}
 						<button

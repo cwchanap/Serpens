@@ -17,7 +17,8 @@ import type {
 	StaffingSummary,
 	StaffMember,
 	StaffRole,
-	Store
+	Store,
+	StoreReportWarning
 } from './types';
 
 const STAFFING_REQUIREMENTS: Record<ArchetypeId, StaffingRequirement> = {
@@ -253,6 +254,30 @@ export function summarizeStoreStaffing(
 
 export function calculateMonthlyPayroll(staff: StaffMember[]): number {
 	return staff.reduce((sum, member) => sum + member.monthlySalary, 0);
+}
+
+/**
+ * Single source of staffing-shortage warnings: the daily report and the live
+ * store overview both render exactly these codes, so a fresh store (no report
+ * yet) or a fresh level-up surfaces shortages without parallel UI rules.
+ * Accepts any summary-shaped input with a `shortage` — a full
+ * `StaffingSummary` from the overview, or the report builder's shortage only.
+ */
+export function getStaffingShortageWarnings(
+	summary: Pick<StaffingSummary, 'shortage'>,
+	storeId: string
+): StoreReportWarning[] {
+	const warnings: StoreReportWarning[] = [];
+
+	if (summary.shortage.manager > 0) {
+		warnings.push({ code: 'shortManager', storeId, count: summary.shortage.manager });
+	}
+
+	if (summary.shortage.general > 0) {
+		warnings.push({ code: 'shortGeneral', storeId, count: summary.shortage.general });
+	}
+
+	return warnings;
 }
 
 export function isPayrollDay(day: number): boolean {

@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import StoreOverview from './StoreOverview.svelte';
 import { initializeStoreProducts } from '$lib/game/stock';
 import { createI18n } from '$lib/i18n';
-import type { DailyStoreReport, Store } from '$lib/game/types';
+import type { DailyStoreReport, StaffMember, Store } from '$lib/game/types';
 
 const store: Store = {
 	id: 'store-1',
@@ -77,6 +77,19 @@ const staleReport: DailyStoreReport = {
 	replenishment: null,
 	warnings: []
 };
+
+const staffMember = (id: string, role: StaffMember['role']): StaffMember => ({
+	id,
+	name: `Staff ${id}`,
+	role,
+	monthlySalary: role === 'manager' ? 4_600 : 2_800,
+	skill: 60,
+	morale: 70,
+	assignedStoreId: 'store-1',
+	hiredOnDay: 1,
+	level: 1,
+	xp: 0
+});
 
 describe('StoreOverview', () => {
 	it('shows current staff coverage while preserving stock and import metrics', async () => {
@@ -168,12 +181,14 @@ describe('StoreOverview', () => {
 			.not.toBeInTheDocument();
 	});
 
-	it('falls back to store defaults when no matching report exists', async () => {
-		expect.assertions(5);
+	// HPA-1199 task 11: with no report yet, a new 0% staffed store still warns
+	// from current staffing — the overview's single shortage source.
+	it('falls back to store defaults and warns current shortages for a new 0% staffed store before its first day', async () => {
+		expect.assertions(7);
 
 		render(StoreOverview, {
 			i18n: createI18n('en'),
-			stores: [store],
+			stores: [{ ...store, daysOpen: 0 }],
 			staff: [],
 			latestReports: []
 		});
@@ -185,10 +200,83 @@ describe('StoreOverview', () => {
 		await expect
 			.element(storeRegion.getByRole('list', { name: 'Founding Store product source split' }))
 			.not.toBeInTheDocument();
-		await expect.element(storeRegion.getByText('No current warnings.')).toBeVisible();
+		const warningsList = storeRegion.getByRole('list', { name: 'Founding Store warnings' });
+		await expect.element(warningsList.getByText('Founding Store is short 1 manager')).toBeVisible();
 		await expect
-			.element(storeRegion.getByRole('list', { name: 'Founding Store warnings' }))
+			.element(warningsList.getByText('Founding Store is short 3 general staff'))
+			.toBeVisible();
+		await expect.element(storeRegion.getByText('No current warnings.')).not.toBeInTheDocument();
+		await expect
+			.element(page.getByText('Founding Store has stock pressure'))
 			.not.toBeInTheDocument();
+	});
+
+	it('replaces the report stale shortage warnings with current values, keeping other historical warnings', async () => {
+		expect.assertions(4);
+
+		const staleShortageReport: DailyStoreReport = {
+			...staleReport,
+			warnings: [
+				{ code: 'shortManager', storeId: 'store-1', count: 1 },
+				{ code: 'stockPressure', storeId: 'store-1' },
+				{ code: 'shortGeneral', storeId: 'store-1', count: 1 }
+			]
+		};
+
+		render(StoreOverview, {
+			i18n: createI18n('en'),
+			stores: [store],
+			// Manager covered; generals still short 3 — current values must win.
+			staff: [staffMember('staff-1', 'manager')],
+			latestReports: [staleShortageReport]
+		});
+
+		const warningsList = page.getByRole('list', { name: 'Founding Store warnings' });
+
+		await expect.element(warningsList.getByText('Founding Store has stock pressure')).toBeVisible();
+		await expect
+			.element(warningsList.getByText('Founding Store is short 1 manager'))
+			.not.toBeInTheDocument();
+		await expect
+			.element(warningsList.getByText('Founding Store is short 1 general staff'))
+			.not.toBeInTheDocument();
+		await expect
+			.element(warningsList.getByText('Founding Store is short 3 general staff'))
+			.toBeVisible();
+	});
+
+	it('drops the report shortage warnings once current staffing covers the requirement', async () => {
+		expect.assertions(4);
+
+		const staleShortageReport: DailyStoreReport = {
+			...staleReport,
+			warnings: [
+				{ code: 'shortManager', storeId: 'store-1', count: 1 },
+				{ code: 'stockPressure', storeId: 'store-1' },
+				{ code: 'shortGeneral', storeId: 'store-1', count: 2 }
+			]
+		};
+
+		render(StoreOverview, {
+			i18n: createI18n('en'),
+			stores: [store],
+			staff: [
+				staffMember('staff-1', 'manager'),
+				...[2, 3, 4].map((n) => staffMember(`staff-${n}`, 'general'))
+			],
+			latestReports: [staleShortageReport]
+		});
+
+		const warningsList = page.getByRole('list', { name: 'Founding Store warnings' });
+
+		await expect.element(warningsList.getByText('Founding Store has stock pressure')).toBeVisible();
+		await expect
+			.element(warningsList.getByText('Founding Store is short 1 manager'))
+			.not.toBeInTheDocument();
+		await expect
+			.element(warningsList.getByText('Founding Store is short 2 general staff'))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByText('No current warnings.')).not.toBeInTheDocument();
 	});
 
 	it('shows product source split for products sourced only via imports', async () => {

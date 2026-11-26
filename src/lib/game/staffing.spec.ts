@@ -4,6 +4,7 @@ import { createEmptyFinanceState } from './finance';
 import { createInitialEventRuntime } from './eventSelection';
 import { initializeStoreProducts } from './stock';
 import { STARTER_STORE_CAP, createInitialWorldProgress } from './world';
+import { upgradeStore } from './state';
 import {
 	assignStaffToStore,
 	calculateMonthlyPayroll,
@@ -11,6 +12,7 @@ import {
 	generateStarterStaffForStore,
 	getAssignedStaff,
 	getStaffingRequirement,
+	getStaffingShortageWarnings,
 	hireCandidate,
 	isPayrollDay,
 	promoteStaff,
@@ -499,6 +501,76 @@ function createStore(input: {
 		managerQuality: 50
 	};
 }
+
+describe('getStaffingShortageWarnings (HPA-1199 task 11)', () => {
+	test('a new 0% staffed store before its first day warns for every required role', () => {
+		expect.assertions(2);
+		const store = createStore({ id: 'store-1', archetypeId: 'boutique' });
+		const summary = summarizeStoreStaffing({ staff: [] }, store);
+
+		expect(summary.coverage).toBe(0);
+		expect(getStaffingShortageWarnings(summary, store.id)).toEqual([
+			{ code: 'shortManager', storeId: 'store-1', count: 1 },
+			{ code: 'shortGeneral', storeId: 'store-1', count: 3 }
+		]);
+	});
+
+	test('a fully staffed store produces no shortage warnings', () => {
+		expect.assertions(2);
+		const store = createStore({ id: 'store-1', archetypeId: 'boutique' });
+		const staff = [
+			createStaff({ id: 'staff-1', role: 'manager' }),
+			createStaff({ id: 'staff-2', role: 'general' }),
+			createStaff({ id: 'staff-3', role: 'general' }),
+			createStaff({ id: 'staff-4', role: 'general' })
+		];
+
+		expect(summarizeStoreStaffing({ staff }, store).shortage).toEqual({ manager: 0, general: 0 });
+		expect(getStaffingShortageWarnings(summarizeStoreStaffing({ staff }, store), store.id)).toEqual(
+			[]
+		);
+	});
+
+	test('only the short role produces a warning', () => {
+		expect.assertions(1);
+		const store = createStore({ id: 'store-1', archetypeId: 'grocery' });
+		const staff = [
+			createStaff({ id: 'staff-1', role: 'manager' }),
+			createStaff({ id: 'staff-2', role: 'general' })
+		];
+
+		expect(getStaffingShortageWarnings(summarizeStoreStaffing({ staff }, store), store.id)).toEqual(
+			[{ code: 'shortGeneral', storeId: 'store-1', count: 2 }]
+		);
+	});
+
+	test('an upgrade raising the required headcount turns full coverage into a shortage warning', () => {
+		expect.assertions(4);
+		const level3Boutique = { ...createStore({ id: 'store-1', archetypeId: 'boutique' }), level: 3 };
+		const game = createGame({
+			cash: 100_000,
+			stores: [level3Boutique],
+			staff: [
+				createStaff({ id: 'staff-1', role: 'manager' }),
+				createStaff({ id: 'staff-2', role: 'general' }),
+				createStaff({ id: 'staff-3', role: 'general' }),
+				createStaff({ id: 'staff-4', role: 'general' })
+			]
+		});
+
+		expect(
+			getStaffingShortageWarnings(summarizeStoreStaffing(game, game.stores[0]!), 'store-1')
+		).toEqual([]);
+
+		const upgraded = upgradeStore(game, 'store-1');
+
+		expect(upgraded).not.toBe(game);
+		expect(upgraded.stores[0]?.level).toBe(4);
+		expect(
+			getStaffingShortageWarnings(summarizeStoreStaffing(upgraded, upgraded.stores[0]!), 'store-1')
+		).toEqual([{ code: 'shortGeneral', storeId: 'store-1', count: 1 }]);
+	});
+});
 
 function createStaff(overrides: Partial<StaffMember> = {}): StaffMember {
 	return {

@@ -13,6 +13,8 @@ import type {
 	DailyStoreReport,
 	GameState,
 	ProductId,
+	StaffMember,
+	StaffRole,
 	Store
 } from '$lib/game/types';
 
@@ -627,6 +629,129 @@ describe('TileInspector upgrade acknowledgement', () => {
 		await expect.element(status).not.toHaveTextContent('Upgrade complete.');
 		await expect.element(page.getByTestId('upgrade-review-stock-supply')).not.toBeInTheDocument();
 	});
+
+	it('acknowledges a milestone staffing increase and shows current shortages on success', async () => {
+		expect.assertions(3);
+		// Boutique L3 (1 manager + 3 general) fully staffed; the L3 → L4 milestone
+		// raises the requirement to 1 + 4, so the committed ack must acknowledge
+		// the increase and surface the new shortage once the upgraded game
+		// republishes.
+		const level3Boutique: Store = {
+			...store,
+			id: 'store-boutique-upgrade',
+			level: 3,
+			archetypeId: 'boutique',
+			products: initializeStoreProducts('boutique')
+		};
+		const boutiqueRoster = (assignedCount: { manager: number; general: number }): StaffMember[] => {
+			const roles: StaffRole[] = [
+				...Array.from({ length: assignedCount.manager }, () => 'manager' as StaffRole),
+				...Array.from({ length: assignedCount.general }, () => 'general' as StaffRole)
+			];
+			return roles.map((role, index) => ({
+				id: `staff-boutique-${index + 1}`,
+				name: `Boutique Staff ${index + 1}`,
+				role,
+				monthlySalary: role === 'manager' ? 4_600 : 2_800,
+				skill: 60,
+				morale: 70,
+				assignedStoreId: 'store-boutique-upgrade',
+				hiredOnDay: 1,
+				level: 1,
+				xp: 0
+			}));
+		};
+		const game: GameState = {
+			...defaultGame,
+			cash: 100_000,
+			stores: [level3Boutique],
+			staff: boutiqueRoster({ manager: 1, general: 3 })
+		};
+		const baseProps = {
+			game,
+			tile,
+			store: level3Boutique,
+			latestStoreReport: null,
+			onUpgradeStore: async () => ({ status: 'committed' }) as GameRouteCommitResult,
+			onOpenDetails: vi.fn(),
+			onClose: vi.fn(),
+			i18n: createI18n('en')
+		};
+		const instance = render(TileInspector, baseProps);
+
+		await page.getByRole('button', { name: /Upgrade/i }).click();
+
+		const status = page.getByTestId('upgrade-status');
+		await expect.element(status).toHaveTextContent('Upgrade complete.');
+		await expect
+			.element(status)
+			.toHaveTextContent('Staffing 1 manager + 3 general → 1 manager + 4 general');
+
+		// The committed upgrade republishes the game state (game + selected store
+		// together); the live shortage (requirement 4, assigned 3) becomes part
+		// of the acknowledgement.
+		instance.rerender({
+			...baseProps,
+			game: { ...game, stores: [{ ...level3Boutique, level: 4 }] },
+			store: { ...level3Boutique, level: 4 }
+		});
+		await expect.element(status).toHaveTextContent('Founding Store is short 1 general staff');
+	});
+
+	it.each([
+		{
+			label: 'a no-op result',
+			result: { status: 'unchanged' } as GameRouteCommitResult,
+			ackText: 'Level is already up to date.'
+		},
+		{ label: 'a rejecting callback', result: null, ackText: 'Upgrade was not applied.' }
+	])(
+		'does not acknowledge a staffing increase or shortages for $label',
+		async ({ result, ackText }) => {
+			expect.assertions(3);
+			const level3Boutique: Store = {
+				...store,
+				id: 'store-boutique-noop',
+				level: 3,
+				archetypeId: 'boutique',
+				products: initializeStoreProducts('boutique')
+			};
+			const boutiqueGame: GameState = {
+				...defaultGame,
+				cash: 100_000,
+				stores: [level3Boutique],
+				// Live shortage exists, so a success ack would surface it — a
+				// no-op/rejected upgrade must not acknowledge one.
+				staff: [
+					{
+						id: 'staff-boutique-1',
+						name: 'Boutique Manager',
+						role: 'manager' as StaffRole,
+						monthlySalary: 4_600,
+						skill: 60,
+						morale: 70,
+						assignedStoreId: 'store-boutique-noop',
+						hiredOnDay: 1,
+						level: 1,
+						xp: 0
+					}
+				]
+			};
+
+			renderInspector({
+				game: boutiqueGame,
+				store: level3Boutique,
+				onUpgradeStore: async () => result
+			});
+
+			await page.getByRole('button', { name: /Upgrade/i }).click();
+
+			const status = page.getByTestId('upgrade-status');
+			await expect.element(status).toHaveTextContent(ackText);
+			await expect.element(status).not.toHaveTextContent('Staffing 1 manager + 3 general');
+			await expect.element(status).not.toHaveTextContent('is short');
+		}
+	);
 
 	it('clears the acknowledgement when the store changes and never replays it', async () => {
 		expect.assertions(3);
