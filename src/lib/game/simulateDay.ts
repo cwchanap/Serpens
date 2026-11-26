@@ -618,9 +618,12 @@ function buildStoreOperationProfile(
 	// unconditional -3 drift so a healthy roster stabilizes instead of sinking
 	// to zero; with no assigned staff the summary falls back to the store's own
 	// morale, making the pull zero and leaving only the policy/manager terms.
+	// The ±4 bound must exceed the retained default-policy bonuses
+	// (managerQuality/40 + (team−60)/18 ≈ +2.5 at team 80, mq 57) plus rounding
+	// headroom, or a store above the team average nets +1/day and pins at 100.
 	const assignedMoralePull = Math.max(
-		-2,
-		Math.min(2, (staffingSummary.averageMorale - store.staffMorale) / 4)
+		-4,
+		Math.min(4, (staffingSummary.averageMorale - store.staffMorale) / 4)
 	);
 	const staffMorale = clampScore(
 		store.staffMorale +
