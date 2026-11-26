@@ -800,7 +800,7 @@ function runProgressionDelegation(
 }
 
 /** Hire and assign to cover each store's staffing requirement; nothing more. */
-function runProgressionStaffing(
+export function runProgressionStaffing(
 	game: GameState,
 	ledger: BotLedger,
 	progression: ProgressionLedger,
@@ -828,10 +828,11 @@ function runProgressionStaffing(
 				);
 				if (hired === next) break;
 				next = hired;
-				const hire = next.staff
-					.filter((member) => member.role === role && member.assignedStoreId === null)
-					.sort(byId)[0];
-				if (hire) {
+				// The new hire is the staffer derived from the candidate id —
+				// never the first unassigned staffer, which may be an older
+				// idle employee unrelated to this hire (HPA-1199).
+				const hire = next.staff.find((member) => member.id === `staff-${candidate.id}`);
+				if (hire && hire.assignedStoreId !== store.id) {
 					const assigned = runProgressionCommand(
 						next,
 						{ kind: 'assignStaff', staffId: hire.id, storeId: store.id },

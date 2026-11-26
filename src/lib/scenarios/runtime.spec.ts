@@ -879,7 +879,22 @@ describe('executeScenarioCommand dispatch', { timeout: 30_000 }, () => {
 	});
 
 	it('executes hireStaff', () => {
-		const game = foundingGame();
+		const base = foundingGame();
+		// Give the founding store a shortage in the candidate's role so
+		// hireCandidate's auto-assignment branch is exercised: with the old
+		// fully-staffed fixture, a runtime that always left new hires idle
+		// would still equal hireCandidate's output.
+		const candidateRole = base.hiringCandidates[0]!.role;
+		const shortStaffer = base.staff.find(
+			(member) => member.role === candidateRole && member.assignedStoreId === base.stores[0]!.id
+		);
+		expect(shortStaffer).toBeDefined();
+		const game: GameState = {
+			...base,
+			staff: base.staff.map((member) =>
+				member === shortStaffer ? { ...member, assignedStoreId: null } : member
+			)
+		};
 		const definition = commandDefinition(['hireStaff']);
 		const candidateId = game.hiringCandidates[0]!.id;
 
@@ -889,6 +904,12 @@ describe('executeScenarioCommand dispatch', { timeout: 30_000 }, () => {
 		});
 
 		expect(next.game).toEqual(hireCandidate(game, candidateId));
+		// Only hireStaff is allowed, so the assignment must come from the shared
+		// hireCandidate transition inside that single command — assert the exact
+		// destination, not just shape parity.
+		expect(
+			next.game.staff.find((member) => member.id === `staff-${candidateId}`)?.assignedStoreId
+		).toBe(game.stores[0]!.id);
 	});
 
 	it('executes assignStaff', () => {
