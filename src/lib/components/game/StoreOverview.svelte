@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { summarizeStoreStaffing } from '$lib/game/staffing';
+	import { getStaffingShortageWarnings, summarizeStoreStaffing } from '$lib/game/staffing';
 	import type { I18nBundle } from '$lib/i18n';
 	import { formatStoreLocation, localizeReportWarning, storeDisplayName } from '$lib/i18n/gameCopy';
 	import type { DailyProductReport, DailyStoreReport, StaffMember, Store } from '$lib/game/types';
@@ -33,6 +33,15 @@
 			{@const report = latestReports.find((item) => item.storeId === store.id)}
 			{@const staffing = summarizeStoreStaffing({ staff }, store)}
 			{@const productSourceReports = getProductSourceReports(report)}
+			<!-- HPA-1199 task 11: the report's shortManager/shortGeneral rows may be a
+				day stale, so they are replaced by current values from the same pure
+				source the daily report uses; other historical warnings stay intact. -->
+			{@const warnings = [
+				...(report?.warnings.filter(
+					(warning) => warning.code !== 'shortManager' && warning.code !== 'shortGeneral'
+				) ?? []),
+				...getStaffingShortageWarnings(staffing, store.id)
+			]}
 			<article class="store">
 				<header>
 					<div>
@@ -103,13 +112,13 @@
 					</ul>
 				{/if}
 
-				{#if report?.warnings.length}
+				{#if warnings.length}
 					<ul
 						aria-label={i18n.t('storeOverview.warnings', {
 							storeName: storeDisplayName(store, storeIndex + 1, i18n)
 						})}
 					>
-						{#each report.warnings as warning (warning.code)}
+						{#each warnings as warning (warning.code)}
 							<li>{localizeReportWarning(warning, stores, i18n)}</li>
 						{/each}
 					</ul>

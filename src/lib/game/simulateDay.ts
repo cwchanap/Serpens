@@ -36,6 +36,7 @@ import { applyWeeklyReplenishment, isReplenishmentDay } from './retailSupply';
 import {
 	calculateMonthlyPayroll,
 	generateHiringCandidates,
+	getStaffingShortageWarnings,
 	HIRING_CANDIDATE_COUNT,
 	isPayrollDay,
 	shouldRefreshHiringMarket,
@@ -811,13 +812,9 @@ function buildStoreWarnings(
 		warnings.push({ code: 'nearStaffCapacity', storeId: store.id });
 	}
 
-	if (staffingShortage.manager > 0) {
-		warnings.push({ code: 'shortManager', storeId: store.id, count: staffingShortage.manager });
-	}
-
-	if (staffingShortage.general > 0) {
-		warnings.push({ code: 'shortGeneral', storeId: store.id, count: staffingShortage.general });
-	}
+	// Same pure source the live overview renders, so the report and the UI can
+	// never disagree about role shortages.
+	warnings.push(...getStaffingShortageWarnings({ shortage: staffingShortage }, store.id));
 
 	if (demandMissed > customersServed * 0.2) {
 		warnings.push({ code: 'missedProductDemand', storeId: store.id });
