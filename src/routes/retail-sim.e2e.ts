@@ -2492,8 +2492,14 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	page
 }) => {
 	// HPA-284 browser proof for the ranked opening loop: truthful briefing
-	// wording, the day-1 first-result card, and the report-backed card after the
-	// first advance. Stops there — no Day-5 path, no gameplay change.
+	// wording and the day-1 first-result card. HPA-1199 fix round 1: after the
+	// first advance the card is stock-recovery, not report-backed (the Task 9
+	// 150 retune runs the founding mix low on the first selling day; the
+	// official-seed unit trace in openingGuidance.spec.ts pins the same shape),
+	// so the browser walk now pins the stock handoff, then — once a UI stock
+	// fix clears the alert — the report-backed evidence card with its dated
+	// Dashboard evidence. No Day-5 path, no gameplay change beyond the player
+	// restocking through the stock tab.
 	await page.goto('/');
 	await openChallengeCatalog(page);
 	const firstProfitCard = challengeCard(page, 'First Profit');
@@ -2536,10 +2542,51 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 
 	await advanceChallengeDay(page);
 
-	// The first advance creates a real report, so the card switches to the
-	// evidence lane even though the structural covenantRisk alert persists.
-	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
+	// The first advance creates a real report AND runs the founding mix low,
+	// so the live store-stock alert outranks report-backed guidance: the card
+	// switches to the stock-recovery lane even though the structural
+	// covenantRisk alert persists (guidance is never hijacked by it).
+	await expect(guidance).toContainText('A shelf is short on stock — restock it to keep selling.');
 	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
+	// Keyboard reachable on the stock-recovery card; the action opens via a
+	// plain mouse click with the objective panel still expanded (the panel can
+	// only cover the card's copy area — the action row stays below it).
+	const stockAction = guidance.getByTestId('opening-guidance-action');
+	await tabWalkToFocused(page, stockAction, 'backward');
+	await stockAction.click();
+	// The action reuses the HPA-293 live destination: store detail straight to
+	// the stock tab with the affected product row focused.
+	const stockModal = page.locator('[role="dialog"][aria-modal="true"]');
+	await expect(stockModal).toBeVisible();
+	await expect(stockModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(stockModal.getByTestId('store-product-row-bottled-water')).toBeFocused();
+	await expect(stockModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
+
+	// Result-evidence coverage in a case without a stock alert: restocking
+	// through this same stock tab (target above the 7-day sellable cap,
+	// threshold 0) clears the store-stock alert, so the card flips to the
+	// evidence lane backed by the persisted day-1 report.
+	const targetStock = stockModal.getByRole('spinbutton', {
+		name: /target stock for bottled water/i
+	});
+	await targetStock.fill('1200');
+	await targetStock.blur();
+	const reorderThreshold = stockModal.getByRole('spinbutton', {
+		name: /reorder threshold for bottled water/i
+	});
+	await reorderThreshold.fill('0');
+	await reorderThreshold.blur();
+	await stockModal.getByRole('button', { name: /close store details/i }).click();
+	// The deep link also selects the store's tile, so the tile inspector is
+	// now open. Unlike the sandbox stock walk (which closes it), scenario mode
+	// keeps the scenario-progress strip whose hit area intercepts the
+	// inspector's close button, and the remaining steps never touch the map —
+	// so the walk simply continues with the inspector open.
+
+	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
 	// Keyboard reachable again on the evidence card; the action opens via a
 	// plain mouse click with the objective panel still expanded (the panel can
 	// only cover the card's copy area — the action row stays below it).

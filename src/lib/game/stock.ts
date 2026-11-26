@@ -56,18 +56,17 @@ export interface ProductSalesResult {
 // HPA-1199 UAT #1: retail imports refill only on the seven-day check
 // (retailSupply.ts), so the founding lot is sized to the target itself (it is
 // the only stock until the first check) and the threshold sits at half the
-// target so a check-day refill is never skipped while a cycle's demand
-// remains. Task 9 retuned the target from the interim 550 to 150 (×demand
-// weight, all three defaults scale together: initial = target,
-// threshold = target / 2): 550 left shelves fully stocked but broke Gate A
-// viability / managed-vs-idle / forecast and let an IDLE store compound past
-// the tier-1 70000 peak-book-value goal (measured idle peak 580875). At 150
-// those gates measure PASS (tests/balance/stockRetune.spec.ts pins both
-// regressions), and the Harbor City anchor drops from 20 (pre-fix base)
-// to 16 zero-revenue days — NOT zero: the founding lot can still run dry
-// before a check-day on high-demand tiles. This residual empty-shelf window
-// is the accepted, disclosed tradeoff of the retune (see
-// .superpowers/sdd/.../task-9-retune-report.md; anchor pin stays < 20).
+// target. NOTE the refill skip is stock-level only: retailSupply.ts skips any
+// product at or above the effective threshold even when that stock cannot
+// cover the rest of the cycle, so a low threshold is no coverage guarantee.
+// Task 9 retuned the target from the interim 550 to 150 (× demand weight, all
+// three defaults scale together: initial = target, threshold = target / 2):
+// 550 stocked shelves fully but failed the Task 9 balance pins in
+// tests/balance/stockRetune.spec.ts (idle book-value, managed-vs-idle); 150
+// passes those pins while leaving empty-shelf windows — the founding lot can
+// still run dry before a check-day on high-demand tiles (anchor pin stays
+// < 20 zero-revenue days, stockDefaults.spec.ts). The 150 verdict on Gate A
+// is provisional until the official 50-seed rerun lands.
 export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 150;
 export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER;
 export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
