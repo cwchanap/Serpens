@@ -1829,10 +1829,10 @@ describe('daily simulation', () => {
 				localDemand: 30,
 				stockHealth: 80,
 				staffCapacity: 100,
-				// Start low enough that the bounded morale pull (max +2/day toward
+				// Start low enough that the bounded morale pull (max +4/day toward
 				// the healthy team average) still lands the post-day value below
 				// the 30-point warning branch.
-				staffMorale: 30,
+				staffMorale: 29,
 				managerQuality: 0
 			}))
 		});
@@ -3016,9 +3016,10 @@ describe('store morale bounded convergence (HPA-1199 step 3)', () => {
 		};
 		const { states, moralePath } = simulateDays(poor, 30);
 
-		// Bounded pull (max 2/day) drags morale toward the poor team average.
-		expect(moralePath[0]).toBe(55);
-		expect(moralePath[9]).toBe(28);
+		// Bounded pull (max 4/day, review round 1) drags morale toward the poor
+		// team average faster; the fixed point (18) is unchanged.
+		expect(moralePath[0]).toBe(53);
+		expect(moralePath[9]).toBe(21);
 		expect(moralePath[29]).toBe(18);
 		for (const morale of moralePath) {
 			expect(morale).toBeGreaterThanOrEqual(0);
@@ -3087,11 +3088,13 @@ describe('store morale bounded convergence (HPA-1199 step 3)', () => {
 			60
 		);
 
-		// Tier ordering is retained; the positive tiers clamp at 100.
+		// Tier ordering is retained; staffing-service still saturates the pull
+		// and clamps at 100, while highTouch's smaller bonus now converges
+		// bounded at 77 (review round 1).
 		expect(minimal.moralePath[59]).toBe(58);
 		expect(serviceTier.moralePath[59]).toBe(100);
 		expect(speed.moralePath[59]).toBe(69);
-		expect(highTouch.moralePath[59]).toBe(100);
+		expect(highTouch.moralePath[59]).toBe(77);
 		expect(minimal.moralePath[59]).toBeLessThan(73);
 		expect(speed.moralePath[59]).toBeLessThan(highTouch.moralePath[59]);
 
@@ -3108,7 +3111,9 @@ describe('store morale bounded convergence (HPA-1199 step 3)', () => {
 		);
 
 		expect(low.moralePath[59]).toBe(68);
-		expect(high.moralePath[59]).toBe(100);
+		// Review round 1: mq 90 no longer pins at the 100 clamp — the widened
+		// pull now converges it to a bounded 76, still above the default 73.
+		expect(high.moralePath[59]).toBe(76);
 		expect(low.moralePath[59]).toBeLessThan(73);
 		expect(high.moralePath[59]).toBeGreaterThan(73);
 	});
@@ -3134,8 +3139,10 @@ describe('store morale bounded convergence (HPA-1199 step 3)', () => {
 		const overloaded = simulateDays(overloadTwin(0), 1);
 		const healthy = simulateDays(overloadTwin(100), 1);
 
-		expect(overloaded.moralePath[0]).toBe(10);
-		expect(healthy.moralePath[0]).toBe(12);
+		// Review round 1: the stronger downward pull shifts both twins down by
+		// the same 2; the overload penalty gap stays exactly -2.
+		expect(overloaded.moralePath[0]).toBe(8);
+		expect(healthy.moralePath[0]).toBe(10);
 		expect(healthy.moralePath[0] - overloaded.moralePath[0]).toBe(2);
 
 		const repeat = simulateDays(overloadTwin(0), 1);
@@ -3149,5 +3156,86 @@ describe('store morale bounded convergence (HPA-1199 step 3)', () => {
 		expect(states[59]!.scorecard.staffMorale).toBe(72);
 		expect(repeat.states[59]!.scorecard.staffMorale).toBe(states[59]!.scorecard.staffMorale);
 		expect(states[59]!.scorecard.staffMorale).toBeGreaterThanOrEqual(35);
+	});
+
+	function teamMoraleFixture(teamMorale: number, storeMorale: number): GameState {
+		const base = foundingGame();
+		return {
+			...base,
+			staff: base.staff.map((member) =>
+				member.assignedStoreId ? { ...member, morale: teamMorale } : member
+			),
+			stores: [{ ...base.stores[0]!, staffMorale: storeMorale }]
+		};
+	}
+
+	// Review round 1: with default policies the retained bonuses
+	// (managerQuality/40 + (team-60)/18 ≈ +2.54 at team 80, mq 57) exceed the
+	// old ±2 pull clamp, so a store above the team average rounded to a net
+	// +1/day and pinned at 100. The bound must be strong enough to win the
+	// rounding under exactly this fixture.
+	test('store morale starting above an 80-average team descends back into a non-100 stable band', () => {
+		const base = foundingGame();
+		const store = base.stores[0]!;
+		// Reviewer fixture guard: fully staffed, manager quality 57, default
+		// policies (zero morale contribution), no shortage, no overload.
+		expect(summarizeStoreStaffing(base, store).shortage).toEqual({ manager: 0, general: 0 });
+		expect(store.managerQuality).toBe(57);
+		expect(base.policy.staffing).toBe('efficient');
+		expect(base.policy.service).toBe('balanced');
+		const above = teamMoraleFixture(80, 100);
+
+		const { states, moralePath } = simulateDays(above, 60);
+
+		// Leaves 100 and stabilizes in a non-100 band instead of pinning at the
+		// clamp; morale stays within score bounds the whole way down.
+		expect(moralePath.slice(0, 8)).toEqual([99, 98, 97, 96, 95, 94, 93, 92]);
+		expect(moralePath[59]).toBe(92);
+		expect(new Set(moralePath.slice(30))).toEqual(new Set([92]));
+		for (const morale of moralePath) {
+			expect(morale).toBeGreaterThanOrEqual(0);
+			expect(morale).toBeLessThanOrEqual(100);
+		}
+
+		// Repeated-seed determinism: identical state, rngState and morale path.
+		const repeat = simulateDays(teamMoraleFixture(80, 100), 60);
+		expect(repeat.states[59]).toEqual(states[59]);
+		expect(repeat.states[59]!.rngState).toBe(states[59]!.rngState);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('store morale below an 80-average team rises into the same non-100 band without pinning at 100', () => {
+		const below = teamMoraleFixture(80, 58);
+		const { states, moralePath } = simulateDays(below, 60);
+
+		// Rises toward the team, then stabilizes below 100 in the shared band.
+		expect(moralePath.slice(0, 10)).toEqual([65, 71, 76, 80, 83, 85, 86, 87, 88, 89]);
+		expect(moralePath[59]).toBe(89);
+		expect(new Set(moralePath.slice(30))).toEqual(new Set([89]));
+		expect(moralePath.every((morale) => morale <= 89)).toBe(true);
+
+		const repeat = simulateDays(teamMoraleFixture(80, 58), 60);
+		expect(repeat.states[59]).toEqual(states[59]);
+		expect(repeat.moralePath).toEqual(moralePath);
+	});
+
+	test('60-average team envelope converges into bounded non-clamped bands from both sides', () => {
+		const above = simulateDays(teamMoraleFixture(60, 70), 60);
+		const below = simulateDays(teamMoraleFixture(60, 50), 60);
+
+		// Both sides settle just above the 60-average team, never at 0 or 100.
+		expect(above.moralePath.slice(0, 4)).toEqual([69, 68, 67, 67]);
+		expect(new Set(above.moralePath.slice(30))).toEqual(new Set([67]));
+		expect(below.moralePath.slice(0, 8)).toEqual([54, 57, 59, 61, 62, 63, 64, 64]);
+		expect(new Set(below.moralePath.slice(30))).toEqual(new Set([64]));
+		for (const morale of [...above.moralePath, ...below.moralePath]) {
+			expect(morale).toBeGreaterThan(0);
+			expect(morale).toBeLessThan(100);
+		}
+
+		const repeatAbove = simulateDays(teamMoraleFixture(60, 70), 60);
+		expect(repeatAbove.moralePath).toEqual(above.moralePath);
+		const repeatBelow = simulateDays(teamMoraleFixture(60, 50), 60);
+		expect(repeatBelow.moralePath).toEqual(below.moralePath);
 	});
 });

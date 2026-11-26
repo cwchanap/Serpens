@@ -227,11 +227,9 @@ describe('electronics local-delivery regression (HPA-720)', { timeout: 60_000 },
 		// accessories chain through its rail stalls earlier (260 → 162);
 		// HPA-1199 stock retune: the interim 550 defaults moved retail product
 		// fastest (162 → 113); the shipped 150/75/150 retune re-widens the claim
-		// window to 155. Task 10 store-morale convergence re-widens it to 190:
-		// faster retail sell-through shifts accessory demand toward retail-city
-		// stock before the industry-warehouse draws, so the 25-unit local goal
-		// lands later. All HPA-720 invariants above (real chain, non-imported
-		// boards, ≥25 local units, goal passes) still hold.
+		// window to 155; Task 10 store-morale convergence re-widens it to 190.
+		// All HPA-720 invariants above (real chain, non-imported boards, ≥25
+		// local units, goal passes) still hold.
 		expect(claim).toEqual({ tierId: 'regional-supplier', claimedOnDay: 190 });
 	});
 });
