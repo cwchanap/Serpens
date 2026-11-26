@@ -1669,8 +1669,9 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 			// Round-2 (v) grocery staffing: prevents breadth-2 from adding a
 			// founding general (requirement net-zero vs HEAD), trimming the
 			// no-action loss score; the invariant holds — still fails at the
-			// day-15 deadline, no medal.
-			score: 992,
+			// day-15 deadline, no medal. Task 10 store-morale convergence
+			// lifted the computed score again (outcome/medal unchanged).
+			score: 1000,
 			medal: null
 		});
 		// Round-2 economics (grocery-food demandWeight ×2) sell the oversized
@@ -1683,8 +1684,9 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 		);
 		// 984: re-pinned after the round-2 set (grocery staffing base 3→2
 		// prevents breadth-2 from adding a founding general; requirement
-		// net-zero vs HEAD).
-		expect(sold.actual).toBe(984);
+		// net-zero vs HEAD); Task 10 store-morale convergence lifted it to
+		// 1,004 — still under the 1,300 volume floor, so the trace still fails.
+		expect(sold.actual).toBe(1004);
 		expect(
 			evaluateMetric(
 				run.game,
@@ -1720,7 +1722,7 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 				{ metric: 'units-sold', productIds: ['produce'] },
 				{ kind: 'run-to-date' }
 			).actual
-		).toBe(1820);
+		).toBe(1822); // Task 10 store-morale convergence: 1820 → 1822 (gold/day-15/zero-waste unchanged)
 		expect(
 			evaluateMetric(
 				run.game,
@@ -1793,15 +1795,15 @@ describe('launch scenario calibration contracts', { timeout: 30_000 }, () => {
 				{ kind: 'trailing-reports', count: 14 },
 				true
 			)
-		).toMatchObject({ actual: 0.5283957845433255, windowComplete: true }); // HPA-1199 stock retune: 0.5289… → 0.5272… → 0.5284…
+		).toMatchObject({ actual: 0.5286885245901639, windowComplete: true }); // HPA-1199 stock retune: 0.5289… → 0.5272… → 0.5284…; Task 10 morale: → 0.5287… (gold unchanged)
 		expect(
 			evaluateMetric(run.game, { metric: 'cumulative-net-income' }, { kind: 'run-to-date' }).actual
-		).toBe(5_918); // HPA-1199 stock retune: the 1210-unit pantry founding
+		).toBe(5_929); // HPA-1199 stock retune: the 1210-unit pantry founding
 		// lot now sells through, lifting net income from 3,208; step 2's
 		// generous refill targets add import spend (14,303 → 14,131); the shipped
 		// 150 retune shrinks the pantry lot (14,131 → 5,918 with leaner imports);
 		// (v) still prevents breadth-2 from adding a founding general (net-zero
-		// vs HEAD)
+		// vs HEAD); Task 10 morale convergence nudged it to 5,929 (gold unchanged)
 		expect(run.evaluation.failures.map((failure) => failure.status)).toEqual(['inactive']);
 	});
 

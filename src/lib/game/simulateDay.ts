@@ -614,6 +614,14 @@ function buildStoreOperationProfile(
 	const managerPenalty = staffingSummary.shortage.manager > 0 ? 5 : 0;
 	const generalPenalty = staffingSummary.shortage.general * 2;
 	const assignedMoraleDelta = (staffingSummary.averageMorale - 60) / 18;
+	// Bounded pull toward the assigned team's average morale replaces the old
+	// unconditional -3 drift so a healthy roster stabilizes instead of sinking
+	// to zero; with no assigned staff the summary falls back to the store's own
+	// morale, making the pull zero and leaving only the policy/manager terms.
+	const assignedMoralePull = Math.max(
+		-2,
+		Math.min(2, (staffingSummary.averageMorale - store.staffMorale) / 4)
+	);
 	const staffMorale = clampScore(
 		store.staffMorale +
 			STAFFING[policy.staffing].morale +
@@ -621,8 +629,8 @@ function buildStoreOperationProfile(
 			store.managerQuality / 40 -
 			managerPenalty -
 			generalPenalty +
-			assignedMoraleDelta -
-			3 -
+			assignedMoraleDelta +
+			assignedMoralePull -
 			(staffLimit <= store.staffCapacity * 0.45 ? 2 : 0)
 	);
 	const reputation = clampScore(
