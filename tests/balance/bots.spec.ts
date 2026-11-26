@@ -18,6 +18,7 @@ import { getExpansionSetupCost } from '$lib/game/state';
 import type { CityTile } from '$lib/game/types';
 import {
 	createCityTileLookup,
+	getOccupiedStoreTileIds,
 	getStoreFootprintPlacementBlockReason
 } from '$lib/game/storeFootprint';
 import type { ArchetypeId, GameState, HiringCandidate, StaffMember } from '$lib/game/types';
@@ -30,6 +31,7 @@ import {
 	selectFoundingTile,
 	type BotLedger
 } from './bots';
+import { openStoreAtTile } from '$lib/game/placement';
 
 const SEED = 424_242;
 
@@ -324,7 +326,7 @@ describe('balance harness bots (HPA-502 Stage 2)', () => {
 });
 
 describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
-	it('assigns the hire derived from the candidate id, not an older unassigned staffer', () => {
+	it('skips assignment when the hire auto-assigns to the intended store, and never touches an older idle staffer', () => {
 		const { game: founded, tile } = createFoundingGame('convenience', SEED);
 		const store = founded.stores[0]!;
 		// Swap the founding general for an older unassigned employee: same
@@ -374,19 +376,96 @@ describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
 
 		const next = runStaffingPlaybook(game, ledger, game.day);
 
-		// The hire derived from the candidate id fills the store slot...
+		// The hire derived from the candidate id fills the store slot — now via
+		// hireCandidate's auto-assignment (HPA-1199 task 12), so the playbook
+		// must skip the redundant assignment and record no assignStaff at all...
 		expect(
 			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
 		).toBe(store.id);
+		expect(ledger.actions.some((action) => action.action === 'assignStaff')).toBe(false);
 		// ...and the pre-existing idle employee stays unassigned.
 		expect(next.staff.find((member) => member.id === older.id)?.assignedStoreId).toBeNull();
+	});
+
+	it('reassigns a hire that auto-assigned to a different store than the bot intends', () => {
+		const { game: founded, tile } = createFoundingGame('convenience', SEED);
+		const city = founded.cities[0]!;
+		const store = founded.stores[0]!;
+		// Open a real second store (expansions start with no staff, so it is
+		// short both roles), then put it first in game.stores order so
+		// hireCandidate's auto-assignment targets it while the bot — which
+		// processes stores sorted by id — is still covering store-1.
+		const lookup = createCityTileLookup(city);
+		const occupiedTileIds = getOccupiedStoreTileIds(city, founded.stores, lookup);
+		const expansionTile = city.tiles.find(
+			(candidate) =>
+				isTileBuildable(candidate) &&
+				candidate.id !== store.tileId &&
+				getStoreFootprintPlacementBlockReason(lookup, candidate, occupiedTileIds) === null
+		);
+		expect(expansionTile).toBeDefined();
+		const expanded = openStoreAtTile(
+			{ ...founded, cash: 500_000 },
+			{ tileId: expansionTile!.id, archetypeId: 'convenience' }
+		);
+		expect(expanded.stores).toHaveLength(2);
+		const store2 = expanded.stores[1]!;
+		// Drop one founding general so store-1 is also short a general: with the
+		// reordered array both stores are short, and auto-assignment picks
+		// store-2 while the bot wants store-1.
+		const foundingGeneral = expanded.staff.find(
+			(member) => member.role === 'general' && member.assignedStoreId === store.id
+		);
+		expect(foundingGeneral).toBeDefined();
+		const candidate: HiringCandidate = {
+			id: 'candidate-001',
+			name: 'First Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const secondCandidate: HiringCandidate = {
+			id: 'candidate-002',
+			name: 'Second Hire',
+			role: 'general',
+			monthlySalary: 2_800,
+			skill: 60,
+			morale: 55
+		};
+		const game: GameState = {
+			...expanded,
+			stores: [store2, store],
+			staff: expanded.staff.filter((member) => member !== foundingGeneral),
+			hiringCandidates: [candidate, secondCandidate]
+		};
+		const ledger: BotLedger = {
+			seed: SEED,
+			archetypeId: 'convenience',
+			bot: 'retail-steady',
+			foundingTileId: tile.id,
+			foundingCash: founded.cash,
+			openings: [],
+			actions: []
+		};
+
+		const next = runStaffingPlaybook(game, ledger, game.day);
+
+		// The bot's first hire (for store-1) auto-assigned into store-2, so the
+		// playbook reassigns it to its intended store...
 		expect(
-			ledger.actions.some(
-				(action) =>
-					action.action === 'assignStaff' &&
-					action.outcome === 'applied' &&
-					action.detail === `staff-${candidate.id} -> ${store.id}`
-			)
-		).toBe(true);
+			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
+		).toBe(store.id);
+		// ...which covers store-1, so the second hire auto-assigns straight into
+		// store-2 with no further assignment recorded. Exactly one assignStaff
+		// remains: the reassignment.
+		expect(
+			next.staff.find((member) => member.id === `staff-${secondCandidate.id}`)?.assignedStoreId
+		).toBe(store2.id);
+		expect(
+			ledger.actions
+				.filter((action) => action.action === 'assignStaff' && action.outcome === 'applied')
+				.map((action) => action.detail)
+		).toEqual([`staff-${candidate.id} -> ${store.id}`]);
 	});
 });
