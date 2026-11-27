@@ -623,7 +623,7 @@ export const zhHant = {
 		},
 		actionLabels: {
 			hire: '雇用 {name}，{role}候選人',
-			hireDuplicate: '（技能 {skill}）',
+			hireDuplicate: '（第 {ordinal} 位）',
 			assign: '分派 {name}，{role}員工 {id}，{context}',
 			assignToStore: '分派 {name}，{role}員工 {id} 至 {storeName}',
 			unassign: '將 {name}，{role}員工 {id} 從 {storeName} 解除分派',

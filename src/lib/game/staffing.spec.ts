@@ -11,7 +11,7 @@ import {
 	generateHiringCandidates,
 	generateStarterStaffForStore,
 	getAssignedStaff,
-	getDuplicateHireCandidateIds,
+	getDuplicateHireOrdinals,
 	getStaffingRequirement,
 	getStaffingShortageWarnings,
 	hireCandidate,
@@ -763,7 +763,7 @@ describe('getStaffingShortageWarnings (HPA-1199 task 11)', () => {
 	});
 });
 
-describe('getDuplicateHireCandidateIds (HPA-1199 task 13 fix r1)', () => {
+describe('getDuplicateHireOrdinals (HPA-1199 task 13 fix r1/r2)', () => {
 	// The legacy generator's seed-20 batch put two "Jordan Patel" generals in
 	// slots 2-3 and old saves keep that market, so hire buttons must know
 	// which candidates share a name and role.
@@ -792,26 +792,50 @@ describe('getDuplicateHireCandidateIds (HPA-1199 task 13 fix r1)', () => {
 		morale: 84
 	};
 
-	test('flags every candidate sharing a full name and role', () => {
+	test('ordinals every candidate sharing a full name and role', () => {
 		expect.assertions(1);
 
-		expect(getDuplicateHireCandidateIds([avery, jordan26, jordan19])).toEqual(
-			new Set(['candidate-8-2', 'candidate-8-3'])
+		expect(getDuplicateHireOrdinals([avery, jordan26, jordan19])).toEqual(
+			new Map([
+				['candidate-8-2', 1],
+				['candidate-8-3', 2]
+			])
+		);
+	});
+
+	// Even the skill metric can tie between saved duplicates, so the
+	// discriminator must be positional and stay unique for any group size.
+	test('a name+role+skill tie still gets distinct ordinals', () => {
+		expect.assertions(1);
+
+		expect(
+			getDuplicateHireOrdinals([
+				avery,
+				jordan26,
+				{ ...jordan19, skill: 26 },
+				{ ...jordan19, id: 'candidate-8-4', skill: 26 }
+			])
+		).toEqual(
+			new Map([
+				['candidate-8-2', 1],
+				['candidate-8-3', 2],
+				['candidate-8-4', 3]
+			])
 		);
 	});
 
 	test('the same name in another role is not a hire-label collision', () => {
 		expect.assertions(1);
 
-		expect(getDuplicateHireCandidateIds([jordan26, { ...jordan19, role: 'manager' }])).toEqual(
-			new Set()
+		expect(getDuplicateHireOrdinals([jordan26, { ...jordan19, role: 'manager' }])).toEqual(
+			new Map()
 		);
 	});
 
-	test('distinct candidates stay unflagged', () => {
+	test('distinct candidates stay unordinaled', () => {
 		expect.assertions(1);
 
-		expect(getDuplicateHireCandidateIds([avery, jordan26])).toEqual(new Set());
+		expect(getDuplicateHireOrdinals([avery, jordan26])).toEqual(new Map());
 	});
 });
 
