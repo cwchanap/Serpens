@@ -631,6 +631,7 @@ export const en = {
 		},
 		actionLabels: {
 			hire: 'Hire {name}, {role} candidate',
+			hireDuplicate: ' (Skill {skill})',
 			assign: 'Assign {name}, {role} staff {id}, {context}',
 			assignToStore: 'Assign {name}, {role} staff {id} to {storeName}',
 			unassign: 'Unassign {name}, {role} staff {id} from {storeName}',

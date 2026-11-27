@@ -11,6 +11,7 @@ import {
 	generateHiringCandidates,
 	generateStarterStaffForStore,
 	getAssignedStaff,
+	getDuplicateHireCandidateIds,
 	getStaffingRequirement,
 	getStaffingShortageWarnings,
 	hireCandidate,
@@ -20,7 +21,7 @@ import {
 	summarizeStoreStaffing,
 	unassignStaff
 } from './staffing';
-import type { GameState, StaffMember, Store } from './types';
+import type { GameState, HiringCandidate, StaffMember, Store } from './types';
 
 describe('staffing rules', () => {
 	test('returns staffing requirements by archetype', () => {
@@ -759,6 +760,58 @@ describe('getStaffingShortageWarnings (HPA-1199 task 11)', () => {
 		expect(
 			getStaffingShortageWarnings(summarizeStoreStaffing(upgraded, upgraded.stores[0]!), 'store-1')
 		).toEqual([{ code: 'shortGeneral', storeId: 'store-1', count: 1 }]);
+	});
+});
+
+describe('getDuplicateHireCandidateIds (HPA-1199 task 13 fix r1)', () => {
+	// The legacy generator's seed-20 batch put two "Jordan Patel" generals in
+	// slots 2-3 and old saves keep that market, so hire buttons must know
+	// which candidates share a name and role.
+	const avery: HiringCandidate = {
+		id: 'candidate-8-1',
+		name: 'Avery Brooks',
+		role: 'manager',
+		monthlySalary: 4_324,
+		skill: 84,
+		morale: 36
+	};
+	const jordan26: HiringCandidate = {
+		id: 'candidate-8-2',
+		name: 'Jordan Patel',
+		role: 'general',
+		monthlySalary: 3_325,
+		skill: 26,
+		morale: 87
+	};
+	const jordan19: HiringCandidate = {
+		id: 'candidate-8-3',
+		name: 'Jordan Patel',
+		role: 'general',
+		monthlySalary: 3_119,
+		skill: 19,
+		morale: 84
+	};
+
+	test('flags every candidate sharing a full name and role', () => {
+		expect.assertions(1);
+
+		expect(getDuplicateHireCandidateIds([avery, jordan26, jordan19])).toEqual(
+			new Set(['candidate-8-2', 'candidate-8-3'])
+		);
+	});
+
+	test('the same name in another role is not a hire-label collision', () => {
+		expect.assertions(1);
+
+		expect(getDuplicateHireCandidateIds([jordan26, { ...jordan19, role: 'manager' }])).toEqual(
+			new Set()
+		);
+	});
+
+	test('distinct candidates stay unflagged', () => {
+		expect.assertions(1);
+
+		expect(getDuplicateHireCandidateIds([avery, jordan26])).toEqual(new Set());
 	});
 });
 
