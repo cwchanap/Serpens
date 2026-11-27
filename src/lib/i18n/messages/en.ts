@@ -630,7 +630,7 @@ export const en = {
 			currentlyAssigned: 'currently assigned to {storeName}'
 		},
 		actionLabels: {
-			hire: 'Hire {name}, {role} candidate {id}',
+			hire: 'Hire {name}, {role} candidate',
 			assign: 'Assign {name}, {role} staff {id}, {context}',
 			assignToStore: 'Assign {name}, {role} staff {id} to {storeName}',
 			unassign: 'Unassign {name}, {role} staff {id} from {storeName}',

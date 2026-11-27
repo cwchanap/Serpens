@@ -159,11 +159,7 @@ describe('StoreStaffPanel', () => {
 		renderStaffPanel();
 
 		await expect
-			.element(
-				page.getByRole('button', {
-					name: 'Hire Morgan Singh, Manager candidate candidate-morgan'
-				})
-			)
+			.element(page.getByRole('button', { name: 'Hire Morgan Singh, Manager candidate' }))
 			.toBeVisible();
 	});
 
@@ -185,11 +181,7 @@ describe('StoreStaffPanel', () => {
 
 		renderStaffPanel({ onHire, onAssign, onUnassign });
 
-		await page
-			.getByRole('button', {
-				name: 'Hire Morgan Singh, Manager candidate candidate-morgan'
-			})
-			.click();
+		await page.getByRole('button', { name: 'Hire Morgan Singh, Manager candidate' }).click();
 		await page
 			.getByRole('button', {
 				name: 'Assign Drew Stone, Manager staff staff-drew to Founding Store'

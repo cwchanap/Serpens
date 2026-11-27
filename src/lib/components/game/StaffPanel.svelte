@@ -66,10 +66,11 @@
 	}
 
 	function hireActionLabel(candidate: HiringCandidate): string {
+		// HPA-1199 task 13: the label distinguishes candidates by name/role;
+		// internal ids stay out of accessible copy in every locale.
 		return i18n.t('staffPanel.actionLabels.hire', {
 			name: candidate.name,
-			role: roleLabel(candidate.role),
-			id: candidate.id
+			role: roleLabel(candidate.role)
 		});
 	}
 

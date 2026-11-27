@@ -94,6 +94,13 @@ export function generateHiringCandidates(input: {
 	day: number;
 	rng: Rng;
 }): HiringCandidate[] {
+	// HPA-1199 task 13: the draw contract is fixed at five RNG calls per
+	// candidate (first name, last name, salary variance, skill, morale).
+	// Duplicate full names are resolved after the original draws by stepping
+	// the name grid deterministically, so dedup never consumes extra RNG and
+	// rngState stays byte-identical to the legacy market.
+	const usedNames = new Set<string>();
+
 	return Array.from({ length: input.count }, (_, index) => {
 		const role: StaffRole = index % 3 === 0 ? 'manager' : 'general';
 		const id = `candidate-${input.day}-${index + 1}`;
@@ -103,15 +110,49 @@ export function generateHiringCandidates(input: {
 		const salaryVariance =
 			role === 'manager' ? randomInt(input.rng, 0, 900) : randomInt(input.rng, 0, 650);
 
+		const [uniqueFirst, uniqueLast] = nextUnusedNameIndices(
+			FIRST_NAMES.indexOf(firstName),
+			LAST_NAMES.indexOf(lastName),
+			usedNames
+		);
+
 		return {
 			id,
-			name: `${firstName} ${lastName}`,
+			name: `${FIRST_NAMES[uniqueFirst]} ${LAST_NAMES[uniqueLast]}`,
 			role,
 			monthlySalary: baseSalary + salaryVariance,
 			skill: clampScore(45 + randomInt(input.rng, 0, 35)),
 			morale: clampScore(50 + randomInt(input.rng, 0, 35))
 		};
 	});
+}
+
+/**
+ * Walks the first×last name grid in row-major order (last names advance
+ * first) from the drawn pair until an unused combination is found, then
+ * claims it. Bounded by the 100-combination pool; callers generate at most
+ * five candidates per market, so the scan always terminates without RNG.
+ */
+function nextUnusedNameIndices(
+	firstIndex: number,
+	lastIndex: number,
+	usedNames: Set<string>
+): [number, number] {
+	let first = firstIndex;
+	let last = lastIndex;
+
+	while (usedNames.has(`${FIRST_NAMES[first]} ${LAST_NAMES[last]}`)) {
+		last += 1;
+
+		if (last >= LAST_NAMES.length) {
+			last = 0;
+			first = (first + 1) % FIRST_NAMES.length;
+		}
+	}
+
+	usedNames.add(`${FIRST_NAMES[first]} ${LAST_NAMES[last]}`);
+
+	return [first, last];
 }
 
 export function shouldRefreshHiringMarket(day: number): boolean {
