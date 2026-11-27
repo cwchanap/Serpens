@@ -329,7 +329,12 @@ export const zhHant = {
 			other: '{count} 間店'
 		},
 		autoSlotDetails: '第 {day} 天 · {storeCount} · {updatedAt}',
-		manualSlotDetails: '第 {day} 天 · {city} · {storeCount} · {updatedAt}'
+		manualSlotDetails: '第 {day} 天 · {city} · {storeCount} · {updatedAt}',
+		newGameSection: '新遊戲',
+		newGameHint: '清除目前的遊戲並返回開店畫面。自動存檔會保留到下一間店開幕為止。',
+		newGame: '新遊戲',
+		confirmNewGame: '確認新遊戲',
+		cancelNewGame: '取消'
 	},
 	decisionQueue: {
 		title: '決策佇列',

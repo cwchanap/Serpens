@@ -23,6 +23,8 @@
 		diagnostics={ui.diagnostics}
 		status={ui.status}
 		error={ui.error}
+		canStartNewSandboxGame={ui.isNewSandboxGameAvailable}
+		onNewGame={ui.startNewSandboxGame}
 		{i18n}
 		onResumeAutoSave={ui.resumeAutoSave}
 		onSaveSlot={ui.saveManualSlot}

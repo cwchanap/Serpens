@@ -288,6 +288,45 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	await expect.poll(() => readAutoSaveGame(page)).toEqual(saved);
 });
 
+test('startup autosave resumes without ui-comparison and New Game keeps the stored save until founding', async ({
+	page
+}) => {
+	const game = createNewGame('convenience', 42);
+	await installSandboxAutoSave(page, game);
+
+	// Ordinary startup (no URL parameter) restores the saved game, paused.
+	await page.goto('/');
+	await expectRetailMapReady(page);
+	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	const saved = await readAutoSaveGame(page);
+
+	// New Game cancel leaves everything unchanged, including storage.
+	await openSaves(page);
+	const panel = page.getByRole('dialog', { name: /saves/i });
+	await panel.getByRole('button', { name: /^new game$/i }).click();
+	await panel.getByRole('button', { name: /^cancel$/i }).click();
+	await panel.getByRole('button', { name: /^close$/i }).click();
+	await pauseActiveSimulation(page);
+	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	expect(await readAutoSaveGame(page)).toEqual(saved);
+
+	// Confirm New Game: memory-only clear back to the founding screen.
+	await openSaves(page);
+	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
+	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
+	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
+	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	// The stored autosave is untouched until the next founding commits.
+	expect(await readAutoSaveGame(page)).toEqual(saved);
+
+	// Reload before founding again: the prior autosave returns.
+	await page.reload();
+	await expectRetailMapReady(page);
+	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	await expect(page.locator('.control-desk')).not.toContainText('Found a store to start time.');
+	expect(await readAutoSaveGame(page)).toEqual(saved);
+});
+
 async function pauseSimulation(page: Page): Promise<void> {
 	const pause = page.getByRole('button', { name: /^pause$/i });
 	if ((await pause.isVisible().catch(() => false)) && (await pause.isEnabled())) {

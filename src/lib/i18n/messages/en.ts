@@ -336,7 +336,13 @@ export const en = {
 			other: '{count} stores'
 		},
 		autoSlotDetails: 'Day {day} · {storeCount} · {updatedAt}',
-		manualSlotDetails: 'Day {day} · {city} · {storeCount} · {updatedAt}'
+		manualSlotDetails: 'Day {day} · {city} · {storeCount} · {updatedAt}',
+		newGameSection: 'New game',
+		newGameHint:
+			'Clears the current game and returns to founding. Your auto-save stays until the next store is founded.',
+		newGame: 'New game',
+		confirmNewGame: 'Confirm new game',
+		cancelNewGame: 'Cancel'
 	},
 	decisionQueue: {
 		title: 'Decision Queue',

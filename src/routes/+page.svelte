@@ -245,6 +245,7 @@
 	const saves = createSaveUi({
 		getGame: () => game,
 		getI18n: () => i18n,
+		getPlayMode: () => playMode,
 		commands: gameRouteController,
 		playSfx,
 		onOpen: () => {
@@ -355,12 +356,23 @@
 	});
 
 	onMount(() => {
+		// Automatic sandbox resume lives in the controller's initializeSaves: a
+		// normal mount restores the persisted autosave (paused, like a manual
+		// load) without a URL parameter. `ui-comparison` keeps only its explicit
+		// test-selection behavior (read-only founding-tile highlight).
 		void saves.initialize().then(async () => {
+			// An automatically restored sandbox starts paused (same contract as a
+			// manual load) so the player reviews the state before time flows. A
+			// scenario adopted at startup already pauses through the identity reset.
+			// This must run BEFORE the ui-comparison selection below: the reset
+			// clears selections, and the read-only founding-tile highlight lands last.
+			if (playMode === 'sandbox' && game !== null) {
+				resetViewStateAfterLoad();
+			}
 			if (
 				new URLSearchParams(window.location.search).get('ui-comparison') === '1' &&
 				saves.autoSave
 			) {
-				await saves.resumeAutoSave();
 				const tileId = game?.stores[0]?.tileId ?? null;
 				if (tileId !== null) session.acceptReadOnlySelection('retail', tileId);
 			}

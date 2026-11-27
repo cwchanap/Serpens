@@ -81,7 +81,7 @@ import {
 	selectWorldCity as selectWorldCityTransition
 } from '$lib/game/world';
 import type { SaveRepository } from '$lib/persistence/saveRepository';
-import type { SaveSlotMetadata, SaveSummary } from '$lib/persistence/saveTypes';
+import type { SaveRecord, SaveSlotMetadata, SaveSummary } from '$lib/persistence/saveTypes';
 import type {
 	ScenarioCommitRunOutcome,
 	ScenarioRepository,
@@ -380,6 +380,22 @@ export class GameRouteController {
 	private scenarioRetryEpoch = 0;
 	private scenarioRunSyncEpoch = 0;
 	private lastScenarioSummary: ScenarioPersistenceSummary | null = null;
+	/**
+	 * Non-persisted intent flag: true only after a user-initiated sandbox
+	 * decision (manual load, successful founding, return-to-sandbox, confirmed
+	 * New Game). Automatic startup adoption of the persisted autosave leaves it
+	 * false so `initializeScenarios` may still make an active persisted run the
+	 * view. It dies with this controller instance — a fresh mount reads the
+	 * autosave again, which is exactly the reload-before-refounding behavior.
+	 */
+	private explicitSandboxSelection = false;
+	/**
+	 * Startup sandbox save-read status. Founding discards the in-memory game
+	 * and replaces the persisted autosave, so it is blocked until the store was
+	 * actually read (`resolved`) — an unread (`unresolved`) or failed read must
+	 * never be clobbered by a founding autosave write.
+	 */
+	private sandboxSaveReadStatus: 'unresolved' | 'resolved' | 'failed' = 'unresolved';
 
 	constructor(private readonly options: GameRouteControllerOptions) {}
 
@@ -401,7 +417,35 @@ export class GameRouteController {
 			return;
 		}
 
+		// Read/adopt the persisted autosave BEFORE any autosave write so an
+		// existing save can never be overwritten by data this session never saw.
+		await this.adoptPersistedSandboxAutoSave();
 		await this.refreshSaveSummary();
+	}
+
+	/**
+	 * Automatic startup resume: stage the persisted sandbox autosave as the
+	 * in-memory sandbox game. Deliberately quiet — it does not flip `playMode`
+	 * (a scenario initializer that already adopted an active run keeps the
+	 * player in the challenge; the save stays staged for Return to sandbox) and
+	 * does not set `explicitSandboxSelection` (only user decisions win the
+	 * scenario-bootstrap race). Absent and invalid (salvaged) saves stage
+	 * nothing; a failed read propagates so callers surface the existing
+	 * diagnostic and founding stays blocked until a successful read.
+	 */
+	private async adoptPersistedSandboxAutoSave(): Promise<void> {
+		const repository = this.saveRepository;
+		if (!repository) return;
+		let record: SaveRecord | null;
+		try {
+			record = await repository.getAutoSave();
+		} catch (error) {
+			this.sandboxSaveReadStatus = 'failed';
+			throw error;
+		}
+		this.sandboxSaveReadStatus = 'resolved';
+		if (!record || this.explicitSandboxSelection || this.currentState.sandboxGame) return;
+		this.patchState({ sandboxGame: record.game });
 	}
 
 	async initializeScenarios(): Promise<void> {
@@ -432,11 +476,6 @@ export class GameRouteController {
 				.map(([scenarioId, run]) => (run ? { scenarioId: scenarioId as ScenarioId, run } : null))
 				.find((entry): entry is { scenarioId: ScenarioId; run: ScenarioRun } => entry !== null);
 			if (resumedEntry) {
-				// If the user has already loaded a sandbox save while scenario
-				// initialization was awaiting persistence, preserve that explicit
-				// selection — only stage the resumed run for later scenario resume
-				// without overriding playMode or the sandbox game.
-				const sandboxAlreadySelected = this.currentState.sandboxGame !== null;
 				// Re-read the single record to get an atomic run/revision pair.
 				// The summary does not carry revisions, and — more importantly —
 				// the summary's run was read in a separate earlier `getSummary()`
@@ -467,12 +506,19 @@ export class GameRouteController {
 					// Leave stagedRun as the summary's run and stagedRevision null.
 				}
 				if (stagedRun) {
+					// Re-check the explicit-sandbox intent at the final adoption
+					// point: a manual sandbox load or confirmed New Game could have
+					// happened while awaiting the revision re-read, and that user
+					// decision must keep its view (the run still stages for the
+					// catalog). Automatic sandbox adoption does not set the flag,
+					// so a normal startup with both saves resumes the challenge
+					// regardless of which initializer won the boot race.
 					this.adoptExternalScenarioRun({
 						activeScenarioRun: stagedRun,
 						activeScenarioRevision: stagedRevision,
 						lastScenarioResult: null,
 						lastScenarioBestUpdated: false,
-						playMode: sandboxAlreadySelected ? this.currentState.playMode : 'scenario',
+						playMode: this.explicitSandboxSelection ? this.currentState.playMode : 'scenario',
 						scenariosReady: true
 					});
 				} else {
@@ -507,6 +553,9 @@ export class GameRouteController {
 	}
 
 	loadSandboxGame(game: GameState, cueId?: SfxCueId): void {
+		// Manual sandbox loads are explicit user decisions: they win the
+		// scenario-bootstrap race (see `explicitSandboxSelection`).
+		this.explicitSandboxSelection = true;
 		this.patchState({
 			sandboxGame: game,
 			playMode: 'sandbox',
@@ -999,11 +1048,27 @@ export class GameRouteController {
 	}
 
 	returnToSandbox(): void {
+		// Returning to the staged sandbox is a user decision too.
+		this.explicitSandboxSelection = true;
 		this.patchState({
 			playMode: 'sandbox',
 			scenarioOperationError: null,
 			retryScenarioOperation: null
 		});
+	}
+
+	/**
+	 * Sandbox New Game (confirmed in the Saves dialog): clears ONLY the
+	 * in-memory sandbox and returns to the founding screen. The persisted
+	 * autosave is never touched here — the first successful new founding
+	 * replaces it through the normal mutation/autosave flow, so reloading
+	 * before that founding restores the old save (the explicit-selection
+	 * intent is controller-local and dies with this instance).
+	 */
+	startNewSandboxGame(): void {
+		if (this.currentState.playMode !== 'sandbox' || !this.currentState.sandboxGame) return;
+		this.explicitSandboxSelection = true;
+		this.patchState({ sandboxGame: null, playMode: 'sandbox' });
 	}
 
 	async abandonScenarioRun(): Promise<GameRouteCommitResult> {
@@ -1145,7 +1210,14 @@ export class GameRouteController {
 	}
 
 	foundStore(input: FoundStoreInput): Promise<GameRouteCommitResult> {
-		return this.commitMutation({
+		// Founding discards any in-memory game and — through the normal mutation
+		// autosave — replaces the persisted one. While the startup save read is
+		// unresolved or failed, founding could clobber stored data this session
+		// never read, so it stays blocked until the store resolved.
+		if (this.sandboxSaveReadStatus !== 'resolved') {
+			return Promise.resolve({ status: 'unavailable' });
+		}
+		const founding = this.commitMutation({
 			allowMissingSandboxGame: true,
 			transition: () =>
 				createFoundingGameAtTile({
@@ -1156,6 +1228,14 @@ export class GameRouteController {
 				}),
 			cueId: 'sfx.build.retail-place'
 		});
+		// The sandbox commit path publishes synchronously (no await between
+		// publish and return), so the explicit-selection intent lands in the
+		// same task as the founding publish — no window for an in-flight
+		// scenario adoption to override the newly founded game's mode.
+		if (this.currentState.sandboxGame !== null) {
+			this.explicitSandboxSelection = true;
+		}
+		return founding;
 	}
 
 	openStore(tileId: string, archetypeId: ArchetypeId): Promise<GameRouteCommitResult> {

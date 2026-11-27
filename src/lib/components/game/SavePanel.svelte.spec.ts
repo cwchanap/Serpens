@@ -38,11 +38,13 @@ function renderPanel(
 		diagnostics: SaveStoreDiagnostic[];
 		status: string;
 		error: string | null;
+		canStartNewSandboxGame: boolean;
 		i18n: I18nBundle;
 		onResumeAutoSave: () => void;
 		onSaveSlot: (name: string, slotId?: string) => void;
 		onLoadSlot: (slotId: string) => void;
 		onDeleteSlot: (slotId: string) => void;
+		onNewGame: () => void;
 		onClose: () => void;
 	}> = {}
 ) {
@@ -53,11 +55,13 @@ function renderPanel(
 		diagnostics: [] as SaveStoreDiagnostic[],
 		status: '',
 		error: null,
+		canStartNewSandboxGame: true,
 		i18n: createI18n('en'),
 		onResumeAutoSave: vi.fn(),
 		onSaveSlot: vi.fn(),
 		onLoadSlot: vi.fn(),
 		onDeleteSlot: vi.fn(),
+		onNewGame: vi.fn(),
 		onClose: vi.fn(),
 		...overrides
 	};

@@ -17,11 +17,14 @@ export type SaveUiCommands = Pick<
 	| 'saveManualSlot'
 	| 'loadManualSave'
 	| 'deleteManualSlot'
+	| 'startNewSandboxGame'
 >;
 
 interface SaveUiOptions {
 	getGame(): GameState | null;
 	getI18n(): I18nBundle;
+	/** Live play mode: New Game is a sandbox-only action. */
+	getPlayMode(): 'sandbox' | 'scenario';
 	commands: SaveUiCommands;
 	playSfx(cueId: SfxCueId): void;
 	onOpen(): void;
@@ -83,6 +86,11 @@ export function createSaveUi(options: SaveUiOptions) {
 		},
 		get diagnostics() {
 			return diagnostics;
+		},
+		get isNewSandboxGameAvailable() {
+			// New Game clears the current sandbox game; there is nothing to clear
+			// on the founding screen, and an active challenge may not be discarded.
+			return options.getPlayMode() === 'sandbox' && options.getGame() !== null;
 		},
 		get status() {
 			return feedback?.kind === 'status' ? renderFeedback(feedback) : '';
@@ -161,6 +169,18 @@ export function createSaveUi(options: SaveUiOptions) {
 			} catch (error) {
 				acceptAutoSaveError(error);
 			}
+		},
+		/**
+		 * Confirmed sandbox New Game: the controller cleared memory only (the
+		 * stored autosave survives until the next founding), so this mirrors a
+		 * successful load's view-state reset and closes the panel to reveal the
+		 * founding screen.
+		 */
+		startNewSandboxGame(): void {
+			options.commands.startNewSandboxGame();
+			options.onLoaded();
+			// Direct write: a bare `close()` here would resolve to window.close.
+			isOpen = false;
 		},
 		acceptSummary(summary: SaveSummary): void {
 			autoSave = summary.autoSave;

@@ -69,6 +69,7 @@ it('save UI relocalizes feedback and resets only loaded results', async () => {
 	const ui = createSaveUi({
 		getGame: () => game,
 		getI18n: () => i18n,
+		getPlayMode: () => 'sandbox',
 		commands: controller,
 		playSfx,
 		onOpen,
@@ -209,6 +210,7 @@ it('save observers map errors without losing live localization', async () => {
 	const ui = createSaveUi({
 		getGame: () => null,
 		getI18n: () => i18n,
+		getPlayMode: () => 'sandbox',
 		commands: controller,
 		playSfx: () => {},
 		onOpen: () => {},
@@ -239,13 +241,15 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 		resumeAutoSave: vi.fn(async () => 'missing' as const),
 		saveManualSlot: vi.fn(async () => null),
 		loadManualSave: vi.fn(async () => 'loaded' as const),
-		deleteManualSlot: vi.fn(async () => true)
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {})
 	};
 	const onLoaded = vi.fn();
 	const ui = createSaveUi({
 		getGame: () => null,
 		getI18n: () => i18n,
 		commands,
+		getPlayMode: () => 'sandbox',
 		playSfx: () => {},
 		onOpen: () => {},
 		onLoaded
@@ -268,13 +272,15 @@ it('save panel buttons reach the session', async () => {
 		resumeAutoSave: vi.fn(async () => 'missing' as const),
 		saveManualSlot: vi.fn(async () => null),
 		loadManualSave: vi.fn(async () => 'loaded' as const),
-		deleteManualSlot: vi.fn(async () => true)
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {})
 	};
 	const onLoaded = vi.fn();
 	const ui = createSaveUi({
 		getGame: () => null,
 		getI18n: () => i18n,
 		commands,
+		getPlayMode: () => 'sandbox',
 		playSfx: () => {},
 		onOpen: () => {},
 		onLoaded
@@ -305,6 +311,79 @@ it('save panel buttons reach the session', async () => {
 		expect(onLoaded).toHaveBeenCalledOnce();
 
 		await page.getByRole('button', { name: i18n.t('savePanel.close') }).click();
+		expect(ui.isOpen).toBe(false);
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('new game confirm reaches the session once, cancel never does, and an active challenge disables the action', async () => {
+	const i18n = createI18n('en');
+	let playMode = $state<'sandbox' | 'scenario'>('sandbox');
+	let game = $state.raw<ReturnType<typeof createNewGame> | null>(createNewGame('convenience', 71));
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {}),
+		refreshSaveSummary: vi.fn(async () => {}),
+		resumeAutoSave: vi.fn(async () => 'missing' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'loaded' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {})
+	};
+	const onLoaded = vi.fn();
+	const ui = createSaveUi({
+		getGame: () => game,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => playMode,
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded
+	});
+	const view = render(SavePanelHost, {
+		ui,
+		get game() {
+			return game;
+		},
+		i18n
+	});
+	try {
+		ui.open();
+		const newGameButton = page.getByRole('button', { name: i18n.t('savePanel.newGame') });
+		const section = page.getByRole('region', { name: i18n.t('savePanel.newGameSection') });
+		await expect.element(section).toHaveTextContent(i18n.t('savePanel.newGameHint'));
+
+		// An active challenge disables the action.
+		flushSync(() => {
+			playMode = 'scenario';
+		});
+		await expect.element(newGameButton).toBeDisabled();
+		flushSync(() => {
+			playMode = 'sandbox';
+		});
+		// No current game also disables it (founding screen has nothing to clear).
+		flushSync(() => {
+			game = null;
+		});
+		await expect.element(newGameButton).toBeDisabled();
+		flushSync(() => {
+			game = createNewGame('convenience', 71);
+		});
+		await expect.element(newGameButton).toBeEnabled();
+
+		// Cancel is a no-op: no command, no onLoaded, panel stays open.
+		await newGameButton.click();
+		await page.getByRole('button', { name: i18n.t('savePanel.cancelNewGame') }).click();
+		expect(commands.startNewSandboxGame).not.toHaveBeenCalled();
+		expect(onLoaded).not.toHaveBeenCalled();
+		expect(ui.isOpen).toBe(true);
+
+		// Confirm clears memory through the session, resets view state and
+		// closes the panel so the founding screen is visible.
+		await newGameButton.click();
+		await page.getByRole('button', { name: i18n.t('savePanel.confirmNewGame') }).click();
+		expect(commands.startNewSandboxGame).toHaveBeenCalledTimes(1);
+		expect(onLoaded).toHaveBeenCalledTimes(1);
 		expect(ui.isOpen).toBe(false);
 	} finally {
 		await view.unmount();
