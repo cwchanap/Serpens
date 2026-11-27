@@ -82,6 +82,7 @@
 	let openingGuidanceCardHeight = $state(0);
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
+	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
 	// The latest accepted-change batch for map feedback. Only the route's accepted-change
 	// observer replaces it; loads and adoptions never do.
 	let mapActivity = $state<MapActivityBatch>({ seq: 0, activities: [] });
@@ -121,7 +122,8 @@
 		createMutationAvailability({
 			playMode,
 			pending: scenarioCommandPending,
-			definition: activeScenarioDefinition
+			definition: activeScenarioDefinition,
+			sandboxSaveRead
 		})
 	);
 	let mutationDisabledReason = $derived(
@@ -252,7 +254,14 @@
 			isGameMenuOpen = false;
 			management.hide();
 		},
-		onLoaded: resetViewStateAfterLoad
+		onLoaded: resetViewStateAfterLoad,
+		// New Game's reset also leaves the world map: the founding view is the
+		// retail map, and the dialog must not close onto a view where the Build
+		// control is disabled.
+		onNewGame: () => {
+			resetViewStateAfterLoad();
+			session.setView('retail');
+		}
 	});
 	const scenarios = createScenarioUi({
 		commands: gameRouteController,
@@ -434,6 +443,7 @@
 	}
 
 	function synchronizeControllerState(state: Readonly<GameRouteControllerState>): void {
+		const hadActiveGame = sandboxGame !== null || activeScenarioRun !== null;
 		sandboxGame = state.sandboxGame;
 		activeScenarioRun = state.activeScenarioRun;
 		lastScenarioResult = state.lastScenarioResult;
@@ -443,6 +453,7 @@
 		playMode = state.playMode;
 		scenarioCommandPending = state.scenarioCommandPending;
 		scenariosReady = state.scenariosReady;
+		sandboxSaveRead = state.sandboxSaveRead;
 		scenarios.clearFallbackError();
 		if (state.playMode === 'sandbox') {
 			scenarios.clearEvidence();
@@ -455,6 +466,14 @@
 		};
 		if (shouldResetScenarioView(previousScenarioIdentity, identity)) {
 			resetTransientViewState();
+		}
+		// A game appearing while none was active (startup adoption of the
+		// persisted autosave or scenario run, including the very first
+		// publication) starts PAUSED: the pause is part of adopting the game,
+		// never an after-effect of a later save read, so a stalled storage
+		// read cannot let the simulation advance the restored snapshot.
+		if (!hadActiveGame && (state.sandboxGame !== null || state.activeScenarioRun !== null)) {
+			clock.pause();
 		}
 		previousScenarioIdentity = identity;
 	}
@@ -657,6 +676,7 @@
 	data-scenario-best-updated={lastScenarioBestUpdated}
 	data-scenario-error={scenarios.operationError?.code ?? ''}
 	data-scenario-retry-available={retryScenarioOperation !== null}
+	data-scenarios-ready={scenariosReady}
 	onpointerdown={audio.unlock}
 >
 	<section

@@ -147,9 +147,8 @@ it('initializes from the saved preference and changes live without resetting the
 
 	const game = createNewGame('convenience', 20261108);
 	controller.loadSandboxGame(game);
-	// Space is the pause-toggle shortcut; the button label is localized under
-	// zh-Hant, so freeze the day clock through the keyboard path instead.
-	window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+	// A newly appearing game starts paused (the adoption pause), so the day
+	// clock is already frozen for the locale-switch assertions below.
 	await expect.element(page.getByRole('main')).toHaveAttribute('data-simulation-paused', 'true');
 	expect(dayNumber()).toBe(game.day);
 
@@ -167,7 +166,8 @@ it('keeps cash-recovery dismissal across locale and game changes and rearms on a
 	const controller = await mountRoute();
 	const lowCash = crisisGame(20261109, -4_000);
 	controller.loadSandboxGame(lowCash);
-	await page.getByRole('button', { name: 'Pause', exact: true }).click(); // freeze the day clock
+	// The adoption pause freezes the day clock immediately.
+	await expect.element(page.getByRole('main')).toHaveAttribute('data-simulation-paused', 'true');
 	await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
 
 	await page.getByTestId('cash-recovery-dismiss').click();

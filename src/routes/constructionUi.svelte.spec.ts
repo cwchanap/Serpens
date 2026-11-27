@@ -70,6 +70,7 @@ function allAvailability(overrides: Partial<MutationAvailability> = {}): Mutatio
 		financeWorldCity: true,
 		financeRetailStore: true,
 		financeIndustrialBuilding: true,
+		foundStore: true,
 		...overrides
 	};
 }
@@ -244,6 +245,24 @@ it('construction projections read live game, city, definition and permission inp
 	expect(ui.canStartRetailExpansion).toBe(true);
 	expect(ui.industryLockedReason).toEqual({ code: 'industry.lockedUntilRetail' });
 	expect(ui.retailBuildOptions.length).toBeGreaterThan(0);
+
+	// While the startup save read has not resolved, founding is gated: the
+	// founding menu stays closed and its command flags read unavailable.
+	holder.availability = allAvailability({ foundStore: false });
+	expect(ui.canStartRetailExpansion).toBe(false);
+	expect(ui.canOpenStore).toBe(false);
+	expect(ui.canFinanceRetailStore).toBe(false);
+	holder.availability = allAvailability();
+	expect(ui.canStartRetailExpansion).toBe(true);
+	expect(ui.canOpenStore).toBe(true);
+
+	// Expansion projections keep working without a resolved founding gate
+	// once a game exists (manual loads after a failed startup read).
+	holder.game = { ...createNewGame('convenience', 42), cash: 1_000_000 };
+	holder.availability = allAvailability({ foundStore: false });
+	expect(ui.canStartRetailExpansion).toBe(true);
+	expect(ui.canOpenStore).toBe(true);
+	holder.game = null;
 
 	// A live game fills real-city previews.
 	holder.game = { ...createNewGame('convenience', 42), cash: 1_000_000 };

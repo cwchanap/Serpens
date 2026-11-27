@@ -411,10 +411,16 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 			return canStartWarehousePlacement;
 		},
 		get canOpenStore() {
-			return options.getAvailability().openStore;
+			// Founding (no game yet) is gated on the startup save read via
+			// availability.foundStore; expansions in an existing game are not.
+			const availability = options.getAvailability();
+			return availability.openStore && (options.getGame() !== null || availability.foundStore);
 		},
 		get canFinanceRetailStore() {
-			return options.getAvailability().financeRetailStore;
+			const availability = options.getAvailability();
+			return (
+				availability.financeRetailStore && (options.getGame() !== null || availability.foundStore)
+			);
 		},
 		get canBuildIndustrialBuilding() {
 			return options.getAvailability().buildIndustrialBuilding;

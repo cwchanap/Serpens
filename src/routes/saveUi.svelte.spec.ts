@@ -73,7 +73,8 @@ it('save UI relocalizes feedback and resets only loaded results', async () => {
 		commands: controller,
 		playSfx,
 		onOpen,
-		onLoaded
+		onLoaded,
+		onNewGame: () => {}
 	});
 	const view = render(SavePanelHost, {
 		ui,
@@ -102,7 +103,9 @@ it('save UI relocalizes feedback and resets only loaded results', async () => {
 		ui.close();
 		ui.acceptAutoSaveError(new Error('hidden error'));
 		ui.open();
-		expect(ui.error).toBeNull();
+		// open() clears stale feedback asynchronously, after the summary
+		// refresh confirmed the store is readable again.
+		await expect.poll(() => ui.error).toBeNull();
 		await ui.loadManualSlot(ui.manualSlots[0].id);
 		expect(onLoaded).toHaveBeenCalledTimes(1);
 	} finally {
@@ -214,7 +217,8 @@ it('save observers map errors without losing live localization', async () => {
 		commands: controller,
 		playSfx: () => {},
 		onOpen: () => {},
-		onLoaded: () => {}
+		onLoaded: () => {},
+		onNewGame: () => {}
 	});
 	for (const code of ['storage-unavailable', 'slot-not-found', 'corrupt'] as const) {
 		ui.acceptAutoSaveError(new SaveDataError('bad save', code));
@@ -242,7 +246,8 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 		saveManualSlot: vi.fn(async () => null),
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
-		startNewSandboxGame: vi.fn(() => {})
+		startNewSandboxGame: vi.fn(() => {}),
+		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
 	const ui = createSaveUi({
@@ -252,7 +257,8 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 		getPlayMode: () => 'sandbox',
 		playSfx: () => {},
 		onOpen: () => {},
-		onLoaded
+		onLoaded,
+		onNewGame: () => {}
 	});
 
 	await ui.initialize();
@@ -273,7 +279,8 @@ it('save panel buttons reach the session', async () => {
 		saveManualSlot: vi.fn(async () => null),
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
-		startNewSandboxGame: vi.fn(() => {})
+		startNewSandboxGame: vi.fn(() => {}),
+		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
 	const ui = createSaveUi({
@@ -283,7 +290,8 @@ it('save panel buttons reach the session', async () => {
 		getPlayMode: () => 'sandbox',
 		playSfx: () => {},
 		onOpen: () => {},
-		onLoaded
+		onLoaded,
+		onNewGame: () => {}
 	});
 	const view = render(SavePanelHost, { ui, game: null, i18n });
 	try {
@@ -317,6 +325,59 @@ it('save panel buttons reach the session', async () => {
 	}
 });
 
+it('opening Saves keeps the startup diagnostic until the save read resolves', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const i18n = createI18n('en');
+	let saveRead = $state<'unresolved' | 'resolved' | 'failed'>('failed');
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {
+			throw new Error('storage read failed');
+		}),
+		refreshSaveSummary: vi.fn(async () => {}),
+		resumeAutoSave: vi.fn(async () => 'missing' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'loaded' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {}),
+		get sandboxSaveRead() {
+			return saveRead;
+		}
+	};
+	const ui = createSaveUi({
+		getGame: () => null,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => 'sandbox',
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded: () => {},
+		onNewGame: () => {}
+	});
+	const view = render(SavePanelHost, { ui, game: null, i18n });
+	try {
+		// Startup read failure publishes the diagnostic.
+		await ui.initialize();
+		expect(ui.error).toBeTruthy();
+
+		// Opening Saves refreshes the summary, but with an unresolved/failed
+		// read the refresh is a no-op or fails again — the diagnostic the
+		// player already saw must not be erased before any explanation exists.
+		ui.open();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(ui.error).toBeTruthy();
+
+		// Once the read resolves (e.g. the panel autosave Resume healed it),
+		// a fresh open clears the stale feedback.
+		saveRead = 'resolved';
+		ui.close();
+		ui.open();
+		await expect.poll(() => ui.error).toBeNull();
+	} finally {
+		log.mockRestore();
+		await view.unmount();
+	}
+});
+
 it('new game confirm reaches the session once, cancel never does, and an active challenge disables the action', async () => {
 	const i18n = createI18n('en');
 	let playMode = $state<'sandbox' | 'scenario'>('sandbox');
@@ -328,9 +389,11 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		saveManualSlot: vi.fn(async () => null),
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
-		startNewSandboxGame: vi.fn(() => {})
+		startNewSandboxGame: vi.fn(() => {}),
+		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
+	const onNewGame = vi.fn();
 	const ui = createSaveUi({
 		getGame: () => game,
 		getI18n: () => i18n,
@@ -338,7 +401,8 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		getPlayMode: () => playMode,
 		playSfx: () => {},
 		onOpen: () => {},
-		onLoaded
+		onLoaded,
+		onNewGame
 	});
 	const view = render(SavePanelHost, {
 		ui,
@@ -371,19 +435,21 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		});
 		await expect.element(newGameButton).toBeEnabled();
 
-		// Cancel is a no-op: no command, no onLoaded, panel stays open.
+		// Cancel is a no-op: no command, no view reset, panel stays open.
 		await newGameButton.click();
 		await page.getByRole('button', { name: i18n.t('savePanel.cancelNewGame') }).click();
 		expect(commands.startNewSandboxGame).not.toHaveBeenCalled();
-		expect(onLoaded).not.toHaveBeenCalled();
+		expect(onNewGame).not.toHaveBeenCalled();
 		expect(ui.isOpen).toBe(true);
 
-		// Confirm clears memory through the session, resets view state and
-		// closes the panel so the founding screen is visible.
+		// Confirm clears memory through the session, resets the view to the
+		// founding screen (New Game's own reset, not the shared load reset)
+		// and closes the panel so the founding screen is visible.
 		await newGameButton.click();
 		await page.getByRole('button', { name: i18n.t('savePanel.confirmNewGame') }).click();
 		expect(commands.startNewSandboxGame).toHaveBeenCalledTimes(1);
-		expect(onLoaded).toHaveBeenCalledTimes(1);
+		expect(onNewGame).toHaveBeenCalledTimes(1);
+		expect(onLoaded).not.toHaveBeenCalled();
 		expect(ui.isOpen).toBe(false);
 	} finally {
 		await view.unmount();

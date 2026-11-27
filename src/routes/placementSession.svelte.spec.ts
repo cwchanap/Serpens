@@ -47,6 +47,7 @@ function allAvailability(overrides: Partial<MutationAvailability> = {}): Mutatio
 		financeWorldCity: true,
 		financeRetailStore: true,
 		financeIndustrialBuilding: true,
+		foundStore: true,
 		...overrides
 	};
 }
@@ -199,6 +200,30 @@ describe('armed retail placement', () => {
 		expect(session.tryRetailClick('harbor-city-3-1')).toBe(true);
 		expect(openStore).not.toHaveBeenCalled();
 		expect(foundStore).not.toHaveBeenCalled();
+	});
+
+	it('does not found while the startup save read is unresolved or failed', () => {
+		const { session, foundStore, onFoundingPause, playSfx } = makeSession({
+			getGame: () => null,
+			getAvailability: () => allAvailability({ foundStore: false })
+		});
+		session.armRetail('convenience');
+		const tileId = retailPreview(null).validTileIds[0]!;
+
+		// Founding looks unavailable: no expansion entry, no tile highlights,
+		// and a click neither pauses the clock nor asks the controller.
+		expect(session.canStartRetailExpansion).toBe(false);
+		expect(session.retailPlacementPreview?.validTileIds ?? []).toEqual([]);
+		session.tryRetailClick(tileId);
+		expect(foundStore).not.toHaveBeenCalled();
+		expect(onFoundingPause).not.toHaveBeenCalled();
+		expect(playSfx).not.toHaveBeenCalled();
+
+		// An existing game is unaffected: expansions stay available.
+		const expansion = makeSession({
+			getAvailability: () => allAvailability({ foundStore: false })
+		});
+		expect(expansion.session.canStartRetailExpansion).toBe(true);
 	});
 
 	it('issues foundStore through the founding path and pauses time', () => {

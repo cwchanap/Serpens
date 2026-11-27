@@ -74,7 +74,10 @@ export function createPlacementSession(options: PlacementSessionOptions) {
 
 	const availability = $derived(options.getAvailability());
 	const canStartRetailExpansion = $derived(
-		availability.openStore || availability.financeRetailStore
+		(availability.openStore || availability.financeRetailStore) &&
+			// Founding (no game yet) is additionally gated on the startup save
+			// read: it would replace the persisted autosave.
+			(options.getGame() !== null || availability.foundStore)
 	);
 	const canStartIndustryExpansion = $derived(
 		availability.buildIndustrialBuilding || availability.financeIndustrialBuilding
@@ -89,6 +92,11 @@ export function createPlacementSession(options: PlacementSessionOptions) {
 			cashCommandAvailable: availability.openStore,
 			financeCommandAvailable: availability.financeRetailStore
 		});
+		// A founding preview (no game) with an unresolved save read highlights
+		// nothing: founding cannot commit, so it must not look interactive.
+		if (options.getGame() === null && !availability.foundStore) {
+			return { ...preview, validTileIds: [] };
+		}
 		if (options.getMode() === 'sandbox' || !definition()) return preview;
 		if (!isWorldCityId(city.id)) return { ...preview, validTileIds: [] };
 		const archetypeId = retailArchetypeId;
@@ -174,7 +182,9 @@ export function createPlacementSession(options: PlacementSessionOptions) {
 
 		const game = options.getGame();
 		if (!game) {
-			if (!availability.openStore) return;
+			// Founding replaces the persisted autosave, so it stays gated while
+			// the startup save read is unresolved or failed (availability.foundStore).
+			if (!availability.foundStore) return;
 			const tile = getTileById(options.getRetailCity(), tileId);
 
 			if (!tile) {
