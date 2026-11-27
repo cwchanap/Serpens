@@ -18,6 +18,8 @@ export type SaveUiCommands = Pick<
 	| 'loadManualSave'
 	| 'deleteManualSlot'
 	| 'startNewSandboxGame'
+	/** Published startup save-read status: keeps startup diagnostics honest. */
+	| 'sandboxSaveRead'
 >;
 
 interface SaveUiOptions {
@@ -28,7 +30,10 @@ interface SaveUiOptions {
 	commands: SaveUiCommands;
 	playSfx(cueId: SfxCueId): void;
 	onOpen(): void;
+	/** Shared post-load reset for a successful auto/manual load. */
 	onLoaded(): void;
+	/** Confirmed New Game's own view reset: the route returns to the retail founding view. */
+	onNewGame(): void;
 }
 
 interface SaveFeedback {
@@ -101,8 +106,18 @@ export function createSaveUi(options: SaveUiOptions) {
 		open(): void {
 			options.onOpen();
 			isOpen = true;
-			feedback = null;
-			void refreshSummary().catch(acceptAutoSaveError);
+			void refreshSummary()
+				.then(() => {
+					// Clear stale action feedback only once the store actually
+					// answered with a resolved read: a failed repository or an
+					// unresolved startup read keeps the existing diagnostic
+					// visible (a no-op refresh would otherwise erase the only
+					// explanation the player gets).
+					if (options.commands.sandboxSaveRead === 'resolved') {
+						feedback = null;
+					}
+				})
+				.catch(acceptAutoSaveError);
 		},
 		close(): void {
 			isOpen = false;
@@ -172,13 +187,13 @@ export function createSaveUi(options: SaveUiOptions) {
 		},
 		/**
 		 * Confirmed sandbox New Game: the controller cleared memory only (the
-		 * stored autosave survives until the next founding), so this mirrors a
-		 * successful load's view-state reset and closes the panel to reveal the
-		 * founding screen.
+		 * stored autosave survives until the next founding), so this runs New
+		 * Game's own view reset — back to the retail founding view, even from
+		 * the world map — and closes the panel to reveal it.
 		 */
 		startNewSandboxGame(): void {
 			options.commands.startNewSandboxGame();
-			options.onLoaded();
+			options.onNewGame();
 			// Direct write: a bare `close()` here would resolve to window.close.
 			isOpen = false;
 		},

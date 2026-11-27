@@ -137,6 +137,12 @@ export interface GameRouteControllerState {
 	scenarioCommandPending: boolean;
 	scenariosReady: boolean;
 	/**
+	 * Startup sandbox save-read status. `unresolved` until the first successful
+	 * (or definitively failed) autosave read; founding and autosave writes stay
+	 * gated while it is not `resolved` so stored data is never clobbered.
+	 */
+	sandboxSaveRead: 'unresolved' | 'resolved' | 'failed';
+	/**
 	 * Monotonic counter bumped only when the controller adopts an
 	 * `activeScenarioRun` from an external/persisted source — i.e. a resume
 	 * that loaded a different persisted snapshot, or a save/terminal conflict
@@ -167,6 +173,13 @@ export interface MutationAvailability {
 	pauseRecurringRoute: boolean;
 	resumeRecurringRoute: boolean;
 	openStore: boolean;
+	/**
+	 * Founding a sandbox store from the founding screen: sandbox mode with the
+	 * startup save read resolved. Unlike `openStore` (expansions in an existing
+	 * game) this is the commit that replaces the persisted autosave, so it
+	 * stays gated while the read is unresolved or failed.
+	 */
+	foundStore: boolean;
 	upgradeStore: boolean;
 	hireStaff: boolean;
 	assignStaff: boolean;
@@ -194,6 +207,8 @@ export function createMutationAvailability(input: {
 	playMode: 'sandbox' | 'scenario';
 	pending: boolean;
 	definition: ScenarioDefinition | null;
+	/** Published startup save-read status; defaults to resolved for callers that don't track it. */
+	sandboxSaveRead?: 'unresolved' | 'resolved' | 'failed';
 }): MutationAvailability {
 	const available = (kind: ScenarioCommand['kind']) =>
 		input.playMode === 'sandbox' ||
@@ -215,6 +230,8 @@ export function createMutationAvailability(input: {
 		pauseRecurringRoute: available('pauseRecurringRoute'),
 		resumeRecurringRoute: available('resumeRecurringRoute'),
 		openStore: available('openStore'),
+		foundStore:
+			input.playMode === 'sandbox' && (input.sandboxSaveRead ?? 'resolved') === 'resolved',
 		upgradeStore: available('upgradeStore'),
 		hireStaff: available('hireStaff'),
 		assignStaff: available('assignStaff'),
@@ -340,6 +357,7 @@ const INITIAL_STATE: GameRouteControllerState = {
 	playMode: 'sandbox',
 	scenarioCommandPending: false,
 	scenariosReady: false,
+	sandboxSaveRead: 'unresolved',
 	scenarioRunSyncEpoch: 0
 };
 
@@ -390,10 +408,11 @@ export class GameRouteController {
 	 */
 	private explicitSandboxSelection = false;
 	/**
-	 * Startup sandbox save-read status. Founding discards the in-memory game
-	 * and replaces the persisted autosave, so it is blocked until the store was
-	 * actually read (`resolved`) — an unread (`unresolved`) or failed read must
-	 * never be clobbered by a founding autosave write.
+	 * Startup sandbox save-read status, published so the route can gate the
+	 * founding UI on it. Founding discards the in-memory game and replaces the
+	 * persisted autosave, so it is blocked until the store was actually read
+	 * (`resolved`) — an unread (`unresolved`) or failed read must never be
+	 * clobbered by a founding autosave write.
 	 */
 	private sandboxSaveReadStatus: 'unresolved' | 'resolved' | 'failed' = 'unresolved';
 
@@ -401,6 +420,11 @@ export class GameRouteController {
 
 	get state(): Readonly<GameRouteControllerState> {
 		return this.currentState;
+	}
+
+	/** Published startup save-read status (see `GameRouteControllerState`). */
+	get sandboxSaveRead(): GameRouteControllerState['sandboxSaveRead'] {
+		return this.currentState.sandboxSaveRead;
 	}
 
 	get game(): GameState | null {
@@ -412,13 +436,11 @@ export class GameRouteController {
 	async initializeSaves(): Promise<void> {
 		this.saveRepository = await this.options.createSaveRepository();
 
-		if (this.currentState.sandboxGame) {
-			await this.saveAuto(this.currentState.sandboxGame);
-			return;
-		}
-
-		// Read/adopt the persisted autosave BEFORE any autosave write so an
-		// existing save can never be overwritten by data this session never saw.
+		// Initialization is strictly read-only: read/adopt the persisted autosave
+		// BEFORE any autosave write so an existing save can never be overwritten
+		// by data this session never saw. An in-memory sandbox (e.g. a manual
+		// load that happened while initialization was still pending) stays in
+		// memory; the read only resolves the founding/autosave gate.
 		await this.adoptPersistedSandboxAutoSave();
 		await this.refreshSaveSummary();
 	}
@@ -441,9 +463,11 @@ export class GameRouteController {
 			record = await repository.getAutoSave();
 		} catch (error) {
 			this.sandboxSaveReadStatus = 'failed';
+			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 			throw error;
 		}
 		this.sandboxSaveReadStatus = 'resolved';
+		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 		if (!record || this.explicitSandboxSelection || this.currentState.sandboxGame) return;
 		this.patchState({ sandboxGame: record.game });
 	}
@@ -571,6 +595,11 @@ export class GameRouteController {
 		if (!this.saveRepository) return 'unavailable';
 		const saved = await this.saveRepository.getAutoSave();
 		if (!saved) return 'missing';
+		// Loading the autosave is an explicit, successful read of the stored
+		// autosave itself: it vouches for the store the way startup adoption
+		// would, so founding and mutation autosaves unblock.
+		this.sandboxSaveReadStatus = 'resolved';
+		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 		this.loadSandboxGame(saved.game, 'sfx.save.loaded');
 		return 'loaded';
 	}
@@ -1686,6 +1715,11 @@ export class GameRouteController {
 
 	private async saveAuto(game: GameState): Promise<void> {
 		if (!this.saveRepository) return;
+		// Until the persisted autosave has been read successfully, any autosave
+		// write could clobber data this session never saw (e.g. ordinary
+		// mutations after a transient startup read failure). Manual slots are
+		// unaffected; the autosave itself stays untouched until a read resolves.
+		if (this.sandboxSaveReadStatus !== 'resolved') return;
 		try {
 			const metadata = await this.saveRepository.saveAuto(game);
 			this.options.onAutoSave?.(metadata);

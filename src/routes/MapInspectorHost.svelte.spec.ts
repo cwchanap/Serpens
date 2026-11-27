@@ -64,6 +64,7 @@ function allAvailability(overrides: Partial<MutationAvailability> = {}): Mutatio
 		financeWorldCity: true,
 		financeRetailStore: true,
 		financeIndustrialBuilding: true,
+		foundStore: true,
 		...overrides
 	};
 }

@@ -6,6 +6,7 @@ import type { GameState } from '$lib/game/types';
 import { createNewGame } from '$lib/game/state';
 import { createBrowserSaveRepository } from '$lib/persistence/browserSaveRepository';
 import type { SaveRepository } from '$lib/persistence/saveRepository';
+import type { SaveSummary } from '$lib/persistence/saveTypes';
 import { createScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
 import type { ScenarioRepository } from '$lib/persistence/scenarioRepository';
 import { runRecord, snapshot } from '$lib/persistence/scenarioRepository.testUtils';
@@ -268,7 +269,9 @@ describe('startup autosave resume and New Game flow', () => {
 				// The in-flight scenario initializer resolves after the explicit
 				// New Game decision: the founding screen must stay.
 				scenarioGate.resolve(scenarioRepository);
-				await expect.element(main).toHaveAttribute('data-scenario-retry-available', 'false');
+				// data-scenarios-ready flips only when initialization actually
+				// finished — retry-available is already false while init is pending.
+				await expect.element(main).toHaveAttribute('data-scenarios-ready', 'true');
 				await expect.element(main).toHaveAttribute('data-play-mode', 'sandbox');
 				await expectFoundingScreen();
 
@@ -324,8 +327,151 @@ describe('startup autosave resume and New Game flow', () => {
 				);
 				// No write attempted: stored data is preserved untouched.
 				expect(writes).toHaveLength(0);
+
+				// Founding looks unavailable: the founding controls are gated while
+				// the save read failed, so stored data can never be clobbered.
+				await expect.element(page.getByRole('button', { name: /^build$/i })).toBeDisabled();
 			} finally {
 				log.mockRestore();
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'a failed save repository creation keeps its diagnostic visible when Saves opens',
+		{ timeout: 60_000 },
+		async () => {
+			const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+			vi.mocked(createSaveRepository).mockRejectedValue(new Error('repository creation failed'));
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				await expectFoundingScreen(false);
+
+				// Opening Saves must NOT erase the startup diagnostic: repository
+				// creation failed, so the refresh inside open is a silent no-op and
+				// this alert is the only explanation the player gets.
+				await openSaves();
+				const panel = page.getByRole('dialog', { name: /saves/i });
+				await expect.element(panel.getByRole('alert')).toBeVisible();
+			} finally {
+				log.mockRestore();
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'pauses the restored game at adoption, before the save summary read releases',
+		{ timeout: 60_000 },
+		async () => {
+			const savedSandbox = createNewGame('convenience', 42);
+			const base = await sandboxSaveRepository(savedSandbox);
+			// The summary read stalls past any tick interval: the controller
+			// publishes the restored sandbox BEFORE this read resolves. Explicit
+			// delegation — spreading drops the repository's prototype methods.
+			const gatedSummaryRepository: SaveRepository = {
+				getSummary: () => new Promise<SaveSummary>(() => {}),
+				getAutoSave: () => base.getAutoSave(),
+				saveAuto: (game) => base.saveAuto(game),
+				createManualSlot: (name, game) => base.createManualSlot(name, game),
+				overwriteManualSlot: (slotId, name, game) => base.overwriteManualSlot(slotId, name, game),
+				loadManualSlot: (slotId) => base.loadManualSlot(slotId),
+				deleteManualSlot: (slotId) => base.deleteManualSlot(slotId)
+			};
+			vi.mocked(createSaveRepository).mockResolvedValue(gatedSummaryRepository);
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				// Restored AND paused while the summary read is still pending —
+				// the pause must be part of adopting the game, not an after-effect
+				// of the summary read, or a stalled store could let the simulation
+				// advance and overwrite the restored snapshot.
+				await expectRestoredSandbox();
+			} finally {
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'confirmed New Game from the world map returns to the retail founding view',
+		{ timeout: 120_000 },
+		async () => {
+			const saveRepository = await sandboxSaveRepository(createNewGame('convenience', 42));
+			vi.mocked(createSaveRepository).mockResolvedValue(saveRepository);
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				const main = page.getByRole('main');
+				await expectRestoredSandbox();
+
+				// Walk to the world map before confirming.
+				await page.getByRole('button', { name: 'World Map', exact: true }).click();
+				await expect.element(main).toHaveAttribute('data-active-map-view', 'world');
+
+				await openSaves();
+				const panel = page.getByRole('dialog', { name: /saves/i });
+				await panel.getByRole('button', { name: /^new game$/i }).click();
+				await panel.getByRole('button', { name: /confirm new game/i }).click();
+
+				// The founding screen is the RETAIL view: the dialog must not
+				// close onto the world map with Build still disabled.
+				await expect.element(main).toHaveAttribute('data-active-map-view', 'retail');
+				await expectFoundingScreen();
+				await expect.element(page.getByRole('button', { name: /^build$/i })).toBeEnabled();
+			} finally {
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'cancelling New Game while scenario initialization is pending leaves the scenario winning the view',
+		{ timeout: 60_000 },
+		async () => {
+			const saveRepository = await sandboxSaveRepository(createNewGame('convenience', 42));
+			const scenarioRepository = seedActiveScenarioRun();
+			const scenarioGate = deferred<ScenarioRepository>();
+			vi.mocked(createSaveRepository).mockResolvedValue(saveRepository);
+			vi.mocked(createScenarioRepository).mockImplementation(async () => {
+				await scenarioGate.promise;
+				return scenarioRepository;
+			});
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				const main = page.getByRole('main');
+				await expectRestoredSandbox();
+
+				// Arm and cancel while startup is pending: a cancel issues no
+				// explicit sandbox decision, so the persisted scenario must still
+				// win the view when initialization resolves.
+				await openSaves();
+				const panel = page.getByRole('dialog', { name: /saves/i });
+				await panel.getByRole('button', { name: /^new game$/i }).click();
+				await panel.getByRole('button', { name: /^cancel$/i }).click();
+				await panel.getByRole('button', { name: /^close$/i }).click();
+				await expectRestoredSandbox();
+
+				scenarioGate.resolve(scenarioRepository);
+				await expect.element(main).toHaveAttribute('data-play-mode', 'scenario');
+				await expect
+					.element(page.getByRole('region', { name: 'Objectives' }))
+					.toHaveTextContent('Day 1 of 14');
+				// The staged sandbox autosave is untouched by the cancel round.
+				expect((await saveRepository.getAutoSave())?.game).toEqual(
+					createNewGame('convenience', 42)
+				);
+			} finally {
 				await view.unmount();
 			}
 		}

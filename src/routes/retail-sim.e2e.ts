@@ -14,6 +14,7 @@ import {
 	getExpansionFinanceOffer,
 	getScheduledPrincipalForInstallment
 } from '../lib/game/finance';
+import { createRetailPlacementPreview } from '../lib/game/placementPreview';
 import {
 	buildIndustrialBuilding,
 	getIndustrialPlacementBlockReason
@@ -35,6 +36,7 @@ import type {
 	LoanInstrument,
 	TransferOrder
 } from '../lib/game/types';
+import { createRoutePreviewGame } from './routePreviewGame';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
 import {
@@ -291,14 +293,27 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 test('startup autosave resumes without ui-comparison and New Game keeps the stored save until founding', async ({
 	page
 }) => {
-	const game = createNewGame('convenience', 42);
+	// A progressed save (day 3, distinctive cash) so the reload proves exact
+	// snapshot restoration — not a fresh game.
+	let game = createNewGame('convenience', 42);
+	game = simulateDay(game);
+	game = simulateDay(game);
+	game = { ...game, cash: 87_654 };
 	await installSandboxAutoSave(page, game);
+	// An independent scenario best record: sandbox New Game and refounding
+	// must never touch the scenario store.
+	const rankedBest = terminalFirstProfitReferenceRun().result!;
+	await installChallengeSnapshot(page, challengeSnapshot({ bestResult: rankedBest }));
 
-	// Ordinary startup (no URL parameter) restores the saved game, paused.
+	// Ordinary startup (no URL parameter) restores the progressed save, paused.
 	await page.goto('/');
 	await expectRetailMapReady(page);
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	const saved = await readAutoSaveGame(page);
+	expect(saved.day).toBe(3);
+	expect(saved.cash).toBe(87_654);
+	expect(getSavedProductStock(getSavedProduct(saved, 'bottled-water'))).toBeGreaterThan(0);
+	const scenarioBefore = await readChallengeSnapshot(page);
 
 	// New Game cancel leaves everything unchanged, including storage.
 	await openSaves(page);
@@ -309,6 +324,7 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	await pauseActiveSimulation(page);
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(saved);
+	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
 	// Confirm New Game: memory-only clear back to the founding screen.
 	await openSaves(page);
@@ -316,15 +332,41 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
 	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
-	// The stored autosave is untouched until the next founding commits.
+	// The stored autosave and the scenario store are untouched until founding.
 	expect(await readAutoSaveGame(page)).toEqual(saved);
+	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
-	// Reload before founding again: the prior autosave returns.
+	// Refound a DIFFERENT shop: the first new founding is what replaces the
+	// old autosave with a fresh day-1 game. Compute a valid grocery anchor on
+	// the same deterministic founding city the route previews.
+	const fallback = createRoutePreviewGame();
+	const groceryPreview = createRetailPlacementPreview({
+		game: null,
+		city: fallback.cities.find((city) => city.id === 'harbor-city')!,
+		archetypeId: 'grocery',
+		cashCommandAvailable: true,
+		financeCommandAvailable: true
+	});
+	const anchorParts = groceryPreview.validTileIds[0]!.split('-');
+	await buildRetailStoreAt(page, {
+		x: Number(anchorParts[2]),
+		y: Number(anchorParts[3]),
+		storeTypeName: /build grocery market/i,
+		expectedStoreCount: 1
+	});
+	await expect.poll(async () => (await readAutoSaveGame(page)).stores.length).toBe(1);
+	const refounded = await readAutoSaveGame(page);
+	expect(refounded.stores[0]!.archetypeId).toBe('grocery');
+	expect(refounded.day).toBe(1);
+	expect(refounded).not.toEqual(saved);
+	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
+
+	// Reload restores the newly founded shop, not the old save.
 	await page.reload();
 	await expectRetailMapReady(page);
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
-	await expect(page.locator('.control-desk')).not.toContainText('Found a store to start time.');
-	expect(await readAutoSaveGame(page)).toEqual(saved);
+	expect(await readAutoSaveGame(page)).toEqual(refounded);
+	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 });
 
 async function pauseSimulation(page: Page): Promise<void> {
@@ -1287,6 +1329,8 @@ interface SavedGame {
 	stores: Array<{
 		id: string;
 		cityId: string;
+		archetypeId: GameState['stores'][number]['archetypeId'];
+		tileId: string;
 		mapX: number;
 		mapY: number;
 		products: Array<{
@@ -1813,7 +1857,10 @@ async function revealCityAndGrantFunds(
 	);
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -1844,7 +1891,10 @@ async function grantSandboxFunds(page: Page, cash: number): Promise<void> {
 	);
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -2067,7 +2117,10 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 	await storeDetails.getByRole('button', { name: /close store details/i }).click();
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -3313,7 +3366,10 @@ test('reloading the autosave does not replay or re-issue a map activity batch', 
 
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -4583,7 +4639,10 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 	});
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -4875,7 +4934,10 @@ async function injectCashAndReload(page: Page, cash: number): Promise<void> {
 	}, cash);
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
@@ -6541,7 +6603,10 @@ test('sandbox progression claims tier 1 once, grants +1 store cap, and survives 
 	// reward is exact-once, never re-issued by resume.
 	await page.reload();
 	await openSaves(page);
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page
 		.getByRole('dialog', { name: /saves/i })
 		.getByRole('button', { name: /^close$/i })
