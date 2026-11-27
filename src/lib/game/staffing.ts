@@ -155,6 +155,34 @@ function nextUnusedNameIndices(
 	return [first, last];
 }
 
+/**
+ * HPA-1199 task 13 fix r1: duplicate names are only resolved when a market
+ * is generated, but saved legacy markets (accepted unchanged by the save
+ * codec) can still carry two candidates sharing a full name and role — the
+ * seed-20 legacy batch has "Jordan Patel, General" in slots 2-3. Returns
+ * the ids of every member of such a pair so hire buttons can add a
+ * localized discriminator without exposing internal ids.
+ */
+export function getDuplicateHireCandidateIds(candidates: HiringCandidate[]): Set<string> {
+	const countsByRole = new Map<StaffRole, Map<string, number>>();
+
+	for (const candidate of candidates) {
+		const countsByName = countsByRole.get(candidate.role) ?? new Map<string, number>();
+		countsByName.set(candidate.name, (countsByName.get(candidate.name) ?? 0) + 1);
+		countsByRole.set(candidate.role, countsByName);
+	}
+
+	const duplicateIds = new Set<string>();
+
+	for (const candidate of candidates) {
+		if ((countsByRole.get(candidate.role)?.get(candidate.name) ?? 0) > 1) {
+			duplicateIds.add(candidate.id);
+		}
+	}
+
+	return duplicateIds;
+}
+
 export function shouldRefreshHiringMarket(day: number): boolean {
 	return day > 1 && (day - 1) % HIRING_MARKET_REFRESH_INTERVAL_DAYS === 0;
 }

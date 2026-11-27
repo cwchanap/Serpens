@@ -1,7 +1,7 @@
 <script lang="ts">
 	import StaffPortrait from './StaffPortrait.svelte';
 	import { getStoreOrdinal } from '$lib/game/state';
-	import { summarizeStoreStaffing } from '$lib/game/staffing';
+	import { getDuplicateHireCandidateIds, summarizeStoreStaffing } from '$lib/game/staffing';
 	import {
 		canPromoteStaff,
 		getStaffTrainingFee,
@@ -53,6 +53,7 @@
 	}: Props = $props();
 
 	const unassignedStaff = $derived(staff.filter((member) => member.assignedStoreId === null));
+	const duplicateHireIds = $derived(getDuplicateHireCandidateIds(hiringCandidates));
 	const staffedStores = $derived.by(() =>
 		stores.map((store) => ({
 			store,
@@ -67,11 +68,22 @@
 
 	function hireActionLabel(candidate: HiringCandidate): string {
 		// HPA-1199 task 13: the label distinguishes candidates by name/role;
-		// internal ids stay out of accessible copy in every locale.
-		return i18n.t('staffPanel.actionLabels.hire', {
+		// internal ids stay out of accessible copy in every locale. Saved legacy
+		// markets skip generation-time dedup and can carry two candidates with
+		// the same name and role, so those hires also get a localized skill
+		// discriminator instead of an id.
+		const label = i18n.t('staffPanel.actionLabels.hire', {
 			name: candidate.name,
 			role: roleLabel(candidate.role)
 		});
+
+		if (!duplicateHireIds.has(candidate.id)) {
+			return label;
+		}
+
+		return `${label}${i18n.t('staffPanel.actionLabels.hireDuplicate', {
+			skill: i18n.format.integer(candidate.skill)
+		})}`;
 	}
 
 	function assignmentContext(member: StaffMember): string {

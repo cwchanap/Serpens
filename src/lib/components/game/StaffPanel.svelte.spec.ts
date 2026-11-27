@@ -73,6 +73,35 @@ const hiringCandidates: HiringCandidate[] = [
 	}
 ];
 
+// HPA-1199 task 13 fix round 1: the legacy generator's seed-20 batch put two
+// "Jordan Patel" generals in slots 2-3, and old saves keep that market.
+const legacySavedCandidates: HiringCandidate[] = [
+	{
+		id: 'candidate-8-1',
+		name: 'Avery Brooks',
+		role: 'manager',
+		monthlySalary: 4_324,
+		skill: 84,
+		morale: 36
+	},
+	{
+		id: 'candidate-8-2',
+		name: 'Jordan Patel',
+		role: 'general',
+		monthlySalary: 3_325,
+		skill: 26,
+		morale: 87
+	},
+	{
+		id: 'candidate-8-3',
+		name: 'Jordan Patel',
+		role: 'general',
+		monthlySalary: 3_119,
+		skill: 19,
+		morale: 84
+	}
+];
+
 function renderStaffPanel(
 	overrides: Partial<{
 		i18n: ReturnType<typeof createI18n>;
@@ -152,6 +181,77 @@ describe('StaffPanel', () => {
 
 			await expect.element(page.getByRole('button', { name: label, exact: true })).toBeVisible();
 			expect(page.getByRole('button', { name: /candidate-casey/ }).elements()).toHaveLength(0);
+
+			result.unmount();
+		}
+	});
+
+	// HPA-1199 task 13 fix round 1: saved markets skip generation-time dedup,
+	// so two candidates can share a name and role; those hire buttons must
+	// stay distinguishable in every locale via a localized discriminator —
+	// never an internal id — while collision-free labels stay unchanged.
+	it('discriminates saved candidates sharing a name and role in every locale', async () => {
+		expect.assertions(24);
+
+		const expectations = [
+			{
+				locale: 'en',
+				plainLabel: 'Hire Jordan Patel, General candidate',
+				discriminatedLabels: [
+					'Hire Jordan Patel, General candidate (Skill 26)',
+					'Hire Jordan Patel, General candidate (Skill 19)'
+				],
+				otherLabel: 'Hire Avery Brooks, Manager candidate'
+			},
+			{
+				locale: 'ja',
+				plainLabel: 'Jordan Patel、一般候補者を雇用',
+				discriminatedLabels: [
+					'Jordan Patel、一般候補者を雇用（スキル 26）',
+					'Jordan Patel、一般候補者を雇用（スキル 19）'
+				],
+				otherLabel: 'Avery Brooks、マネージャー候補者を雇用'
+			},
+			{
+				locale: 'zh-Hant',
+				plainLabel: '雇用 Jordan Patel，一般候選人',
+				discriminatedLabels: [
+					'雇用 Jordan Patel，一般候選人（技能 26）',
+					'雇用 Jordan Patel，一般候選人（技能 19）'
+				],
+				otherLabel: '雇用 Avery Brooks，經理候選人'
+			}
+		] as const;
+
+		for (const { locale, plainLabel, discriminatedLabels, otherLabel } of expectations) {
+			const onHire = vi.fn();
+			const { result } = renderStaffPanel({
+				i18n: createI18n(locale),
+				hiringCandidates: legacySavedCandidates,
+				onHire
+			});
+
+			// The shared name+role label must disappear once per candidate and
+			// each hire button must stay uniquely addressable.
+			expect(page.getByRole('button', { name: plainLabel, exact: true }).elements()).toHaveLength(
+				0
+			);
+			await expect
+				.element(page.getByRole('button', { name: discriminatedLabels[0], exact: true }))
+				.toBeVisible();
+			await expect
+				.element(page.getByRole('button', { name: discriminatedLabels[1], exact: true }))
+				.toBeVisible();
+			await expect
+				.element(page.getByRole('button', { name: otherLabel, exact: true }))
+				.toBeVisible();
+			expect(page.getByRole('button', { name: /candidate-/ }).elements()).toHaveLength(0);
+
+			await page.getByRole('button', { name: discriminatedLabels[0], exact: true }).click();
+			await page.getByRole('button', { name: discriminatedLabels[1], exact: true }).click();
+			expect(onHire).toHaveBeenCalledTimes(2);
+			expect(onHire).toHaveBeenNthCalledWith(1, 'candidate-8-2');
+			expect(onHire).toHaveBeenNthCalledWith(2, 'candidate-8-3');
 
 			result.unmount();
 		}
