@@ -625,7 +625,7 @@ export const ja = {
 			currentlyAssigned: '現在 {storeName} に割当済み'
 		},
 		actionLabels: {
-			hire: '{name}、{role}候補者 {id} を雇用',
+			hire: '{name}、{role}候補者を雇用',
 			assign: '{name}、{role}スタッフ {id} を割当、{context}',
 			assignToStore: '{name}、{role}スタッフ {id} を {storeName} に割当',
 			unassign: '{name}、{role}スタッフ {id} を {storeName} から解除',

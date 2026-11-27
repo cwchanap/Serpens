@@ -75,6 +75,7 @@ const hiringCandidates: HiringCandidate[] = [
 
 function renderStaffPanel(
 	overrides: Partial<{
+		i18n: ReturnType<typeof createI18n>;
 		stores: Store[];
 		staff: StaffMember[];
 		hiringCandidates: HiringCandidate[];
@@ -130,11 +131,30 @@ describe('StaffPanel', () => {
 
 		renderStaffPanel({ onHire });
 
-		await page
-			.getByRole('button', { name: 'Hire Casey Rivera, General candidate candidate-casey' })
-			.click();
+		await page.getByRole('button', { name: 'Hire Casey Rivera, General candidate' }).click();
 
 		expect(onHire).toHaveBeenCalledWith('candidate-casey');
+	});
+
+	// HPA-1199 task 13: hire buttons stay reachable by accessible name built
+	// from name and role only — internal candidate ids never surface in any locale.
+	it('omits candidate ids from hire accessible names in every locale', async () => {
+		expect.assertions(6);
+
+		const expected = [
+			['en', 'Hire Casey Rivera, General candidate'],
+			['ja', 'Casey Rivera、一般候補者を雇用'],
+			['zh-Hant', '雇用 Casey Rivera，一般候選人']
+		] as const;
+
+		for (const [locale, label] of expected) {
+			const { result } = renderStaffPanel({ i18n: createI18n(locale) });
+
+			await expect.element(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+			expect(page.getByRole('button', { name: /candidate-casey/ }).elements()).toHaveLength(0);
+
+			result.unmount();
+		}
 	});
 
 	it('calls onAssign with staff id and store id when assigning unassigned staff', async () => {
@@ -227,9 +247,7 @@ describe('StaffPanel', () => {
 			]
 		});
 
-		await page
-			.getByRole('button', { name: 'Hire Casey Rivera, Manager candidate candidate-casey-manager' })
-			.click();
+		await page.getByRole('button', { name: 'Hire Casey Rivera, Manager candidate' }).click();
 		await page
 			.getByLabelText('Assign Blair Kim, General staff staff-blair, currently unassigned')
 			.selectOptions('store-1');

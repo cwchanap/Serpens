@@ -84,6 +84,111 @@ describe('staffing rules', () => {
 		]);
 	});
 
+	describe('hiring candidate name deduplication', () => {
+		// HPA-1199 task 13: the legacy market consumed exactly five draws per
+		// candidate (first name, last name, salary variance, skill, morale).
+		// Both parity tests pin that contract: rngState after the call must
+		// equal a bare 25-draw advance of the same seed, so duplicate-name
+		// resolution can never spend extra RNG.
+		function rngStateAfterDraws(seed: number, draws: number): number {
+			const probe = createRng(seed);
+
+			for (let index = 0; index < draws; index += 1) {
+				probe.next();
+			}
+
+			return probe.getState();
+		}
+
+		test('keeps the original draw contract for a collision-free market', () => {
+			expect.assertions(2);
+			const rng = createRng(2026);
+
+			const candidates = generateHiringCandidates({ count: 5, day: 3, rng });
+
+			expect(candidates).toEqual([
+				{
+					id: 'candidate-3-1',
+					name: 'Avery Patel',
+					role: 'manager',
+					monthlySalary: 4606,
+					skill: 59,
+					morale: 52
+				},
+				{
+					id: 'candidate-3-2',
+					name: 'Drew Rivera',
+					role: 'general',
+					monthlySalary: 2937,
+					skill: 68,
+					morale: 62
+				},
+				{
+					id: 'candidate-3-3',
+					name: 'Emery Rivera',
+					role: 'general',
+					monthlySalary: 3088,
+					skill: 51,
+					morale: 58
+				},
+				{
+					id: 'candidate-3-4',
+					name: 'Jordan Chen',
+					role: 'manager',
+					monthlySalary: 4337,
+					skill: 55,
+					morale: 62
+				},
+				{
+					id: 'candidate-3-5',
+					name: 'Quinn Diaz',
+					role: 'general',
+					monthlySalary: 2948,
+					skill: 80,
+					morale: 68
+				}
+			]);
+			expect(rng.getState()).toBe(rngStateAfterDraws(2026, 25));
+		});
+
+		test('resolves duplicate names deterministically with zero extra draws', () => {
+			expect.assertions(4);
+			const rng = createRng(9);
+
+			const candidates = generateHiringCandidates({ count: 5, day: 8, rng });
+
+			// Seed 9 draws "Harper Singh" twice (candidates 4 and 5); dedup
+			// steps the name grid deterministically, renaming only candidate 5.
+			expect(candidates.map((candidate) => candidate.name)).toEqual([
+				'Avery Brooks',
+				'Jordan Kim',
+				'Morgan Chen',
+				'Harper Singh',
+				'Harper Walker'
+			]);
+			// Every attribute other than the duplicated name keeps its original draw.
+			expect(
+				candidates.map(({ id, role, monthlySalary, skill, morale }) => ({
+					id,
+					role,
+					monthlySalary,
+					skill,
+					morale
+				}))
+			).toEqual([
+				{ id: 'candidate-8-1', role: 'manager', monthlySalary: 4671, skill: 45, morale: 75 },
+				{ id: 'candidate-8-2', role: 'general', monthlySalary: 3078, skill: 58, morale: 74 },
+				{ id: 'candidate-8-3', role: 'general', monthlySalary: 2856, skill: 55, morale: 61 },
+				{ id: 'candidate-8-4', role: 'manager', monthlySalary: 5161, skill: 64, morale: 75 },
+				{ id: 'candidate-8-5', role: 'general', monthlySalary: 2762, skill: 76, morale: 54 }
+			]);
+			// Dedup spends no RNG: state equals a bare 25-draw advance of seed 9.
+			expect(rng.getState()).toBe(rngStateAfterDraws(9, 25));
+			// Identical seeds produce identical deduped markets.
+			expect(generateHiringCandidates({ count: 5, day: 8, rng: createRng(9) })).toEqual(candidates);
+		});
+	});
+
 	test('summarizes store staffing for an understaffed game', () => {
 		expect.assertions(6);
 		const store = createStore({ id: 'store-1', archetypeId: 'grocery', staffMorale: 62 });

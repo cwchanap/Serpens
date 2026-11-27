@@ -622,7 +622,7 @@ export const zhHant = {
 			currentlyAssigned: '目前分派至 {storeName}'
 		},
 		actionLabels: {
-			hire: '雇用 {name}，{role}候選人 {id}',
+			hire: '雇用 {name}，{role}候選人',
 			assign: '分派 {name}，{role}員工 {id}，{context}',
 			assignToStore: '分派 {name}，{role}員工 {id} 至 {storeName}',
 			unassign: '將 {name}，{role}員工 {id} 從 {storeName} 解除分派',
