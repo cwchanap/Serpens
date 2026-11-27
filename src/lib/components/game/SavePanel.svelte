@@ -11,11 +11,14 @@
 		diagnostics: SaveStoreDiagnostic[];
 		status: string;
 		error: string | null;
+		/** Sandbox New Game availability: sandbox mode with a game in memory. */
+		canStartNewSandboxGame: boolean;
 		i18n: I18nBundle;
 		onResumeAutoSave: () => void | Promise<void>;
 		onSaveSlot: (name: string, slotId?: string) => void | Promise<void>;
 		onLoadSlot: (slotId: string) => void | Promise<void>;
 		onDeleteSlot: (slotId: string) => void | Promise<void>;
+		onNewGame: () => void;
 		onClose: () => void;
 	}
 
@@ -26,15 +29,20 @@
 		diagnostics,
 		status,
 		error,
+		canStartNewSandboxGame,
 		i18n,
 		onResumeAutoSave,
 		onSaveSlot,
 		onLoadSlot,
 		onDeleteSlot,
+		onNewGame,
 		onClose
 	}: Props = $props();
 
 	let slotName = $state('');
+	// Inline confirmation follows ScenarioMenuSection: first click arms the
+	// confirm/cancel pair, no separate modal.
+	let confirmingNewGame = $state(false);
 
 	const canSaveNewSlot = $derived(Boolean(activeGame && slotName.trim().length > 0));
 	function formatUpdatedAt(value: string): string {
@@ -173,6 +181,33 @@
 			{/if}
 		</section>
 
+		<section class="new-game" aria-label={i18n.t('savePanel.newGameSection')}>
+			<h3>{i18n.t('savePanel.newGameSection')}</h3>
+			<p class="new-game-hint">{i18n.t('savePanel.newGameHint')}</p>
+			<div class="new-game-actions">
+				<button
+					type="button"
+					disabled={!canStartNewSandboxGame}
+					onclick={() => (confirmingNewGame = true)}>{i18n.t('savePanel.newGame')}</button
+				>
+				{#if confirmingNewGame}
+					<button
+						type="button"
+						disabled={!canStartNewSandboxGame}
+						onclick={() => {
+							confirmingNewGame = false;
+							onNewGame();
+						}}
+					>
+						{i18n.t('savePanel.confirmNewGame')}
+					</button>
+					<button type="button" onclick={() => (confirmingNewGame = false)}
+						>{i18n.t('savePanel.cancelNewGame')}</button
+					>
+				{/if}
+			</div>
+		</section>
+
 		{#if diagnostics.length > 0}
 			<p class="diagnostics" role="alert">
 				{i18n.t(
@@ -285,6 +320,17 @@
 	.auto-save,
 	article {
 		display: flex;
+	}
+
+	.new-game-hint {
+		color: var(--ink-500);
+		font-size: 0.85rem;
+	}
+
+	.new-game-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.65rem;
 	}
 
 	.slots {

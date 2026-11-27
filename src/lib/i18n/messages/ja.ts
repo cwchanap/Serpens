@@ -331,7 +331,13 @@ export const ja = {
 			other: '{count} 店'
 		},
 		autoSlotDetails: '{day}日目 · {storeCount} · {updatedAt}',
-		manualSlotDetails: '{day}日目 · {city} · {storeCount} · {updatedAt}'
+		manualSlotDetails: '{day}日目 · {city} · {storeCount} · {updatedAt}',
+		newGameSection: 'ニューゲーム',
+		newGameHint:
+			'現在のゲームを消して開店画面に戻ります。自動セーブは次の店を開店するまで残ります。',
+		newGame: 'ニューゲーム',
+		confirmNewGame: 'ニューゲームを確認',
+		cancelNewGame: 'キャンセル'
 	},
 	decisionQueue: {
 		title: '意思決定キュー',

@@ -27,11 +27,16 @@ import {
 	getIndustrialPlacementBlockReason
 } from '$lib/game/industryPlacement';
 import type { BrandId, EventDecisionItem, GameState, WorldCityId } from '$lib/game/types';
-import { createEmptySaveStore, decodeSaveStoreSnapshot } from '$lib/persistence/saveCodec';
+import {
+	createEmptySaveStore,
+	decodeSaveStoreSnapshot,
+	validateSaveStoreSnapshot
+} from '$lib/persistence/saveCodec';
 import {
 	SaveRepositoryFromDriver,
 	type SaveStoreDriver
 } from '$lib/persistence/saveStoreRepository';
+import { SAVE_SCHEMA_VERSION } from '$lib/persistence/saveTypes';
 import type { SaveRepository } from '$lib/persistence/saveRepository';
 import type {
 	DecodeSaveStoreResult,
@@ -41,6 +46,8 @@ import type {
 } from '$lib/persistence/saveTypes';
 import { createScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
 import type { ScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
+import { createEmptyScenarioStore } from '$lib/persistence/scenarioCodec';
+import { runRecord } from '$lib/persistence/scenarioRepository.testUtils';
 import type { ScenarioRepository, ScenarioSaveOutcome } from '$lib/persistence/scenarioRepository';
 import type {
 	ScenarioDefinition,
@@ -283,6 +290,7 @@ interface ControllerHarness {
 
 function createHarness(options?: {
 	saveRepository?: SaveRepository;
+	createSaveRepository?: () => Promise<SaveRepository>;
 	scenarioRepository?: ScenarioRepository;
 	createScenarioRepository?: () => Promise<ScenarioRepository>;
 	resolveDefinition?: (ref: ScenarioDefinitionRef) => ScenarioDefinition | undefined;
@@ -306,7 +314,8 @@ function createHarness(options?: {
 		options?.scenarioRepository ?? createScenarioMemoryRepository(undefined, resolveDefinition);
 
 	const controllerOptions: GameRouteControllerOptions = {
-		createSaveRepository: async () => saveRepository,
+		createSaveRepository: async () =>
+			options?.createSaveRepository ? await options.createSaveRepository() : saveRepository,
 		createScenarioRepository: async () =>
 			options?.createScenarioRepository
 				? await options.createScenarioRepository()
@@ -689,6 +698,336 @@ describe('GameRouteController', () => {
 			const result = await harness.controller.loadManualSave(slotId);
 			expect(result).toBe('loaded');
 		});
+	});
+
+	describe('startup sandbox resume and New Game', () => {
+		/** A save-store driver with an unreadable store, recording every write attempt. */
+		class FailingReadSaveStoreDriver implements SaveStoreDriver {
+			writes: SaveStoreSnapshot[] = [];
+
+			async read(): Promise<DecodeSaveStoreResult> {
+				throw new Error('storage read failed');
+			}
+
+			async write(snapshot: SaveStoreSnapshot): Promise<void> {
+				this.writes.push(snapshot);
+			}
+		}
+
+		/**
+		 * Seeds a memory scenario repository with an active first-profit run at a
+		 * non-zero revision (so CAS preservation is observable) plus a sandbox
+		 * autosave, building both store snapshots directly for speed.
+		 */
+		async function seedPersistedState() {
+			const definition = firstProfitDefinition();
+			const started = startScenarioTransition(definition, definition.officialSeed);
+			if (!started.ok) throw new Error('fixture scenario start failed');
+			const run = started.value;
+			const revision = 3;
+			const scenarioRepository = createScenarioMemoryRepository({
+				...createEmptyScenarioStore(),
+				activeRunsByScenarioId: { [run.definition.scenarioId]: runRecord(run, revision) }
+			});
+			const saveRepository = createSaveRepository();
+			const savedSandbox = createNewGame('convenience', 42);
+			await saveRepository.saveAuto(savedSandbox);
+			return { scenarioRepository, saveRepository, savedSandbox, run, revision };
+		}
+
+		function foundingInput(game: GameState) {
+			return {
+				archetypeId: 'convenience' as const,
+				city: game.cities[0]!,
+				tileId: 'harbor-city-1-1',
+				seed: 123
+			};
+		}
+
+		it('resumes the persisted scenario when sandbox initialization resolves first, keeping the saved sandbox staged', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox, revision } =
+				await seedPersistedState();
+			const scenarioGate = deferred<ScenarioRepository>();
+			const harness = createHarness({
+				saveRepository,
+				createScenarioRepository: async () => {
+					await scenarioGate.promise;
+					return scenarioRepository;
+				}
+			});
+
+			// Both initializers race; the sandbox save read wins the boot order.
+			const scenarioInit = harness.controller.initializeScenarios();
+			await harness.controller.initializeSaves();
+
+			// Automatic adoption stages the saved sandbox without flipping
+			// playMode and without claiming an explicit sandbox selection.
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			expect(harness.controller.state.playMode).toBe('sandbox');
+
+			scenarioGate.resolve(scenarioRepository);
+			await scenarioInit;
+
+			// The active persisted scenario is the view in this boot order too.
+			expect(harness.controller.state.playMode).toBe('scenario');
+			expect(harness.controller.state.scenariosReady).toBe(true);
+			expect(harness.controller.state.activeScenarioRun).not.toBeNull();
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+			// The saved sandbox stays staged for a later return to sandbox.
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			// A successful startup never mutates the stored autosave.
+			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
+		it('stages the sandbox autosave without leaving scenario mode when scenario initialization resolves first', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox, revision } =
+				await seedPersistedState();
+			const saveGate = deferred<SaveRepository>();
+			const harness = createHarness({
+				scenarioRepository,
+				createSaveRepository: async () => {
+					await saveGate.promise;
+					return saveRepository;
+				}
+			});
+
+			const savesInit = harness.controller.initializeSaves();
+			await harness.controller.initializeScenarios();
+
+			expect(harness.controller.state.playMode).toBe('scenario');
+			expect(harness.controller.state.activeScenarioRun).not.toBeNull();
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+
+			saveGate.resolve(saveRepository);
+			await savesInit;
+
+			// Only sandboxGame is staged; the resumed challenge stays the view.
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			expect(harness.controller.state.playMode).toBe('scenario');
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+			// Returning to sandbox deliberately shows the staged autosave.
+			harness.controller.returnToSandbox();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
+		it('keeps an explicit sandbox load made while the scenario revision re-read is awaiting', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox, run, revision } =
+				await seedPersistedState();
+			const revisionGate = deferred<{ run: ScenarioRun; revision: number }>();
+			let loadCalls = 0;
+			const gatedScenarioRepository = failingScenarioRepository({
+				getSummary: () => scenarioRepository.getSummary(),
+				loadActiveRunWithRevision: async (scenarioId) => {
+					loadCalls += 1;
+					if (loadCalls === 1) return revisionGate.promise;
+					return scenarioRepository.loadActiveRunWithRevision(scenarioId);
+				}
+			});
+			const harness = createHarness({
+				saveRepository,
+				scenarioRepository: gatedScenarioRepository
+			});
+			await harness.controller.initializeSaves();
+
+			const init = harness.controller.initializeScenarios();
+			await flushMicrotasks();
+			expect(loadCalls).toBe(1);
+
+			// The user deliberately loads a sandbox save (Saves panel Resume)
+			// while scenario initialization is parked on the revision re-read.
+			await harness.controller.resumeAutoSave();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+
+			revisionGate.resolve({ run, revision });
+			await init;
+
+			// The explicit sandbox decision wins; the run is still staged for the
+			// catalog with its atomic revision so run/revision CAS is preserved.
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			expect(harness.controller.state.activeScenarioRun).toEqual(run);
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+		});
+
+		it('keeps the confirmed New Game founding screen when scenario initialization resolves afterwards', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox } = await seedPersistedState();
+			const scenarioGate = deferred<ScenarioRepository>();
+			const harness = createHarness({
+				saveRepository,
+				createScenarioRepository: async () => {
+					await scenarioGate.promise;
+					return scenarioRepository;
+				}
+			});
+			const scenarioInit = harness.controller.initializeScenarios();
+			await harness.controller.initializeSaves();
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+
+			// The user confirms New Game while scenario initialization is pending.
+			harness.controller.startNewSandboxGame();
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+
+			scenarioGate.resolve(scenarioRepository);
+			await scenarioInit;
+
+			// The in-flight initializer cannot override the chosen founding
+			// screen; the run stays staged for the catalog.
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.activeScenarioRun).not.toBeNull();
+			expect(harness.controller.state.scenariosReady).toBe(true);
+			// Memory-only clear: the stored autosave is untouched.
+			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
+		it(
+			'New Game clears memory only: the stored autosave survives and returns on reload before founding',
+			{ timeout: 30_000 },
+			async () => {
+				const saveRepository = createSaveRepository();
+				const savedSandbox = createNewGame('convenience', 42);
+				await saveRepository.saveAuto(savedSandbox);
+				const harness = createHarness({ saveRepository });
+				await harness.controller.initializeSaves();
+				expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+
+				harness.controller.startNewSandboxGame();
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+
+				// Reload = fresh controller instance: the intent flag is not persisted,
+				// so the prior autosave is adopted again.
+				const reloaded = createHarness({ saveRepository });
+				await reloaded.controller.initializeSaves();
+				expect(reloaded.controller.state.sandboxGame).toEqual(savedSandbox);
+				expect(reloaded.controller.state.playMode).toBe('sandbox');
+			}
+		);
+
+		// Founding writes run the full save-codec strict pass several times; allow
+		// for that cost instead of the 10s default.
+		it(
+			'a successful founding after New Game replaces the autosave and keeps manual slots',
+			{ timeout: 30_000 },
+			async () => {
+				const saveRepository = createSaveRepository();
+				const savedSandbox = createNewGame('convenience', 42);
+				await saveRepository.saveAuto(savedSandbox);
+				const manualSlot = await saveRepository.createManualSlot('Kept', savedSandbox);
+				const harness = createHarness({ saveRepository });
+				await harness.controller.initializeSaves();
+				harness.controller.startNewSandboxGame();
+
+				const result = await harness.controller.foundStore(foundingInput(savedSandbox));
+				await flushMicrotasks(); // founding autosave write is fire-and-forget
+
+				expect(result.status).toBe('sandbox-committed');
+				const stored = await saveRepository.getAutoSave();
+				expect(stored?.game.stores.map((store) => store.tileId)).toEqual(['harbor-city-1-1']);
+				expect(stored?.game).not.toEqual(savedSandbox);
+				const summary = await saveRepository.getSummary();
+				expect(summary.manualSlots.map((slot) => slot.id)).toEqual([manualSlot.id]);
+			}
+		);
+
+		it('blocks founding while the startup save read is unresolved and after a failed read', async () => {
+			const driver = new FailingReadSaveStoreDriver();
+			const failingRepository = new SaveRepositoryFromDriver(driver);
+			const savedSandbox = createNewGame('convenience', 42);
+			const pristineSnapshot = validateSaveStoreSnapshot({
+				...createEmptySaveStore(),
+				autoSave: {
+					schemaVersion: SAVE_SCHEMA_VERSION,
+					metadata: {
+						id: 'autosave',
+						name: 'autosave',
+						kind: 'auto',
+						updatedAt: '2026-08-01T12:00:00.000Z',
+						day: savedSandbox.day,
+						cash: savedSandbox.cash,
+						storeCount: savedSandbox.stores.length,
+						activeCityId: savedSandbox.activeCityId
+					},
+					game: savedSandbox
+				}
+			});
+			driver.writes.push(pristineSnapshot);
+			const harness = createHarness({
+				createSaveRepository: async () => failingRepository
+			});
+
+			// Before any initialization the read status is unresolved.
+			expect(await harness.controller.foundStore(foundingInput(savedSandbox))).toEqual({
+				status: 'unavailable'
+			});
+			expect(harness.controller.state.sandboxGame).toBeNull();
+
+			// A failed read rejects initialization and keeps founding blocked.
+			await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+			expect(await harness.controller.foundStore(foundingInput(savedSandbox))).toEqual({
+				status: 'unavailable'
+			});
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			// No write landed: the stored autosave would have been clobbered.
+			expect(driver.writes).toHaveLength(1);
+		});
+
+		it(
+			'treats an invalid autosave as absent: founding screen with diagnostics and stored siblings preserved',
+			{ timeout: 30_000 },
+			async () => {
+				const savedSandbox = createNewGame('convenience', 42);
+				const siblingRecord = {
+					schemaVersion: SAVE_SCHEMA_VERSION,
+					metadata: {
+						id: 'manual-1',
+						name: 'Sibling',
+						kind: 'manual' as const,
+						updatedAt: '2026-08-01T12:00:00.000Z',
+						day: savedSandbox.day,
+						cash: savedSandbox.cash,
+						storeCount: savedSandbox.stores.length,
+						activeCityId: savedSandbox.activeCityId
+					},
+					game: savedSandbox
+				};
+				const corruptSnapshot = {
+					...createEmptySaveStore(),
+					autoSave: {
+						schemaVersion: SAVE_SCHEMA_VERSION,
+						metadata: siblingRecord.metadata,
+						game: null
+					},
+					manualSlots: [siblingRecord]
+				};
+				const saveRepository = new SaveRepositoryFromDriver(
+					new MemorySaveStoreDriver(corruptSnapshot)
+				);
+
+				const harness = createHarness({ saveRepository });
+				await harness.controller.initializeSaves();
+
+				// The corrupt autosave is dropped (absent), the manual slot survives,
+				// and the diagnostics surface through the published summary.
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect(harness.onSaveSummary).toHaveBeenCalledTimes(1);
+				const summary = harness.onSaveSummary.mock.calls[0]![0] as SaveSummary;
+				expect(summary.diagnostics.length).toBeGreaterThan(0);
+				expect(summary.manualSlots.map((slot) => slot.id)).toEqual(['manual-1']);
+
+				// Founding is safe now: the new autosave replaces only the corrupt slot.
+				const result = await harness.controller.foundStore(foundingInput(savedSandbox));
+				await flushMicrotasks();
+				expect(result.status).toBe('sandbox-committed');
+				expect((await saveRepository.getAutoSave())?.game.stores).toHaveLength(1);
+				expect((await saveRepository.getSummary()).manualSlots.map((slot) => slot.id)).toEqual([
+					'manual-1'
+				]);
+			}
+		);
 	});
 
 	describe('manual save slots', () => {
@@ -2512,6 +2851,9 @@ describe('GameRouteController', () => {
 
 		it('foundStore allows a missing sandbox game', async () => {
 			const harness = createHarness();
+			// Founding may only discard in-memory state after the startup save read
+			// resolved, so the founding gate requires an initialized save repository.
+			await harness.controller.initializeSaves();
 			const game = createNewGame('convenience', 1);
 			const result = await harness.controller.foundStore({
 				archetypeId: 'convenience',
