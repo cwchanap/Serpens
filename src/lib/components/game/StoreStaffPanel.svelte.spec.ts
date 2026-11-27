@@ -232,6 +232,8 @@ describe('StoreStaffPanel', () => {
 	// so two candidates can share a name and role; those hire buttons must
 	// stay distinguishable in every locale via a localized discriminator —
 	// never an internal id — while collision-free labels stay unchanged.
+	// Fix round 2: the discriminator is the guaranteed-unique ordinal within
+	// the name+role group (skills can tie too).
 	it('discriminates saved candidates sharing a name and role in every locale', async () => {
 		expect.assertions(24);
 
@@ -240,8 +242,8 @@ describe('StoreStaffPanel', () => {
 				locale: 'en',
 				plainLabel: 'Hire Jordan Patel, General candidate',
 				discriminatedLabels: [
-					'Hire Jordan Patel, General candidate (Skill 26)',
-					'Hire Jordan Patel, General candidate (Skill 19)'
+					'Hire Jordan Patel, General candidate (#1)',
+					'Hire Jordan Patel, General candidate (#2)'
 				],
 				otherLabel: 'Hire Avery Brooks, Manager candidate'
 			},
@@ -249,8 +251,8 @@ describe('StoreStaffPanel', () => {
 				locale: 'ja',
 				plainLabel: 'Jordan Patel、一般候補者を雇用',
 				discriminatedLabels: [
-					'Jordan Patel、一般候補者を雇用（スキル 26）',
-					'Jordan Patel、一般候補者を雇用（スキル 19）'
+					'Jordan Patel、一般候補者を雇用（1人目）',
+					'Jordan Patel、一般候補者を雇用（2人目）'
 				],
 				otherLabel: 'Avery Brooks、マネージャー候補者を雇用'
 			},
@@ -258,8 +260,8 @@ describe('StoreStaffPanel', () => {
 				locale: 'zh-Hant',
 				plainLabel: '雇用 Jordan Patel，一般候選人',
 				discriminatedLabels: [
-					'雇用 Jordan Patel，一般候選人（技能 26）',
-					'雇用 Jordan Patel，一般候選人（技能 19）'
+					'雇用 Jordan Patel，一般候選人（第 1 位）',
+					'雇用 Jordan Patel，一般候選人（第 2 位）'
 				],
 				otherLabel: '雇用 Avery Brooks，經理候選人'
 			}
@@ -294,6 +296,103 @@ describe('StoreStaffPanel', () => {
 			expect(onHire).toHaveBeenCalledTimes(2);
 			expect(onHire).toHaveBeenNthCalledWith(1, 'candidate-8-2');
 			expect(onHire).toHaveBeenNthCalledWith(2, 'candidate-8-3');
+
+			result.unmount();
+		}
+	});
+
+	// HPA-1199 task 13 fix round 2: even the skill can tie between saved
+	// duplicates, so the discriminator must be the guaranteed-unique ordinal
+	// within the name+role group — never a metric that can collide.
+	it('keeps same-name/role/skill duplicate hires distinct via ordinals in every locale', async () => {
+		expect.assertions(24);
+
+		const tieCandidates: HiringCandidate[] = [
+			{
+				id: 'candidate-tie-a',
+				name: 'Avery Brooks',
+				role: 'manager',
+				monthlySalary: 4_324,
+				skill: 84,
+				morale: 36
+			},
+			{
+				id: 'candidate-tie-b',
+				name: 'Jordan Patel',
+				role: 'general',
+				monthlySalary: 3_325,
+				skill: 55,
+				morale: 87
+			},
+			{
+				id: 'candidate-tie-c',
+				name: 'Jordan Patel',
+				role: 'general',
+				monthlySalary: 3_119,
+				skill: 55,
+				morale: 84
+			}
+		];
+
+		const expectations = [
+			{
+				locale: 'en',
+				plainLabel: 'Hire Jordan Patel, General candidate',
+				tieLabels: [
+					'Hire Jordan Patel, General candidate (#1)',
+					'Hire Jordan Patel, General candidate (#2)'
+				],
+				otherLabel: 'Hire Avery Brooks, Manager candidate'
+			},
+			{
+				locale: 'ja',
+				plainLabel: 'Jordan Patel、一般候補者を雇用',
+				tieLabels: [
+					'Jordan Patel、一般候補者を雇用（1人目）',
+					'Jordan Patel、一般候補者を雇用（2人目）'
+				],
+				otherLabel: 'Avery Brooks、マネージャー候補者を雇用'
+			},
+			{
+				locale: 'zh-Hant',
+				plainLabel: '雇用 Jordan Patel，一般候選人',
+				tieLabels: [
+					'雇用 Jordan Patel，一般候選人（第 1 位）',
+					'雇用 Jordan Patel，一般候選人（第 2 位）'
+				],
+				otherLabel: '雇用 Avery Brooks，經理候選人'
+			}
+		] as const;
+
+		for (const { locale, plainLabel, tieLabels, otherLabel } of expectations) {
+			const onHire = vi.fn();
+			const { result } = renderStaffPanel({
+				i18n: createI18n(locale),
+				hiringCandidates: tieCandidates,
+				onHire
+			});
+
+			// The shared name+role label must disappear once per candidate and
+			// each hire button must stay uniquely addressable despite the skill tie.
+			expect(page.getByRole('button', { name: plainLabel, exact: true }).elements()).toHaveLength(
+				0
+			);
+			await expect
+				.element(page.getByRole('button', { name: tieLabels[0], exact: true }))
+				.toBeVisible();
+			await expect
+				.element(page.getByRole('button', { name: tieLabels[1], exact: true }))
+				.toBeVisible();
+			await expect
+				.element(page.getByRole('button', { name: otherLabel, exact: true }))
+				.toBeVisible();
+			expect(page.getByRole('button', { name: /candidate-/ }).elements()).toHaveLength(0);
+
+			await page.getByRole('button', { name: tieLabels[0], exact: true }).click();
+			await page.getByRole('button', { name: tieLabels[1], exact: true }).click();
+			expect(onHire).toHaveBeenCalledTimes(2);
+			expect(onHire).toHaveBeenNthCalledWith(1, 'candidate-tie-b');
+			expect(onHire).toHaveBeenNthCalledWith(2, 'candidate-tie-c');
 
 			result.unmount();
 		}

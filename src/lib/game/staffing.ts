@@ -159,11 +159,12 @@ function nextUnusedNameIndices(
  * HPA-1199 task 13 fix r1: duplicate names are only resolved when a market
  * is generated, but saved legacy markets (accepted unchanged by the save
  * codec) can still carry two candidates sharing a full name and role — the
- * seed-20 legacy batch has "Jordan Patel, General" in slots 2-3. Returns
- * the ids of every member of such a pair so hire buttons can add a
- * localized discriminator without exposing internal ids.
+ * seed-20 legacy batch has "Jordan Patel, General" in slots 2-3. Fix r2:
+ * their skill can tie too, so each colliding candidate gets its 1-based
+ * ordinal within the name+role group (list order) as a guaranteed-unique
+ * localized discriminator, without exposing internal ids.
  */
-export function getDuplicateHireCandidateIds(candidates: HiringCandidate[]): Set<string> {
+export function getDuplicateHireOrdinals(candidates: HiringCandidate[]): Map<string, number> {
 	const countsByRole = new Map<StaffRole, Map<string, number>>();
 
 	for (const candidate of candidates) {
@@ -172,15 +173,22 @@ export function getDuplicateHireCandidateIds(candidates: HiringCandidate[]): Set
 		countsByRole.set(candidate.role, countsByName);
 	}
 
-	const duplicateIds = new Set<string>();
+	const nextByRole = new Map<StaffRole, Map<string, number>>();
+	const ordinals = new Map<string, number>();
 
 	for (const candidate of candidates) {
-		if ((countsByRole.get(candidate.role)?.get(candidate.name) ?? 0) > 1) {
-			duplicateIds.add(candidate.id);
+		if ((countsByRole.get(candidate.role)?.get(candidate.name) ?? 0) < 2) {
+			continue;
 		}
+
+		const nextByName = nextByRole.get(candidate.role) ?? new Map<string, number>();
+		const ordinal = (nextByName.get(candidate.name) ?? 0) + 1;
+		nextByName.set(candidate.name, ordinal);
+		nextByRole.set(candidate.role, nextByName);
+		ordinals.set(candidate.id, ordinal);
 	}
 
-	return duplicateIds;
+	return ordinals;
 }
 
 export function shouldRefreshHiringMarket(day: number): boolean {
