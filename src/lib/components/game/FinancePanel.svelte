@@ -1024,6 +1024,7 @@
 		max-width: none;
 	}
 	.borrow-row input {
+		min-width: 0;
 		font: 18px var(--font-mono);
 	}
 	.borrow-row button {
