@@ -1172,6 +1172,136 @@ describe('GameRouteController', () => {
 		);
 
 		it(
+			'retrySandboxSaveRead resolves the gate when the healed store reads back empty',
+			{ timeout: 30_000 },
+			async () => {
+				const driver = new TransientReadFailureSaveStoreDriver(createEmptySaveStore());
+				const harness = createHarness({
+					createSaveRepository: async () => new SaveRepositoryFromDriver(driver)
+				});
+				const founding = foundingInput(createNewGame('convenience', 42));
+				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				expect(await harness.controller.foundStore(founding)).toEqual({ status: 'unavailable' });
+
+				// Storage heals and the store is EMPTY: a successful empty read is
+				// a resolved read — there is no unseen data left to protect.
+				driver.failReads = false;
+				await harness.controller.retrySandboxSaveRead();
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				// The retry itself loads and writes nothing.
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect(driver.writes).toHaveLength(0);
+
+				// Founding is available again and may now create the autosave.
+				const result = await harness.controller.foundStore(founding);
+				await flushMicrotasks();
+				expect(result.status).toBe('sandbox-committed');
+				expect(driver.writes.length).toBeGreaterThan(0);
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead keeps the gate closed and loads nothing while the healed store holds data',
+			{ timeout: 30_000 },
+			async () => {
+				const savedSandbox = createNewGame('convenience', 42);
+				const seededSnapshot = validateSaveStoreSnapshot({
+					...createEmptySaveStore(),
+					autoSave: {
+						schemaVersion: SAVE_SCHEMA_VERSION,
+						metadata: {
+							id: 'autosave',
+							name: 'autosave',
+							kind: 'auto' as const,
+							updatedAt: '2026-08-01T12:00:00.000Z',
+							day: savedSandbox.day,
+							cash: savedSandbox.cash,
+							storeCount: savedSandbox.stores.length,
+							activeCityId: savedSandbox.activeCityId
+						},
+						game: savedSandbox
+					}
+				});
+				const driver = new TransientReadFailureSaveStoreDriver(seededSnapshot);
+				const harness = createHarness({
+					createSaveRepository: async () => new SaveRepositoryFromDriver(driver)
+				});
+				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+
+				// Storage heals but the store holds an unseen autosave: the retry
+				// must NOT treat the nonempty read as consent to overwrite.
+				driver.failReads = false;
+				await harness.controller.retrySandboxSaveRead();
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				// No implicit load: nothing is staged, no mode changes, no writes.
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect(harness.controller.state.playMode).toBe('sandbox');
+				expect(driver.writes).toHaveLength(0);
+				expect(await harness.controller.foundStore(foundingInput(savedSandbox))).toEqual({
+					status: 'unavailable'
+				});
+
+				// The explicit panel Resume stays the recovery path for stored data.
+				expect(await harness.controller.resumeAutoSave()).toBe('loaded');
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead leaves the gate failed and stored data untouched when the read still fails',
+			{ timeout: 30_000 },
+			async () => {
+				const savedSandbox = createNewGame('convenience', 42);
+				const driver = new TransientReadFailureSaveStoreDriver(createEmptySaveStore());
+				const harness = createHarness({
+					createSaveRepository: async () => new SaveRepositoryFromDriver(driver)
+				});
+				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+
+				// The store is still broken: the retry changes nothing.
+				await harness.controller.retrySandboxSaveRead();
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect(driver.writes).toHaveLength(0);
+				expect(await harness.controller.foundStore(foundingInput(savedSandbox))).toEqual({
+					status: 'unavailable'
+				});
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead recreates the repository when initialization failed before creating one',
+			{ timeout: 30_000 },
+			async () => {
+				const saveRepository = createSaveRepository();
+				let factoryCalls = 0;
+				const harness = createHarness({
+					createSaveRepository: async () => {
+						factoryCalls += 1;
+						if (factoryCalls === 1) throw new Error('repository creation failed');
+						return saveRepository;
+					}
+				});
+				const founding = foundingInput(createNewGame('convenience', 42));
+				await expect(harness.controller.initializeSaves()).rejects.toThrow(
+					'repository creation failed'
+				);
+				// The read never ran, so the gate is still unresolved — blocked either way.
+				expect(harness.controller.state.sandboxSaveRead).toBe('unresolved');
+
+				// Storage heals: the retry may attempt repository creation again.
+				await harness.controller.retrySandboxSaveRead();
+				expect(factoryCalls).toBe(2);
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				const result = await harness.controller.foundStore(founding);
+				await flushMicrotasks();
+				expect(result.status).toBe('sandbox-committed');
+			}
+		);
+
+		it(
 			'treats an invalid autosave as absent: founding screen with diagnostics and stored siblings preserved',
 			{ timeout: 30_000 },
 			async () => {

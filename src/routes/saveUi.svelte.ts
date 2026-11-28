@@ -20,6 +20,8 @@ export type SaveUiCommands = Pick<
 	| 'startNewSandboxGame'
 	/** Published startup save-read status: keeps startup diagnostics honest. */
 	| 'sandboxSaveRead'
+	/** Safe one-shot retry of a failed/unresolved startup save read. */
+	| 'retrySandboxSaveRead'
 >;
 
 interface SaveUiOptions {
@@ -106,18 +108,27 @@ export function createSaveUi(options: SaveUiOptions) {
 		open(): void {
 			options.onOpen();
 			isOpen = true;
-			void refreshSummary()
-				.then(() => {
-					// Clear stale action feedback only once the store actually
-					// answered with a resolved read: a failed repository or an
-					// unresolved startup read keeps the existing diagnostic
-					// visible (a no-op refresh would otherwise erase the only
-					// explanation the player gets).
-					if (options.commands.sandboxSaveRead === 'resolved') {
-						feedback = null;
-					}
-				})
-				.catch(acceptAutoSaveError);
+			const feedbackAtOpen = feedback;
+			void (async () => {
+				// One safe retry per open for an unresolved/failed startup read: a
+				// healed store must recover without a reload. The retry only
+				// clears the gate on a successful EMPTY read — a nonempty store
+				// keeps the gate (and this diagnostic) until the explicit
+				// autosave Resume.
+				if (options.commands.sandboxSaveRead !== 'resolved') {
+					await options.commands.retrySandboxSaveRead();
+				}
+				await refreshSummary();
+				// Clear stale action feedback only once the store actually
+				// answered with a resolved read: a failed repository or an
+				// unresolved startup read keeps the existing diagnostic
+				// visible (a no-op refresh would otherwise erase the only
+				// explanation the player gets). The identity check preserves
+				// feedback recorded while these reads were pending.
+				if (options.commands.sandboxSaveRead === 'resolved' && feedback === feedbackAtOpen) {
+					feedback = null;
+				}
+			})().catch(acceptAutoSaveError);
 		},
 		close(): void {
 			isOpen = false;

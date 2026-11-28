@@ -604,6 +604,31 @@ export class GameRouteController {
 		return 'loaded';
 	}
 
+	/**
+	 * Safe retry of the startup sandbox save read, offered when the Saves
+	 * dialog opens after an unresolved/failed initialization. A successful
+	 * EMPTY read resolves the founding/autosave gate — there is no stored data
+	 * left to protect. A successful NONEMPTY read is NOT consent to overwrite:
+	 * the gate stays closed and the panel's explicit autosave Resume (which
+	 * loads the stored game) remains the only recovery path for stored data.
+	 * A failed retry leaves the gate and any published diagnostic untouched.
+	 * The retry never loads a game implicitly and never writes.
+	 */
+	async retrySandboxSaveRead(): Promise<void> {
+		try {
+			if (!this.saveRepository) {
+				this.saveRepository = await this.options.createSaveRepository();
+			}
+			const record = await this.saveRepository.getAutoSave();
+			if (record !== null) return;
+			this.sandboxSaveReadStatus = 'resolved';
+			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+		} catch {
+			// Storage is still broken: the gate and diagnostics stay as they
+			// are; the next dialog open can retry again.
+		}
+	}
+
 	async loadManualSave(slotId: string): Promise<SandboxLoadResult> {
 		if (!this.saveRepository) return 'unavailable';
 		const saved = await this.saveRepository.loadManualSlot(slotId);
