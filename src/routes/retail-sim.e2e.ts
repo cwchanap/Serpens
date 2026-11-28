@@ -2675,6 +2675,13 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	// first advance. HPA-1199 review follow-up: the first selling day leaves a
 	// cycle-risk alert but no empty/below-threshold shelf, so the card must not
 	// issue empty-shelf restock instructions.
+	//
+	// The walk plays a full challenge day plus two keyboard-reachability
+	// walks and modal round trips on the official seed. Measured on the CI VM
+	// (ARM, headless): setup through the day-1 guidance card alone is
+	// ~40-70s and each Tab/evaluate roundtrip ~1-4s, so the scenario cannot
+	// fit the default 60s budget; test.slow() (3x) is per-test only.
+	test.slow();
 	await page.goto('/');
 	await openChallengeCatalog(page);
 	const firstProfitCard = challengeCard(page, 'First Profit');
@@ -2706,7 +2713,9 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	// in flow clear of every fixed chrome band, activatable by a plain center
 	// mouse click.
 	const dayOneAction = guidance.getByTestId('opening-guidance-action');
-	await tabWalkToFocused(page, dayOneAction, 'backward');
+	// Forward walks reach the card in a couple of presses from ambient focus;
+	// backward walks must cycle the whole document (~21 presses, ~90s here).
+	await tabWalkToFocused(page, dayOneAction, 'forward');
 	await dayOneAction.click();
 
 	// The day-1 action opens the existing Dashboard, which has no completed
@@ -2731,7 +2740,7 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	// plain mouse click with the objective panel still expanded (the panel can
 	// only cover the card's copy area — the action row stays below it).
 	const evidenceAction = guidance.getByTestId('opening-guidance-action');
-	await tabWalkToFocused(page, evidenceAction, 'backward');
+	await tabWalkToFocused(page, evidenceAction, 'forward');
 	await evidenceAction.click();
 	const evidenceDashboard = page.getByRole('dialog', { name: /dashboard/i });
 	await expect(evidenceDashboard.getByTestId('daily-result-day')).toHaveText(
