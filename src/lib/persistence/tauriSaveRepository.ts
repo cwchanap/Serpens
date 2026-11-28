@@ -30,12 +30,28 @@ class TauriSaveStoreDriver implements SaveStoreDriver {
 	 * storage failure that heals stays recoverable without a new repository.
 	 */
 	private async requireStore(): Promise<StoreLike> {
+		const connection = this.storePromise;
 		try {
-			return await this.storePromise;
+			return await connection;
 		} catch {
-			this.storePromise = this.connect();
-			return await this.storePromise;
+			return await this.reconnect(connection);
 		}
+	}
+
+	/**
+	 * One reconnect per failed connection: concurrent callers of the same
+	 * rejected promise share a single replacement load() instead of each
+	 * starting a competing one (where the last assignment would win even if
+	 * an earlier replacement already succeeded). The identity guard also
+	 * means a stale rejected promise can never overwrite a newer connection.
+	 */
+	private reconnect(failed: Promise<StoreLike>): Promise<StoreLike> {
+		if (this.storePromise !== failed) {
+			return this.storePromise;
+		}
+		const replacement = this.connect();
+		this.storePromise = replacement;
+		return replacement;
 	}
 
 	async read(): Promise<DecodeSaveStoreResult> {

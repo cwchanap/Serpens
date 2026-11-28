@@ -271,4 +271,104 @@ describe('Tauri save repository', () => {
 		const metadata = await repository.saveAuto(createGame({ day: 6 }));
 		expect(metadata.kind).toBe('auto');
 	});
+
+	test('concurrent callers of a failed connection share one reconnect', async () => {
+		expect.assertions(7);
+		const store = new FakeStore();
+		tauriLoadMock.mockReset();
+		tauriLoadMock.mockResolvedValue(store);
+
+		let rejectInitial!: (error: Error) => void;
+		tauriLoadMock.mockImplementationOnce(
+			() =>
+				new Promise<StoreLike>((_, reject) => {
+					rejectInitial = reject;
+				})
+		);
+		let resolveReconnect!: (store: StoreLike) => void;
+		tauriLoadMock.mockImplementationOnce(
+			() =>
+				new Promise<StoreLike>((resolve) => {
+					resolveReconnect = resolve;
+				})
+		);
+
+		const repository = createTauriSaveRepository();
+
+		// Two callers park on the same initial connection while it is pending.
+		const first = repository.getSummary();
+		const second = repository.getSummary();
+		await flushAsyncBoundary();
+		expect(tauriLoadMock).toHaveBeenCalledTimes(1);
+
+		rejectInitial(new Error('store load failed'));
+		await flushAsyncBoundary();
+
+		// Both rejected callers resume onto ONE shared replacement load().
+		expect(tauriLoadMock).toHaveBeenCalledTimes(2);
+
+		resolveReconnect(store);
+
+		const [firstSummary, secondSummary] = await Promise.all([first, second]);
+		expect(firstSummary.autoSave).toBeNull();
+		expect(secondSummary.autoSave).toBeNull();
+
+		// The healed connection is reused as-is: no third load() may start, and
+		// a later write still lands on the same store (no stale rejected
+		// promise and no stalled replacement takes over the connection).
+		const metadata = await repository.saveAuto(createGame({ day: 6 }));
+		expect(metadata.kind).toBe('auto');
+		expect(tauriLoadMock).toHaveBeenCalledTimes(2);
+		expect(store.values.has(SAVE_STORE_KEY)).toBe(true);
+	});
+
+	test('concurrent callers reject together on a shared failed reconnect and recovery stays retryable', async () => {
+		expect.assertions(5);
+		const store = new FakeStore();
+		tauriLoadMock.mockReset();
+		tauriLoadMock.mockResolvedValue(store);
+
+		let rejectInitial!: (error: Error) => void;
+		tauriLoadMock.mockImplementationOnce(
+			() =>
+				new Promise<StoreLike>((_, reject) => {
+					rejectInitial = reject;
+				})
+		);
+		let rejectReconnect!: (error: Error) => void;
+		tauriLoadMock.mockImplementationOnce(
+			() =>
+				new Promise<StoreLike>((_, reject) => {
+					rejectReconnect = reject;
+				})
+		);
+
+		const repository = createTauriSaveRepository();
+		const first = repository.getSummary();
+		const second = repository.getSummary();
+		await flushAsyncBoundary();
+
+		rejectInitial(new Error('store load failed'));
+		await flushAsyncBoundary();
+
+		// One shared reconnect covers both callers.
+		expect(tauriLoadMock).toHaveBeenCalledTimes(2);
+
+		rejectReconnect(new Error('reconnect failed'));
+		// Attach the rejection handlers synchronously so the propagated shared
+		// failure never counts as an unhandled rejection.
+		const firstFailure = expect(first).rejects.toThrow('reconnect failed');
+		const secondFailure = expect(second).rejects.toThrow('reconnect failed');
+		await firstFailure;
+		await secondFailure;
+
+		// A healed store recovers through exactly one more shared load().
+		const summary = await repository.getSummary();
+		expect(summary.autoSave).toBeNull();
+		expect(tauriLoadMock).toHaveBeenCalledTimes(3);
+	});
 });
+
+function flushAsyncBoundary(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
