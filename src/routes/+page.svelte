@@ -889,7 +889,12 @@
 		top: 5rem;
 		right: 0.75rem;
 		left: 0.75rem;
-		z-index: 29;
+		/* Below the inspector overlays (10): the collapsed strip's band covers
+		   the tile inspector's top rows, and at 29 it intercepted the
+		   inspector's close button hit target (measured: close center y≈99 vs
+		   strip band 80–151). Dialogs sit above chrome bands, matching the
+		   guidance card (5) which already stacks under the tile inspector. */
+		z-index: 9;
 		max-height: calc(100dvh - 10rem);
 		overflow: auto;
 	}
