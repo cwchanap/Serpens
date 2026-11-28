@@ -339,7 +339,8 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 		day: 3,
 		cash: 87_654,
 		storeCount: 1,
-		storeTile: fixtureTile
+		storeTile: fixtureTile,
+		stock: { productId: 'bottled-water', amount: fixtureStock }
 	});
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 

@@ -18,10 +18,28 @@ export interface StoreLike {
 }
 
 class TauriSaveStoreDriver implements SaveStoreDriver {
-	constructor(private readonly storePromise: Promise<StoreLike>) {}
+	private storePromise: Promise<StoreLike>;
+
+	constructor(private readonly connect: () => Promise<StoreLike>) {
+		this.storePromise = connect();
+	}
+
+	/**
+	 * A rejected load() must not poison the repository forever: the next
+	 * operation reconnects instead of re-awaiting the cached rejection, so a
+	 * storage failure that heals stays recoverable without a new repository.
+	 */
+	private async requireStore(): Promise<StoreLike> {
+		try {
+			return await this.storePromise;
+		} catch {
+			this.storePromise = this.connect();
+			return await this.storePromise;
+		}
+	}
 
 	async read(): Promise<DecodeSaveStoreResult> {
-		const store = await this.storePromise;
+		const store = await this.requireStore();
 		const snapshot = await store.get<unknown>(SAVE_STORE_KEY);
 		return snapshot === undefined
 			? { snapshot: createEmptySaveStore(), diagnostics: [] }
@@ -29,15 +47,17 @@ class TauriSaveStoreDriver implements SaveStoreDriver {
 	}
 
 	async write(snapshot: SaveStoreSnapshot): Promise<void> {
-		const store = await this.storePromise;
+		const store = await this.requireStore();
 		await store.set(SAVE_STORE_KEY, validateSaveStoreSnapshot(snapshot));
 		await store.save();
 	}
 }
 
 export function createTauriSaveRepository(now: () => Date = () => new Date()): SaveRepository {
-	return createTauriSaveRepositoryFromStore(
-		load(SAVE_STORE_FILE, { defaults: {}, autoSave: false }),
+	// The connection is a factory, not a one-shot promise: a failed load() is
+	// retried by the next repository operation instead of being cached.
+	return new SaveRepositoryFromDriver(
+		new TauriSaveStoreDriver(() => load(SAVE_STORE_FILE, { defaults: {}, autoSave: false })),
 		now
 	);
 }
@@ -46,5 +66,5 @@ export function createTauriSaveRepositoryFromStore(
 	storePromise: Promise<StoreLike>,
 	now: () => Date = () => new Date()
 ): SaveRepository {
-	return new SaveRepositoryFromDriver(new TauriSaveStoreDriver(storePromise), now);
+	return new SaveRepositoryFromDriver(new TauriSaveStoreDriver(() => storePromise), now);
 }

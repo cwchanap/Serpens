@@ -245,4 +245,30 @@ describe('Tauri save repository', () => {
 		expect(Number(new Date(metadata.updatedAt))).toBeGreaterThanOrEqual(before);
 		expect(Number(new Date(metadata.updatedAt))).toBeLessThanOrEqual(after);
 	});
+
+	test('reconnects after a failed load so a healed Tauri store recovers', async () => {
+		expect.assertions(4);
+		const store = new FakeStore();
+		// Earlier tests in this file also drive tauriLoadMock; count only this
+		// test's calls.
+		tauriLoadMock.mockReset();
+		// The initial connect AND its immediate in-operation reconnect both
+		// fail, so the rejection surfaces to the caller...
+		tauriLoadMock
+			.mockRejectedValueOnce(new Error('store load failed'))
+			.mockRejectedValueOnce(new Error('store load failed'))
+			.mockResolvedValue(store);
+		const repository = createTauriSaveRepository();
+
+		await expect(repository.getSummary()).rejects.toThrow('store load failed');
+
+		// ...but storage heals: the next operation reconnects through a fresh
+		// load() instead of re-awaiting the cached rejection forever.
+		const summary = await repository.getSummary();
+		expect(summary.autoSave).toBeNull();
+		expect(tauriLoadMock).toHaveBeenCalledTimes(3);
+		// The recovered connection can write the autosave again.
+		const metadata = await repository.saveAuto(createGame({ day: 6 }));
+		expect(metadata.kind).toBe('auto');
+	});
 });

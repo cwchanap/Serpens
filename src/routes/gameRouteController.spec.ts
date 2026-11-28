@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+
+const { tauriLoadMock } = vi.hoisted(() => ({ tauriLoadMock: vi.fn() }));
+
+vi.mock('@tauri-apps/plugin-store', () => ({ load: tauriLoadMock }));
+
 import { currentScenarioDefinition, resolveScenarioDefinition } from '$lib/scenarios/catalog';
 import type {
 	ManualTransferInput,
@@ -46,6 +51,11 @@ import type {
 } from '$lib/persistence/saveTypes';
 import { createScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
 import type { ScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
+import {
+	SAVE_STORE_KEY,
+	createTauriSaveRepository,
+	type StoreLike
+} from '$lib/persistence/tauriSaveRepository';
 import { createEmptyScenarioStore } from '$lib/persistence/scenarioCodec';
 import { runRecord } from '$lib/persistence/scenarioRepository.testUtils';
 import type { ScenarioRepository, ScenarioSaveOutcome } from '$lib/persistence/scenarioRepository';
@@ -1298,6 +1308,131 @@ describe('GameRouteController', () => {
 				const result = await harness.controller.foundStore(founding);
 				await flushMicrotasks();
 				expect(result.status).toBe('sandbox-committed');
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead heals through a real Tauri repository whose load failed then recovered',
+			{ timeout: 30_000 },
+			async () => {
+				expect.assertions(7);
+				// The REAL Tauri repository over the mocked plugin-store load: the
+				// initial load() and its immediate reconnect both reject (the
+				// repository wraps the rejected connection promise), then storage
+				// heals.
+				const store: StoreLike & { values: Map<string, unknown> } = {
+					values: new Map<string, unknown>(),
+					async get<T>(key: string) {
+						return this.values.get(key) as T | null | undefined;
+					},
+					async set(key: string, value: unknown) {
+						this.values.set(key, value);
+					},
+					async save() {}
+				};
+				tauriLoadMock
+					.mockRejectedValueOnce(new Error('store load failed'))
+					.mockRejectedValueOnce(new Error('store load failed'))
+					.mockResolvedValue(store);
+				const harness = createHarness({
+					createSaveRepository: async () => createTauriSaveRepository()
+				});
+				const founding = foundingInput(createNewGame('convenience', 42));
+
+				// Startup: the Tauri store connection fails and the gate closes.
+				await expect(harness.controller.initializeSaves()).rejects.toThrow('store load failed');
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				expect(await harness.controller.foundStore(founding)).toEqual({ status: 'unavailable' });
+
+				// Storage heals (the mocked load now resolves): the retry must
+				// reconnect through the SAME repository instead of re-awaiting the
+				// cached rejection forever. The empty healed store resolves the gate.
+				await harness.controller.retrySandboxSaveRead();
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				expect(harness.controller.state.sandboxGame).toBeNull();
+
+				// Founding commits and the autosave lands in the healed store.
+				const result = await harness.controller.foundStore(founding);
+				await flushMicrotasks();
+				expect(result.status).toBe('sandbox-committed');
+				const storedSnapshot = store.values.get(SAVE_STORE_KEY) as { autoSave?: unknown };
+				expect(storedSnapshot).toHaveProperty('autoSave');
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead sequences behind the pending initialization without creating a second repository',
+			{ timeout: 30_000 },
+			async () => {
+				expect.assertions(13);
+				const { scenarioRepository, run, revision } = await seedPersistedState();
+				// The first read fails (storage still broken), later reads succeed:
+				// a deterministic stand-in for "storage heals between the initial
+				// read and the sequenced retry".
+				class SequencedHealSaveStoreDriver implements SaveStoreDriver {
+					writes: SaveStoreSnapshot[] = [];
+					readCalls = 0;
+
+					constructor(private snapshot: SaveStoreSnapshot) {}
+
+					async read(): Promise<DecodeSaveStoreResult> {
+						this.readCalls += 1;
+						if (this.readCalls === 1) throw new Error('storage read failed');
+						return decodeSaveStoreSnapshot(this.snapshot);
+					}
+
+					async write(snapshot: SaveStoreSnapshot): Promise<void> {
+						this.writes.push(snapshot);
+						this.snapshot = structuredClone(snapshot);
+					}
+				}
+
+				const driver = new SequencedHealSaveStoreDriver(createEmptySaveStore());
+				const saveGate = deferred<SaveRepository>();
+				let factoryCalls = 0;
+				const harness = createHarness({
+					scenarioRepository,
+					createSaveRepository: async () => {
+						factoryCalls += 1;
+						await saveGate.promise;
+						return new SaveRepositoryFromDriver(driver);
+					}
+				});
+				const init = harness.controller.initializeSaves();
+				await flushMicrotasks();
+				expect(factoryCalls).toBe(1);
+
+				// Opening Saves while the startup read is parked on repository
+				// creation must not start a second creation: the retry sequences
+				// behind the initialization, writes nothing, and the gate stays put.
+				const retry = harness.controller.retrySandboxSaveRead();
+				await flushMicrotasks();
+				expect(factoryCalls).toBe(1);
+				expect(harness.controller.state.sandboxSaveRead).toBe('unresolved');
+				expect(driver.writes).toHaveLength(0);
+
+				// The initial read answers first — and fails while storage is
+				// still broken.
+				saveGate.resolve(new SaveRepositoryFromDriver(driver));
+				await expect(init).rejects.toThrow('storage read failed');
+
+				// The healed (empty) retry read lands AFTER the initial failure
+				// (read #1 = the failed startup read, read #2 = the retry): the
+				// late initial failure did not lock the gate again, and the retry
+				// created no repository of its own.
+				await retry;
+				expect(driver.readCalls).toBe(2);
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				expect(factoryCalls).toBe(1);
+				expect(harness.controller.state.sandboxGame).toBeNull();
+				expect(driver.writes).toHaveLength(0);
+
+				// The retry set no explicit sandbox intent: a later scenario
+				// initialization still adopts the active run.
+				await harness.controller.initializeScenarios();
+				expect(harness.controller.state.playMode).toBe('scenario');
+				expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+				expect(harness.controller.state.activeScenarioRun).toEqual(run);
 			}
 		);
 
