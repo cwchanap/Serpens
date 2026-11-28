@@ -78,6 +78,33 @@ function seedActiveScenarioRun(): ScenarioRepository {
 	);
 }
 
+/**
+ * A repository whose store reads fail until `heal()` flips them — the transient
+ * startup failure + healed storage fixture for in-page recovery tests.
+ */
+function healingSaveRepository(base: SaveRepository): {
+	repository: SaveRepository;
+	heal(): void;
+} {
+	let failReads = true;
+	const read = <T>(operation: () => Promise<T>): Promise<T> =>
+		failReads ? Promise.reject(new Error('storage read failed')) : operation();
+	return {
+		repository: {
+			getSummary: () => read(() => base.getSummary()),
+			getAutoSave: () => read(() => base.getAutoSave()),
+			saveAuto: (game) => base.saveAuto(game),
+			createManualSlot: (name, game) => base.createManualSlot(name, game),
+			overwriteManualSlot: (slotId, name, game) => base.overwriteManualSlot(slotId, name, game),
+			loadManualSlot: (slotId) => base.loadManualSlot(slotId),
+			deleteManualSlot: (slotId) => base.deleteManualSlot(slotId)
+		},
+		heal() {
+			failReads = false;
+		}
+	};
+}
+
 async function openSaves() {
 	await page.getByRole('button', { name: /^menu$/i }).click();
 	await page.getByRole('button', { name: /^saves$/i }).click();
@@ -359,6 +386,79 @@ describe('startup autosave resume and New Game flow', () => {
 				await expect.element(panel.getByRole('alert')).toBeVisible();
 			} finally {
 				log.mockRestore();
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'a healed empty store recovers through Saves: founding unlocks without a reload',
+		{ timeout: 60_000 },
+		async () => {
+			const healing = healingSaveRepository(await sandboxSaveRepository());
+			vi.mocked(createSaveRepository).mockResolvedValue(healing.repository);
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				await expectFoundingScreen(false);
+				const build = page.getByRole('button', { name: /^build$/i });
+				await expect.element(build).toBeDisabled();
+
+				// Storage heals to an EMPTY store; opening Saves retries the read.
+				healing.heal();
+				await openSaves();
+				const panel = page.getByRole('dialog', { name: /saves/i });
+				// The successful empty read resolved the gate, so the startup
+				// diagnostic clears...
+				await expect.element(panel.getByRole('alert')).not.toBeInTheDocument();
+				await panel.getByRole('button', { name: /^close$/i }).click();
+
+				// ...and founding unlocks without any reload. (The founding screen
+				// is time-locked by the no-game condition; the clock pause flag
+				// only flips on an actual restore/load reset, so no pause is
+				// expected here — same contract as the failed-read test below.)
+				await expect.element(build).toBeEnabled();
+				await expectFoundingScreen(false);
+			} finally {
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'a healed store holding data recovers only through the explicit panel Resume',
+		{ timeout: 60_000 },
+		async () => {
+			const savedSandbox = createNewGame('convenience', 42);
+			const healing = healingSaveRepository(await sandboxSaveRepository(savedSandbox));
+			vi.mocked(createSaveRepository).mockResolvedValue(healing.repository);
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				await expectFoundingScreen(false);
+				const build = page.getByRole('button', { name: /^build$/i });
+				await expect.element(build).toBeDisabled();
+
+				healing.heal();
+				await openSaves();
+				const panel = page.getByRole('dialog', { name: /saves/i });
+				// A nonempty store is NOT consent to overwrite: the diagnostic and
+				// the founding gate stay closed while the summary lists the save.
+				const resume = panel.getByRole('button', { name: /^resume$/i });
+				await expect.element(resume).toBeEnabled();
+				await expect.element(panel.getByRole('alert')).toBeVisible();
+				await expect.element(build).toBeDisabled();
+
+				// The explicit Resume loads the stored game and clears the gate.
+				await resume.click();
+				await expectRestoredSandbox();
+				await panel.getByRole('button', { name: /^close$/i }).click();
+				await expect.element(build).toBeEnabled();
+			} finally {
 				await view.unmount();
 			}
 		}

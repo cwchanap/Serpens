@@ -247,6 +247,7 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -280,6 +281,7 @@ it('save panel buttons reach the session', async () => {
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -339,6 +341,7 @@ it('opening Saves keeps the startup diagnostic until the save read resolves', as
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
 		get sandboxSaveRead() {
 			return saveRead;
 		}
@@ -390,6 +393,7 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -452,6 +456,158 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		expect(onLoaded).not.toHaveBeenCalled();
 		expect(ui.isOpen).toBe(false);
 	} finally {
+		await view.unmount();
+	}
+});
+
+it('opening Saves retries an unresolved startup read and clears healed diagnostics', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const i18n = createI18n('en');
+	let saveRead = $state<'unresolved' | 'resolved' | 'failed'>('failed');
+	// The safe retry heals the gate (successful EMPTY read) while open runs.
+	const retrySandboxSaveRead = vi.fn(async () => {
+		saveRead = 'resolved';
+	});
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {
+			throw new Error('storage read failed');
+		}),
+		refreshSaveSummary: vi.fn(async () => {}),
+		resumeAutoSave: vi.fn(async () => 'missing' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'loaded' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead,
+		get sandboxSaveRead() {
+			return saveRead;
+		}
+	};
+	const ui = createSaveUi({
+		getGame: () => null,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => 'sandbox',
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded: () => {},
+		onNewGame: () => {}
+	});
+	const view = render(SavePanelHost, { ui, game: null, i18n });
+	try {
+		await ui.initialize();
+		expect(ui.error).toBeTruthy();
+
+		// Opening Saves retries the failed read; the healed (resolved) gate
+		// lets the stale startup diagnostic clear.
+		ui.open();
+		await expect.poll(() => ui.error).toBeNull();
+		expect(retrySandboxSaveRead).toHaveBeenCalledTimes(1);
+
+		// A resolved gate is not retried again on the next open.
+		ui.close();
+		ui.open();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(retrySandboxSaveRead).toHaveBeenCalledTimes(1);
+	} finally {
+		log.mockRestore();
+		await view.unmount();
+	}
+});
+
+it('a retry that stays failed keeps the startup diagnostic visible', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const i18n = createI18n('en');
+	const saveRead = $state<'unresolved' | 'resolved' | 'failed'>('failed');
+	// Storage is still broken: the retry cannot resolve the gate.
+	const retrySandboxSaveRead = vi.fn(async () => {});
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {
+			throw new Error('storage read failed');
+		}),
+		refreshSaveSummary: vi.fn(async () => {}),
+		resumeAutoSave: vi.fn(async () => 'missing' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'loaded' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead,
+		get sandboxSaveRead() {
+			return saveRead;
+		}
+	};
+	const ui = createSaveUi({
+		getGame: () => null,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => 'sandbox',
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded: () => {},
+		onNewGame: () => {}
+	});
+	const view = render(SavePanelHost, { ui, game: null, i18n });
+	try {
+		await ui.initialize();
+		expect(ui.error).toBeTruthy();
+
+		ui.open();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(retrySandboxSaveRead).toHaveBeenCalledTimes(1);
+		// The gate stayed closed, so the explanation stays visible.
+		expect(ui.error).toBeTruthy();
+	} finally {
+		log.mockRestore();
+		await view.unmount();
+	}
+});
+
+it('feedback recorded while the open summary refresh is pending survives the late clear', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const i18n = createI18n('en');
+	let releaseSummary!: () => void;
+	const summaryGate = new Promise<void>((resolve) => {
+		releaseSummary = resolve;
+	});
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {}),
+		refreshSaveSummary: vi.fn(async () => {
+			await summaryGate;
+		}),
+		resumeAutoSave: vi.fn(async () => 'missing' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'loaded' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
+		sandboxSaveRead: 'resolved' as const
+	};
+	const ui = createSaveUi({
+		getGame: () => null,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => 'sandbox',
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded: () => {},
+		onNewGame: () => {}
+	});
+	const view = render(SavePanelHost, { ui, game: null, i18n });
+	try {
+		await ui.initialize();
+		ui.open();
+		// A newer feedback lands while the summary read is still pending.
+		ui.acceptAutoSaveError(new Error('late failure'));
+		releaseSummary();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		// The open's late clear must not wipe the newer feedback.
+		expect(ui.error).toBeTruthy();
+		expect(log).toHaveBeenCalledWith(
+			'Save operation failed:',
+			expect.objectContaining({ message: 'late failure' })
+		);
+	} finally {
+		log.mockRestore();
 		await view.unmount();
 	}
 });

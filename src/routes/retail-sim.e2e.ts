@@ -293,6 +293,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 test('startup autosave resumes without ui-comparison and New Game keeps the stored save until founding', async ({
 	page
 }) => {
+	test.slow();
 	// A progressed save (day 3, distinctive cash) so the reload proves exact
 	// snapshot restoration — not a fresh game.
 	let game = createNewGame('convenience', 42);
@@ -305,25 +306,41 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	const rankedBest = terminalFirstProfitReferenceRun().result!;
 	await installChallengeSnapshot(page, challengeSnapshot({ bestResult: rankedBest }));
 
-	// Ordinary startup (no URL parameter) restores the progressed save, paused.
+	const fixtureStock = getSavedProductStock(getSavedProduct(game, 'bottled-water'));
+	const fixtureTile = { x: game.stores[0]!.location.x, y: game.stores[0]!.location.y };
+	const scenarioBefore = await readChallengeSnapshot(page);
+
+	// Ordinary startup (no URL parameter) restores the progressed save, paused:
+	// day, cash, stores, and shelf stock are asserted through the running app.
 	await page.goto('/');
-	await expectRetailMapReady(page);
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	await expectRestoredGameUi(page, {
+		day: 3,
+		cash: 87_654,
+		storeCount: 1,
+		storeTile: fixtureTile,
+		stock: { productId: 'bottled-water', amount: fixtureStock }
+	});
 	const saved = await readAutoSaveGame(page);
 	expect(saved.day).toBe(3);
 	expect(saved.cash).toBe(87_654);
-	expect(getSavedProductStock(getSavedProduct(saved, 'bottled-water'))).toBeGreaterThan(0);
-	const scenarioBefore = await readChallengeSnapshot(page);
+	expect(getSavedProductStock(getSavedProduct(saved, 'bottled-water'))).toBe(fixtureStock);
 
-	// New Game cancel leaves everything unchanged, including storage.
+	// New Game cancel leaves everything unchanged, including storage; the
+	// reload then proves the app still restores the old save.
 	await openSaves(page);
 	const panel = page.getByRole('dialog', { name: /saves/i });
 	await panel.getByRole('button', { name: /^new game$/i }).click();
 	await panel.getByRole('button', { name: /^cancel$/i }).click();
 	await panel.getByRole('button', { name: /^close$/i }).click();
-	await pauseActiveSimulation(page);
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(saved);
+	await page.reload();
+	await expectRestoredGameUi(page, {
+		day: 3,
+		cash: 87_654,
+		storeCount: 1,
+		storeTile: fixtureTile
+	});
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
 	// Confirm New Game: memory-only clear back to the founding screen.
@@ -334,11 +351,25 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
 	// The stored autosave and the scenario store are untouched until founding.
 	expect(await readAutoSaveGame(page)).toEqual(saved);
+	// Reloading BEFORE founding still restores the old save through the app.
+	await page.reload();
+	await expectRestoredGameUi(page, {
+		day: 3,
+		cash: 87_654,
+		storeCount: 1,
+		storeTile: fixtureTile,
+		stock: { productId: 'bottled-water', amount: fixtureStock }
+	});
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
-	// Refound a DIFFERENT shop: the first new founding is what replaces the
-	// old autosave with a fresh day-1 game. Compute a valid grocery anchor on
-	// the same deterministic founding city the route previews.
+	// Confirm again and refound a DIFFERENT shop: the first new founding is
+	// what replaces the old autosave with a fresh day-1 game. Compute a valid
+	// grocery anchor on the same deterministic founding city the route previews.
+	await openSaves(page);
+	const refoundingPanel = page.getByRole('dialog', { name: /saves/i });
+	await refoundingPanel.getByRole('button', { name: /^new game$/i }).click();
+	await refoundingPanel.getByRole('button', { name: /confirm new game/i }).click();
+	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
 	const fallback = createRoutePreviewGame();
 	const groceryPreview = createRetailPlacementPreview({
 		game: null,
@@ -361,13 +392,68 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	expect(refounded).not.toEqual(saved);
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
-	// Reload restores the newly founded shop, not the old save.
+	// Reload restores the newly founded shop through the app UI — the grocery
+	// store, its day, cash, and shelf stock — not merely a record on disk.
 	await page.reload();
-	await expectRetailMapReady(page);
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
-	expect(await readAutoSaveGame(page)).toEqual(refounded);
+	const groceryProduct = refounded.stores[0]!.products[0]!;
+	await expectRestoredGameUi(page, {
+		day: refounded.day,
+		cash: refounded.cash,
+		storeCount: 1,
+		storeTile: { x: Number(anchorParts[2]), y: Number(anchorParts[3]) },
+		stock: { productId: groceryProduct.productId, amount: getSavedProductStock(groceryProduct) }
+	});
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 });
+
+/**
+ * Asserts the restored app game through the real UI after a reload: the day
+ * and cash readouts, the store sprite count on the live map, and — when a
+ * tile and product are given — the shelf stock inside the store detail
+ * modal. Storage reads are never the assertion target here.
+ */
+async function expectRestoredGameUi(
+	page: Page,
+	input: {
+		day: number;
+		cash: number;
+		storeCount: number;
+		storeTile?: { x: number; y: number };
+		stock?: { productId: string; amount: number };
+	}
+): Promise<void> {
+	const canvas = await expectRetailMapReady(page);
+	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	await expect(
+		page.locator('.top-bar').getByLabel(`Day ${input.day}`, { exact: true })
+	).toBeVisible();
+	await expect(page.locator('[aria-label="Cash"]')).toHaveText(
+		`$${input.cash.toLocaleString('en-US')}`
+	);
+	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.storeCount));
+	if (input.stock && input.storeTile) {
+		await expectStoreShelfStock(page, input.storeTile, input.stock);
+	}
+}
+
+/** Reads one product's shelf stock through the store detail modal (real UI). */
+async function expectStoreShelfStock(
+	page: Page,
+	tile: { x: number; y: number },
+	stock: { productId: string; amount: number }
+): Promise<void> {
+	await clickMapTile(page, tile.x, tile.y);
+	const inspector = page.locator('.map-layout .inspector-overlay');
+	await inspector.getByRole('button', { name: /open details/i }).click();
+	const modal = page.locator('[role="dialog"][aria-modal="true"]');
+	await expect(modal).toBeVisible();
+	// The modal opens on the Stock tab by default.
+	await expect(modal.getByTestId(`derived-stock-${stock.productId}`)).toHaveText(
+		String(stock.amount)
+	);
+	await modal.getByRole('button', { name: /close store details/i }).click();
+	await expect(modal).toHaveCount(0);
+}
 
 async function pauseSimulation(page: Page): Promise<void> {
 	const pause = page.getByRole('button', { name: /^pause$/i });
