@@ -415,6 +415,13 @@ export class GameRouteController {
 	 * clobbered by a founding autosave write.
 	 */
 	private sandboxSaveReadStatus: 'unresolved' | 'resolved' | 'failed' = 'unresolved';
+	/**
+	 * The in-flight (or settled) startup initialization, recorded so a save
+	 * retry can sequence behind it instead of racing it: a concurrent retry
+	 * must not create a second repository, and the initial read's verdict
+	 * (resolved/failed) must land before the retry's own read.
+	 */
+	private saveInitialization: Promise<void> | null = null;
 
 	constructor(private readonly options: GameRouteControllerOptions) {}
 
@@ -433,7 +440,16 @@ export class GameRouteController {
 			: this.currentState.sandboxGame;
 	}
 
-	async initializeSaves(): Promise<void> {
+	initializeSaves(): Promise<void> {
+		// Memoized so concurrent callers (page mount, panel initialize, and the
+		// retry below) share one initialization instead of creating parallel
+		// repositories. A failed initialization stays recorded; recovery goes
+		// through `retrySandboxSaveRead`.
+		this.saveInitialization ??= this.runInitializeSaves();
+		return this.saveInitialization;
+	}
+
+	private async runInitializeSaves(): Promise<void> {
 		this.saveRepository = await this.options.createSaveRepository();
 
 		// Initialization is strictly read-only: read/adopt the persisted autosave
@@ -615,6 +631,13 @@ export class GameRouteController {
 	 * The retry never loads a game implicitly and never writes.
 	 */
 	async retrySandboxSaveRead(): Promise<void> {
+		// Sequence behind the startup initialization: a retry racing a pending
+		// initialization must not create a second repository, and the initial
+		// read's verdict must land first so a late initial failure cannot
+		// override the retry's verdict.
+		if (this.saveInitialization) {
+			await this.saveInitialization.catch(() => {});
+		}
 		try {
 			if (!this.saveRepository) {
 				this.saveRepository = await this.options.createSaveRepository();
