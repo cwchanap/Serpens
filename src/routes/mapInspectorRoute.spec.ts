@@ -8,7 +8,8 @@ import { buildRailNetwork, deriveRailSegments } from '$lib/game/rail';
 import {
 	selectRetailInspector,
 	selectIndustryInspector,
-	selectInspectorRailSegments
+	selectInspectorRailSegments,
+	selectInspectorOverlayOpen
 } from './mapInspectorRoute';
 
 const game = createNewGame('convenience', 1);
@@ -85,6 +86,73 @@ describe('industry inspector selection', () => {
 		expect(
 			selectIndustryInspector(built, industryCity, tile.id).selectedIndustryBuilding
 		).toBeNull();
+	});
+});
+
+// The scenario strip clears every inspector overlay (class:inspector-open);
+// the predicate must mirror MapInspectorHost's four render conditions exactly:
+// retail tile, industry/rail tile (both behind the placement gate) and world
+// logistics routes (not placement-gated).
+describe('inspector overlay predicate', () => {
+	const open = {
+		retailSelectedTile: { id: 'tile' },
+		industrySelectedTile: null,
+		selectedLogisticsRoute: null,
+		activeMapView: 'retail',
+		isPlacementActive: false,
+		placementFeedback: null
+	};
+	it.each([
+		['retail tile open', open, true],
+		[
+			'industry tile open',
+			{ ...open, retailSelectedTile: null, industrySelectedTile: { id: 'industry-1' } },
+			true
+		],
+		[
+			'world logistics route open',
+			{
+				...open,
+				retailSelectedTile: null,
+				selectedLogisticsRoute: { route: { id: 'route-1' } },
+				activeMapView: 'world'
+			},
+			true
+		],
+		[
+			'logistics selection outside the world view stays closed',
+			{ ...open, retailSelectedTile: null, selectedLogisticsRoute: { route: { id: 'route-1' } } },
+			false
+		],
+		[
+			'placement mode without feedback suppresses the tile inspectors',
+			{ ...open, isPlacementActive: true },
+			false
+		],
+		[
+			'placement feedback keeps the tile inspectors open',
+			{ ...open, isPlacementActive: true, placementFeedback: 'reserved' },
+			true
+		],
+		[
+			'placement mode does not suppress the world logistics inspector',
+			{
+				...open,
+				retailSelectedTile: null,
+				selectedLogisticsRoute: { route: { id: 'route-1' } },
+				activeMapView: 'world',
+				isPlacementActive: true
+			},
+			true
+		],
+		['nothing selected stays closed', { ...open, retailSelectedTile: null }, false],
+		[
+			'unresolved industry tile id stays closed',
+			{ ...open, retailSelectedTile: null, industrySelectedTile: null },
+			false
+		]
+	])('%s', (_name, input, expected) => {
+		expect(selectInspectorOverlayOpen(input)).toBe(expected);
 	});
 });
 

@@ -54,6 +54,7 @@
 	import SupplyAdvisorHost from './SupplyAdvisorHost.svelte';
 	import ManagementPanelHost from './ManagementPanelHost.svelte';
 	import MapInspectorHost from './MapInspectorHost.svelte';
+	import { selectIndustryInspector, selectInspectorOverlayOpen } from './mapInspectorRoute';
 	import MapSurfaceHost from './MapSurfaceHost.svelte';
 	import { createMapSession } from './mapSession.svelte';
 	import { createRetailInspection } from './retailInspection.svelte';
@@ -244,6 +245,24 @@
 		onManageSupply: (cityId) => management.openStores(cityId),
 		onPlanProduct: (productId) => planner.planProduct(productId)
 	});
+	// Every inspector overlay MapInspectorHost can render — the same four
+	// predicates over the same inputs — so the scenario strip clears exactly
+	// when an overlay covers its band (retail tile, industry/rail tile behind
+	// the placement gate, world logistics route).
+	const inspectorOverlayOpen = $derived(
+		selectInspectorOverlayOpen({
+			retailSelectedTile: retail.selectedTile,
+			industrySelectedTile: selectIndustryInspector(
+				game,
+				session.activeIndustryCity,
+				session.selectedIndustryTileId
+			).selectedIndustryTile,
+			selectedLogisticsRoute: session.selectedLogisticsRoute,
+			activeMapView: session.activeMapView,
+			isPlacementActive: construction.isPlacementModeActive,
+			placementFeedback: construction.placementFeedback
+		})
+	);
 	const saves = createSaveUi({
 		getGame: () => game,
 		getI18n: () => i18n,
@@ -727,11 +746,7 @@
 		</RouteHeader>
 
 		{#if scenarios.showProgress}
-			<div
-				class="scenario-progress"
-				class:inspector-open={retail.selectedTile !== null &&
-					(!construction.isPlacementModeActive || construction.placementFeedback !== null)}
-			>
+			<div class="scenario-progress" class:inspector-open={inspectorOverlayOpen}>
 				<ScenarioProgressHost ui={scenarios} {i18n} />
 			</div>
 		{/if}
@@ -905,14 +920,21 @@
 
 	/* Desktop: the band no longer runs under opaque fixed chrome. It starts
 	   right of the dock column (0.75rem offset + 4.875rem width; 6.75rem is
-	   the guidance card's dock gap) and, while a tile inspector overlay is
-	   open (same inputs MapInspectorHost renders the overlay from, z 10 above
-	   this strip's z 9), ends left of it (right 1rem + width min(400px,
-	   100% - 7rem)) so the strip's title start and details toggle keep their
-	   hit targets alongside the inspector's Close button. World view hides
-	   the dock column, so it drops the dock gap like the guidance card.
-	   Mobile keeps the base geometry: the dock is a bottom bar and the
-	   inspector overlay is bottom-anchored there — no horizontal overlap. */
+	   the guidance card's dock gap) and, while an inspector overlay is open
+	   (class:inspector-open — the same four predicates MapInspectorHost
+	   renders the retail/industry/rail/world-logistics overlays from, z 10
+	   above this strip's z 9), it keeps a guarded inset that ends before the
+	   overlay's left edge: min(desired inset, 100% − dock gap − 15rem) — the
+	   second arm only wins where the side-by-side band would fall below a
+	   usable 15rem (below ~764px), where the base geometry returns and the
+	   strip's right side passes under the overlay until the inspector closes
+	   instead of squeezing into an overflowing sliver. Measured with the
+	   inspector open: 1440 → 916px, 1100 → 576px, 800 → 276px (side-by-side,
+	   hit targets pinned in the scenario e2e), 601 → 240px (fallback, wraps
+	   without horizontal overflow). World view hides the dock column, so it
+	   drops the dock gap like the guidance card. Mobile keeps the base
+	   geometry: the dock is a bottom bar and the inspector overlay is
+	   bottom-anchored there — no horizontal overlap. */
 	@media (min-width: 601px) {
 		.scenario-progress {
 			left: 6.75rem;
@@ -923,7 +945,7 @@
 		}
 
 		.scenario-progress.inspector-open {
-			right: calc(1rem + min(400px, 100% - 7rem));
+			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 6.75rem - 15rem));
 		}
 	}
 
