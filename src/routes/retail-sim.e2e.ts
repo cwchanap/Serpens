@@ -1599,7 +1599,10 @@ const MAP_BOOT_BUDGET = 60_000;
 
 async function expectRetailMapReady(page: Page): Promise<Locator> {
 	const canvas = activeMapCanvas(page);
-	await expect(canvas).toBeVisible();
+	// The map surface mounts with the scene boot (measured 13-40s from page
+	// load on this VM, task-15 boot probe), so visibility carries the same
+	// budget as the first sprite batch instead of the 5s default.
+	await expect(canvas).toBeVisible({ timeout: MAP_BOOT_BUDGET });
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', /\d+/, {
 		timeout: MAP_BOOT_BUDGET
 	});

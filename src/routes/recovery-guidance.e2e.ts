@@ -46,7 +46,11 @@ async function resumeSandboxSave(page: Page, game: GameState): Promise<void> {
 	await page.getByRole('button', { name: /^menu$/i }).click();
 	await page.getByRole('button', { name: /^saves$/i }).click();
 	// Loading a save starts paused, so the state stays put while we look.
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	// Scope to the dialog: the paused control desk also exposes a Resume button.
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog', { name: /saves/i })).toHaveCount(0);
 }
