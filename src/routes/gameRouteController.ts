@@ -155,6 +155,14 @@ export interface GameRouteControllerState {
 	 * without resetting on every ordinary scenario command.
 	 */
 	scenarioRunSyncEpoch: number;
+	/**
+	 * True only while the session's games are startup adoptions (the initialize
+	 * paths' auto-resumed autosave/scenario run): the route pauses the auto-tick
+	 * exactly when such a game first appears. Any explicit user selection
+	 * (direct load, founding, New Game, return-to-sandbox) clears it so direct
+	 * publications keep the clock unpaused.
+	 */
+	startupAdoptedGame: boolean;
 }
 
 export interface MutationAvailability {
@@ -358,7 +366,8 @@ const INITIAL_STATE: GameRouteControllerState = {
 	scenarioCommandPending: false,
 	scenariosReady: false,
 	sandboxSaveRead: 'unresolved',
-	scenarioRunSyncEpoch: 0
+	scenarioRunSyncEpoch: 0,
+	startupAdoptedGame: false
 };
 
 function scenarioError(
@@ -485,7 +494,7 @@ export class GameRouteController {
 		this.sandboxSaveReadStatus = 'resolved';
 		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 		if (!record || this.explicitSandboxSelection || this.currentState.sandboxGame) return;
-		this.patchState({ sandboxGame: record.game });
+		this.patchState({ sandboxGame: record.game, startupAdoptedGame: true });
 	}
 
 	async initializeScenarios(): Promise<void> {
@@ -559,6 +568,9 @@ export class GameRouteController {
 						lastScenarioResult: null,
 						lastScenarioBestUpdated: false,
 						playMode: this.explicitSandboxSelection ? this.currentState.playMode : 'scenario',
+						// A view-visible adoption only when no explicit selection won
+						// the boot race (see the playMode expression above).
+						startupAdoptedGame: !this.explicitSandboxSelection,
 						scenariosReady: true
 					});
 				} else {
@@ -600,7 +612,8 @@ export class GameRouteController {
 			sandboxGame: game,
 			playMode: 'sandbox',
 			scenarioOperationError: null,
-			retryScenarioOperation: null
+			retryScenarioOperation: null,
+			startupAdoptedGame: false
 		});
 		if (cueId) {
 			this.options.playSfx(cueId);
@@ -1130,7 +1143,8 @@ export class GameRouteController {
 		this.patchState({
 			playMode: 'sandbox',
 			scenarioOperationError: null,
-			retryScenarioOperation: null
+			retryScenarioOperation: null,
+			startupAdoptedGame: false
 		});
 	}
 
@@ -1145,7 +1159,7 @@ export class GameRouteController {
 	startNewSandboxGame(): void {
 		if (this.currentState.playMode !== 'sandbox' || !this.currentState.sandboxGame) return;
 		this.explicitSandboxSelection = true;
-		this.patchState({ sandboxGame: null, playMode: 'sandbox' });
+		this.patchState({ sandboxGame: null, playMode: 'sandbox', startupAdoptedGame: false });
 	}
 
 	async abandonScenarioRun(): Promise<GameRouteCommitResult> {

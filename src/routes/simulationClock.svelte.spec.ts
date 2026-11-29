@@ -283,6 +283,20 @@ it(
 );
 
 it(
+	'arms the clock when a direct sandbox load lands on a freshly mounted route',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		const { controller } = await mountRoute();
+		controller.loadSandboxGame(createNewGame('convenience', 20261120));
+		await settle(); // armed (a direct load is an explicit selection, not a startup adoption)
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		vi.advanceTimersByTime(5_000);
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+		await settle();
+	}
+);
+
+it(
 	're-arms with the full interval of the newly selected speed',
 	{ timeout: ROUTE_MOUNT_TIMEOUT },
 	async () => {

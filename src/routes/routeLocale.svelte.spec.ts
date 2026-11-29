@@ -115,6 +115,7 @@ afterEach(async () => {
 	}
 	Reflect.deleteProperty(globalThis.navigator, 'languages');
 	Reflect.deleteProperty(globalThis.navigator, 'language');
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	localStorage.clear();
 });
@@ -147,9 +148,10 @@ it('initializes from the saved preference and changes live without resetting the
 
 	const game = createNewGame('convenience', 20261108);
 	controller.loadSandboxGame(game);
-	// A newly appearing game starts paused (the adoption pause), so the day
-	// clock is already frozen for the locale-switch assertions below.
-	await expect.element(page.getByRole('main')).toHaveAttribute('data-simulation-paused', 'true');
+	// A direct sandbox load arms the clock (only startup adoption auto-pauses —
+	// see startupResumePage.spec). Freeze time for the switch below: the day
+	// must hold regardless of how long the real-timer steps take.
+	vi.useFakeTimers();
 	expect(dayNumber()).toBe(game.day);
 
 	await page.getByTestId('game-menu-trigger').click();
@@ -166,8 +168,9 @@ it('keeps cash-recovery dismissal across locale and game changes and rearms on a
 	const controller = await mountRoute();
 	const lowCash = crisisGame(20261109, -4_000);
 	controller.loadSandboxGame(lowCash);
-	// The adoption pause freezes the day clock immediately.
-	await expect.element(page.getByRole('main')).toHaveAttribute('data-simulation-paused', 'true');
+	// Direct loads arm the clock; freeze time so the frozen day clock cannot
+	// advance while the guidance dismissal is exercised.
+	vi.useFakeTimers();
 	await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
 
 	await page.getByTestId('cash-recovery-dismiss').click();

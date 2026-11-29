@@ -486,12 +486,18 @@
 		if (shouldResetScenarioView(previousScenarioIdentity, identity)) {
 			resetTransientViewState();
 		}
-		// A game appearing while none was active (startup adoption of the
-		// persisted autosave or scenario run, including the very first
-		// publication) starts PAUSED: the pause is part of adopting the game,
-		// never an after-effect of a later save read, so a stalled storage
-		// read cannot let the simulation advance the restored snapshot.
-		if (!hadActiveGame && (state.sandboxGame !== null || state.activeScenarioRun !== null)) {
+		// A game arriving from STARTUP ADOPTION (the initialize paths' auto-resume
+		// of the persisted autosave or scenario run, i.e. before any explicit user
+		// selection) starts PAUSED: the pause is part of adopting the game, never
+		// an after-effect of a later save read, so a stalled storage read cannot
+		// let the simulation advance the restored snapshot. Games published by
+		// explicit actions (direct load, founding, scenario start) keep the
+		// clock unpaused.
+		if (
+			!hadActiveGame &&
+			state.startupAdoptedGame &&
+			(state.sandboxGame !== null || state.activeScenarioRun !== null)
+		) {
 			clock.pause();
 		}
 		previousScenarioIdentity = identity;
