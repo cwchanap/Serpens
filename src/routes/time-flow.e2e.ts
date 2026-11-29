@@ -55,7 +55,11 @@ test('simulation advances automatically at the selected speed and stops while pa
 	await page.goto('/');
 	await page.getByRole('button', { name: /^menu$/i }).click();
 	await page.getByRole('button', { name: /^saves$/i }).click();
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	// Scope to the dialog: the paused control desk also exposes a Resume button.
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 
 	const day = page.locator('.control-desk .day');
 	await expect(day).toHaveText('1');
@@ -84,7 +88,11 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 	await page.goto('/');
 	await page.getByRole('button', { name: /^menu$/i }).click();
 	await page.getByRole('button', { name: /^saves$/i }).click();
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	// Scope to the dialog: the paused control desk also exposes a Resume button.
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 
 	const day = page.locator('.control-desk .day');
 	await expect(day).toHaveText('1');
@@ -218,7 +226,11 @@ test('world view blocks the auto-tick and resumes on return to a playable map', 
 	await page.goto('/');
 	await page.getByRole('button', { name: /^menu$/i }).click();
 	await page.getByRole('button', { name: /^saves$/i }).click();
-	await page.getByRole('button', { name: /^resume$/i }).click();
+	// Scope to the dialog: the paused control desk also exposes a Resume button.
+	await page
+		.getByRole('dialog', { name: /saves/i })
+		.getByRole('button', { name: /^resume$/i })
+		.click();
 
 	const day = page.locator('.control-desk .day');
 	await expect(day).toHaveText('1');
