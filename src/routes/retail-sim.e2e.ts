@@ -591,11 +591,17 @@ async function resumePageClock(page: Page): Promise<void> {
  * own one-advance series. Nested calls share the outermost owner. */
 async function withPausedClock<T>(page: Page, advance: () => Promise<T>): Promise<T> {
 	const ownsClock = !clockPausedPages.has(page);
-	if (ownsClock) await pausePageClock(page);
 	try {
+		// The arm sits inside the try: a rejecting pauseAt can leave the clock
+		// installed-but-running, so the finally below must still attempt the
+		// resume instead of skipping it.
+		if (ownsClock) await pausePageClock(page);
 		return await advance();
 	} finally {
-		if (ownsClock) await resumePageClock(page);
+		// Cleanup is attempted on every path. When the arm failed before any
+		// clock was installed (or the page died), resume itself fails — swallow
+		// that so the arm's original error survives the finally.
+		if (ownsClock) await resumePageClock(page).catch(() => {});
 	}
 }
 
@@ -611,8 +617,11 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 		// callbacks re-arm the render loop on release. The paused state also
 		// keeps the sim's real-time tick timer from re-arming between advances
 		// of a series.
-		await holdMapRenderFrames(page);
 		try {
+			// The hold acquisition sits inside the try so the release below is
+			// attempted on every path — release is a no-op unless a hold is
+			// actually installed.
+			await holdMapRenderFrames(page);
 			await pauseActiveSimulation(page);
 			const day = page.locator('.control-desk .day');
 			const label = (await day.textContent()) ?? '';
@@ -1688,13 +1697,21 @@ async function settleMapCamera(page: Page): Promise<void> {
 				'data-map-zoom'
 			].map((name) => canvas.getAttribute(name));
 		});
-		// Every camera attribute must EXIST and be non-empty before the
-		// stability comparison: a canvas that has not booted its scene yet
-		// reports missing attributes, which is not a settled camera. Exhaustion
-		// fails the test instead of falling through to a blind click.
+		// Every camera attribute must EXIST, be finite numeric and carry a
+		// positive view width/height/zoom before the stability comparison: a
+		// canvas that has not booted its scene yet reports missing attributes,
+		// and a booting scene can report stable "NaN" or a zero-dimension
+		// view — none of that is a settled camera. Exhaustion fails the test
+		// instead of falling through to a blind click.
 		if (
 			attrs !== null &&
-			attrs.every((value) => typeof value === 'string' && value.length > 0) &&
+			attrs.every((value) => {
+				const numeric = Number(value);
+				return value !== null && value.length > 0 && Number.isFinite(numeric);
+			}) &&
+			Number(attrs[2]) > 0 &&
+			Number(attrs[3]) > 0 &&
+			Number(attrs[6]) > 0 &&
 			attrs.join(',') === prev
 		) {
 			return;
@@ -3565,6 +3582,48 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await panel.getByRole('button', { name: /create route/i }).click();
 	await expect(panel.getByRole('status')).toContainText(/route created/i);
 	await panel.getByRole('button', { name: /close logistics/i }).click();
+
+	// World-view strip pin (fix round 3): the world map hides the dock, so the
+	// strip's inspector-open guard must use the REAL available width and end
+	// the strip at the route inspector's left edge — the dock-based fallback
+	// put 44px of strip under the overlay at 720px although 292px were clear.
+	// Selecting the route on the world map opens the world logistics route
+	// inspector, and the selection survives the viewport resize, so the
+	// inspector stays open through the pin.
+	await openMapMenuItem(page, /world map/i);
+	const worldRouteButton = page.getByRole('button', {
+		name: /industry city to breadbasket basin/i
+	});
+	await worldRouteButton.focus();
+	await worldRouteButton.press('Enter');
+	const worldRouteInspector = page.getByRole('dialog', { name: /logistics route inspector/i });
+	await expect(worldRouteInspector).toBeVisible();
+	await page.setViewportSize({ width: 720, height: 900 });
+	const worldRects = await page.evaluate(() => {
+		const strip = document.querySelector('.scenario-progress')?.getBoundingClientRect();
+		const overlay = document.querySelector('.inspector-overlay')?.getBoundingClientRect();
+		return { stripRight: strip?.right ?? null, overlayLeft: overlay?.left ?? null };
+	});
+	expect(worldRects.stripRight).not.toBeNull();
+	expect(worldRects.overlayLeft).not.toBeNull();
+	expect(worldRects.stripRight!).toBeLessThanOrEqual(worldRects.overlayLeft! + 0.5);
+	expect(
+		await challengeStatus(page)
+			.locator('strong')
+			.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				const hit = document.elementFromPoint(box.x + 2, box.y + box.height / 2);
+				return el === hit || (hit !== null && el.contains(hit));
+			})
+	).toBe(true);
+	await expectOwnsHitTarget(worldRouteInspector.getByRole('button', { name: /close/i }));
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await worldRouteInspector.getByRole('button', { name: /close/i }).click();
+	await expect(worldRouteInspector).toHaveCount(0);
+	// The time cluster only renders on a city map, so the advance legs below
+	// need the retail view back (house pattern from the event-modifier walk).
+	await openMapMenuItem(page, /retail city map/i);
+	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 
 	await advanceChallengeDay(page);
 	await advanceChallengeDay(page);
