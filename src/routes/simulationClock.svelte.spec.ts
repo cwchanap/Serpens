@@ -3,11 +3,18 @@ import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { DEFAULT_AUDIO_PREFERENCES } from '$lib/audio/audioPreferences';
 import { createNewGame } from '$lib/game/state';
+import { simulateDay } from '$lib/game/simulateDay';
+import type { GameState } from '$lib/game/types';
 import { createBrowserSaveRepository } from '$lib/persistence/browserSaveRepository';
+import type { SaveRepository } from '$lib/persistence/saveRepository';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { createBrowserScenarioRepository } from '$lib/persistence/browserScenarioRepository';
+import { createScenarioMemoryRepository } from '$lib/persistence/scenarioMemoryRepository';
+import type { ScenarioRepository } from '$lib/persistence/scenarioRepository';
+import { runRecord, snapshot } from '$lib/persistence/scenarioRepository.testUtils';
 import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
 import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
+import { startScenario } from '$lib/scenarios/runtime';
 import RetailSimulationPage from './+page.svelte';
 import { createSimulationClock } from './simulationClock.svelte';
 import type {
@@ -94,6 +101,54 @@ function scenarioRepository() {
 	return createBrowserScenarioRepository(mapStorage(), resolveScenarioDefinition);
 }
 
+/** Past the sandbox opening window (8 reports) with the given cash position. */
+function crisisGame(seed: number, cash: number): GameState {
+	let game: GameState = createNewGame('convenience', seed);
+	for (let day = 0; day < 8; day += 1) game = simulateDay(game);
+	return { ...game, cash };
+}
+
+/** A memory scenario repository seeded with an active first-profit run. */
+function seedActiveScenarioRun(): ScenarioRepository {
+	const definition = resolveScenarioDefinition({ scenarioId: 'first-profit', version: 1 });
+	if (!definition) throw new Error('first-profit definition missing from catalog');
+	const started = startScenario(definition, definition.officialSeed);
+	if (!started.ok) throw new Error('fixture scenario start failed');
+	const run = started.value;
+	return createScenarioMemoryRepository(
+		snapshot({ [run.definition.scenarioId]: runRecord(run, 3) })
+	);
+}
+
+/** Delegates to `base`, holding the save summary read behind `gate`. */
+function gatedSaveSummary(base: SaveRepository, gate: Deferred<void>): SaveRepository {
+	return {
+		getSummary: () => gate.promise.then(() => base.getSummary()),
+		getAutoSave: () => base.getAutoSave(),
+		saveAuto: (game) => base.saveAuto(game),
+		createManualSlot: (name, game) => base.createManualSlot(name, game),
+		overwriteManualSlot: (slotId, name, game) => base.overwriteManualSlot(slotId, name, game),
+		loadManualSlot: (slotId) => base.loadManualSlot(slotId),
+		deleteManualSlot: (slotId) => base.deleteManualSlot(slotId)
+	};
+}
+
+/** Delegates to `base`, holding the scenario summary read behind `gate`. */
+function gatedScenarioSummary(base: ScenarioRepository, gate: Deferred<void>): ScenarioRepository {
+	return {
+		getSummary: () => gate.promise.then(() => base.getSummary()),
+		loadActiveRun: (scenarioId) => base.loadActiveRun(scenarioId),
+		loadActiveRunWithRevision: (scenarioId) => base.loadActiveRunWithRevision(scenarioId),
+		saveActiveRun: (run, options) => base.saveActiveRun(run, options),
+		removeActiveRun: (scenarioId, options) => base.removeActiveRun(scenarioId, options),
+		commitTerminalRun: (run, options) => base.commitTerminalRun(run, options)
+	};
+}
+
+function gameMenuExpanded(): string {
+	return page.getByTestId('game-menu-trigger').element().getAttribute('aria-expanded') ?? 'false';
+}
+
 type MountedRoute = ReturnType<typeof render>;
 
 const ROUTE_MOUNT_TIMEOUT = 120_000;
@@ -106,18 +161,32 @@ async function settle(steps = 4): Promise<void> {
 	}
 }
 
-async function mountRoute(): Promise<{ view: MountedRoute; controller: GameRouteController }> {
-	vi.mocked(createSaveRepository).mockResolvedValue(saveRepository());
-	vi.mocked(createScenarioRepository).mockResolvedValue(scenarioRepository());
+async function mountRoute(repositories?: {
+	saveRepository?: SaveRepository;
+	scenarioRepository?: ScenarioRepository;
+}): Promise<{ view: MountedRoute; controller: GameRouteController }> {
+	vi.mocked(createSaveRepository).mockResolvedValue(
+		repositories?.saveRepository ?? saveRepository()
+	);
+	vi.mocked(createScenarioRepository).mockResolvedValue(
+		repositories?.scenarioRepository ?? scenarioRepository()
+	);
 	// Render and settle under real timers (scenario init, renderer boot),
 	// then freeze time before any clock input is driven. Freezing earlier
 	// would make the first fake advance fire the whole boot timer backlog.
 	const view = render(RetailSimulationPage);
 	mounted = view;
 	// Manual polling with real timers: scenario init resolves via microtasks
-	// plus at most a few real ticks.
-	for (let i = 0; i < 100 && !harness.controllers.at(-1)!.controller.state.scenariosReady; i += 1) {
-		await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+	// plus at most a few real ticks. A gated scenario repository keeps
+	// scenariosReady pending, so the wait is skipped for it.
+	if (!repositories?.scenarioRepository) {
+		for (
+			let i = 0;
+			i < 100 && !harness.controllers.at(-1)!.controller.state.scenariosReady;
+			i += 1
+		) {
+			await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+		}
 	}
 	await new Promise((resolve) => globalThis.setTimeout(resolve, 250));
 	vi.useFakeTimers();
@@ -293,6 +362,71 @@ it(
 		vi.advanceTimersByTime(5_000);
 		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
 		await settle();
+	}
+);
+
+it(
+	'keeps the armed clock and dismissed guidance when a stalled save summary releases after a direct load',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		// Empty autosave (nothing to adopt); the save SUMMARY read stalls past
+		// the direct load below, so save initialization finishes late.
+		const summaryGate = deferred<void>();
+		const { controller } = await mountRoute({
+			saveRepository: gatedSaveSummary(saveRepository(), summaryGate)
+		});
+		// The direct load owns the view: armed, cash crisis guidance dismissible.
+		controller.loadSandboxGame(crisisGame(20261121, -4_000));
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
+		await page.getByTestId('cash-recovery-dismiss').click();
+		await settle();
+		await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
+
+		// The summary read releases: initialization finishing must NOT run the
+		// startup load reset (pause + guidance re-arm) on a game it never
+		// adopted.
+		summaryGate.resolve();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
+		vi.advanceTimersByTime(5_000);
+		await settle();
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+	}
+);
+
+it(
+	'keeps the sandbox view armed when a late scenario initialization only stages the run for the catalog',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		// Empty autosave (no adoption); the scenario summary read stalls, so the
+		// startup staging happens after the explicit sandbox load below.
+		const summaryGate = deferred<void>();
+		const { controller } = await mountRoute({
+			scenarioRepository: gatedScenarioSummary(seedActiveScenarioRun(), summaryGate)
+		});
+		controller.loadSandboxGame(createNewGame('convenience', 20261122));
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		// The open game menu is view state the staging publish must not reset.
+		await page.getByTestId('game-menu-trigger').click();
+		await settle();
+		expect(gameMenuExpanded()).toBe('true');
+
+		summaryGate.resolve();
+		await settle();
+		// The staged run is catalog state only: no view reset (menu stays open,
+		// clock stays armed for the visible sandbox).
+		expect(gameMenuExpanded()).toBe('true');
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		await settle();
+		expect(gameMenuExpanded()).toBe('false');
+		vi.advanceTimersByTime(5_000);
+		await settle();
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
 	}
 );
 

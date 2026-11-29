@@ -53,7 +53,21 @@ async function mountRoute(): Promise<GameRouteController> {
 	mounted = render(RetailSimulationPage);
 	await expect.poll(() => vi.mocked(createSaveUi).mock.calls.length).toBeGreaterThan(0);
 	const options = vi.mocked(createSaveUi).mock.calls.at(-1)![0];
-	return options.commands as GameRouteController;
+	const controller = options.commands as GameRouteController;
+	// Settle startup (scenario init, renderer boot) before the test drives the
+	// page: no fake timers, so no pending boot frame can be stranded.
+	for (let i = 0; i < 100 && !controller.state.scenariosReady; i += 1) {
+		await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+	}
+	await new Promise((resolve) => globalThis.setTimeout(resolve, 250));
+	return controller;
+}
+
+/** Freezes the day clock deterministically: the Space pause shortcut cancels
+ * the armed auto-tick timer, so later steps cannot advance the day. */
+async function pauseViaSpaceShortcut(): Promise<void> {
+	window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+	await expect.element(page.getByRole('main')).toHaveAttribute('data-simulation-paused', 'true');
 }
 
 /** Shadows navigator.language / navigator.languages for one test; deleted again in afterEach. */
@@ -115,7 +129,6 @@ afterEach(async () => {
 	}
 	Reflect.deleteProperty(globalThis.navigator, 'languages');
 	Reflect.deleteProperty(globalThis.navigator, 'language');
-	vi.useRealTimers();
 	vi.restoreAllMocks();
 	localStorage.clear();
 });
@@ -141,52 +154,60 @@ it('includes navigator.language when it is absent from navigator.languages', asy
 	await expect.poll(() => document.documentElement.lang).toBe('ja');
 });
 
-it('initializes from the saved preference and changes live without resetting the game', async () => {
-	localStorage.setItem(LANGUAGE_PREFERENCE_STORAGE_KEY, 'zh-Hant');
-	const controller = await mountRoute();
-	await expect.poll(() => document.documentElement.lang).toBe('zh-Hant');
+it(
+	'initializes from the saved preference and changes live without resetting the game',
+	{ timeout: 60_000 },
+	async () => {
+		localStorage.setItem(LANGUAGE_PREFERENCE_STORAGE_KEY, 'zh-Hant');
+		const controller = await mountRoute();
+		await expect.poll(() => document.documentElement.lang).toBe('zh-Hant');
 
-	const game = createNewGame('convenience', 20261108);
-	controller.loadSandboxGame(game);
-	// A direct sandbox load arms the clock (only startup adoption auto-pauses —
-	// see startupResumePage.spec). Freeze time for the switch below: the day
-	// must hold regardless of how long the real-timer steps take.
-	vi.useFakeTimers();
-	expect(dayNumber()).toBe(game.day);
+		const game = createNewGame('convenience', 20261108);
+		controller.loadSandboxGame(game);
+		// A direct sandbox load arms the clock (only startup adoption auto-pauses —
+		// see startupResumePage.spec). Pause through the Space shortcut so the day
+		// must hold regardless of how long the switch steps take.
+		await pauseViaSpaceShortcut();
+		expect(dayNumber()).toBe(game.day);
 
-	await page.getByTestId('game-menu-trigger').click();
-	await page.getByTestId('language-selector').selectOptions('ja');
-	await expect.poll(() => document.documentElement.lang).toBe('ja');
-	expect(localStorage.getItem(LANGUAGE_PREFERENCE_STORAGE_KEY)).toBe('ja');
+		await page.getByTestId('game-menu-trigger').click();
+		await page.getByTestId('language-selector').selectOptions('ja');
+		await expect.poll(() => document.documentElement.lang).toBe('ja');
+		expect(localStorage.getItem(LANGUAGE_PREFERENCE_STORAGE_KEY)).toBe('ja');
 
-	// The locale change re-renders copy but never resets the loaded game.
-	expect(dayNumber()).toBe(game.day);
-	expect(page.getByRole('main').element().getAttribute('data-play-mode')).toBe('sandbox');
-});
+		// The locale change re-renders copy but never resets the loaded game.
+		expect(dayNumber()).toBe(game.day);
+		expect(page.getByRole('main').element().getAttribute('data-play-mode')).toBe('sandbox');
+	}
+);
 
-it('keeps cash-recovery dismissal across locale and game changes and rearms on a new crisis kind', async () => {
-	const controller = await mountRoute();
-	const lowCash = crisisGame(20261109, -4_000);
-	controller.loadSandboxGame(lowCash);
-	// Direct loads arm the clock; freeze time so the frozen day clock cannot
-	// advance while the guidance dismissal is exercised.
-	vi.useFakeTimers();
-	await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
+it(
+	'keeps cash-recovery dismissal across locale and game changes and rearms on a new crisis kind',
+	{ timeout: 60_000 },
+	async () => {
+		const controller = await mountRoute();
+		const lowCash = crisisGame(20261109, -4_000);
+		controller.loadSandboxGame(lowCash);
+		// Direct loads arm the clock; pause through the Space shortcut so the day
+		// clock cannot advance while the guidance dismissal is exercised.
+		await pauseViaSpaceShortcut();
+		await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
 
-	await page.getByTestId('cash-recovery-dismiss').click();
-	await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
+		await page.getByTestId('cash-recovery-dismiss').click();
+		await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
 
-	// A locale change keeps the dismissal (it must not reset anything).
-	await page.getByTestId('game-menu-trigger').click();
-	await page.getByTestId('language-selector').selectOptions('ja');
-	await expect.poll(() => document.documentElement.lang).toBe('ja');
-	await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
+		// A locale change keeps the dismissal (it must not reset anything).
+		await page.getByTestId('game-menu-trigger').click();
+		await page.getByTestId('language-selector').selectOptions('ja');
+		await expect.poll(() => document.documentElement.lang).toBe('ja');
+		await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
 
-	// A replaced game object with the same crisis kind stays dismissed.
-	controller.loadSandboxGame({ ...lowCash, cash: lowCash.cash - 1 });
-	await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
+		// A replaced game object with the same crisis kind stays dismissed.
+		controller.loadSandboxGame({ ...lowCash, cash: lowCash.cash - 1 });
+		await expect.element(page.getByTestId('cash-recovery-guidance')).not.toBeInTheDocument();
 
-	// A different primitive crisis kind re-arms the card.
-	controller.loadSandboxGame(missedPaymentGame(lowCash));
-	await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
-});
+		// A different primitive crisis kind re-arms the card.
+		controller.loadSandboxGame(missedPaymentGame(lowCash));
+		await expect.element(page.getByTestId('cash-recovery-guidance')).toBeVisible();
+	}
+);

@@ -84,6 +84,9 @@
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
 	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
+	// Mirror of the controller's startup-adoption flag: true only while the
+	// visible game is one the initialize paths auto-adopted at startup.
+	let startupAdoptedGame = $state(false);
 	// The latest accepted-change batch for map feedback. Only the route's accepted-change
 	// observer replaces it; loads and adoptions never do.
 	let mapActivity = $state<MapActivityBatch>({ seq: 0, activities: [] });
@@ -392,9 +395,12 @@
 			// An automatically restored sandbox starts paused (same contract as a
 			// manual load) so the player reviews the state before time flows. A
 			// scenario adopted at startup already pauses through the identity reset.
+			// The startup view reset belongs to the game THIS initialization
+			// adopted: a direct load or founding that landed while the reads were
+			// pending owns its already-armed view and must not be reset here.
 			// This must run BEFORE the ui-comparison selection below: the reset
 			// clears selections, and the read-only founding-tile highlight lands last.
-			if (playMode === 'sandbox' && game !== null) {
+			if (startupAdoptedGame && playMode === 'sandbox' && game !== null) {
 				resetViewStateAfterLoad();
 			}
 			if (
@@ -473,14 +479,18 @@
 		scenarioCommandPending = state.scenarioCommandPending;
 		scenariosReady = state.scenariosReady;
 		sandboxSaveRead = state.sandboxSaveRead;
+		startupAdoptedGame = state.startupAdoptedGame;
 		scenarios.clearFallbackError();
 		if (state.playMode === 'sandbox') {
 			scenarios.clearEvidence();
 		}
+		// The identity tracks the VIEW's scenario context: a run staged for the
+		// catalog while an explicit sandbox selection owns the view (sandbox
+		// playMode) is not part of it, so its staging publish cannot differ.
 		const identity: ScenarioRouteIdentity = {
 			playMode: state.playMode,
-			runId: state.activeScenarioRun?.runId ?? null,
-			status: state.activeScenarioRun?.status ?? null,
+			runId: state.playMode === 'scenario' ? (state.activeScenarioRun?.runId ?? null) : null,
+			status: state.playMode === 'scenario' ? (state.activeScenarioRun?.status ?? null) : null,
 			scenarioRunSyncEpoch: state.scenarioRunSyncEpoch
 		};
 		if (shouldResetScenarioView(previousScenarioIdentity, identity)) {

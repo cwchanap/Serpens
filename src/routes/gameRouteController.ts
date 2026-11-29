@@ -160,7 +160,9 @@ export interface GameRouteControllerState {
 	 * paths' auto-resumed autosave/scenario run): the route pauses the auto-tick
 	 * exactly when such a game first appears. Any explicit user selection
 	 * (direct load, founding, New Game, return-to-sandbox) clears it so direct
-	 * publications keep the clock unpaused.
+	 * publications keep the clock unpaused, and every publish that leaves no
+	 * game at all clears it too — a stale flag would pause the next game an
+	 * explicit action (e.g. founding after abandoning an adopted run) publishes.
 	 */
 	startupAdoptedGame: boolean;
 }
@@ -562,7 +564,7 @@ export class GameRouteController {
 					// catalog). Automatic sandbox adoption does not set the flag,
 					// so a normal startup with both saves resumes the challenge
 					// regardless of which initializer won the boot race.
-					this.adoptExternalScenarioRun({
+					const stagedPatch = {
 						activeScenarioRun: stagedRun,
 						activeScenarioRevision: stagedRevision,
 						lastScenarioResult: null,
@@ -572,7 +574,15 @@ export class GameRouteController {
 						// the boot race (see the playMode expression above).
 						startupAdoptedGame: !this.explicitSandboxSelection,
 						scenariosReady: true
-					});
+					};
+					if (this.explicitSandboxSelection) {
+						// Catalog-only staging: the explicit sandbox selection owns
+						// the view, so this publish must not reset it — no sync-epoch
+						// bump, which is the route synchronizer's reset signal.
+						this.patchState(stagedPatch);
+					} else {
+						this.adoptExternalScenarioRun(stagedPatch);
+					}
 				} else {
 					// The re-read returned no record: the run was removed between
 					// the summary read and this re-read (another tab abandoned it,
@@ -583,7 +593,8 @@ export class GameRouteController {
 					this.patchState({
 						scenariosReady: true,
 						activeScenarioRun: null,
-						activeScenarioRevision: null
+						activeScenarioRevision: null,
+						startupAdoptedGame: false
 					});
 				}
 			} else {
@@ -593,7 +604,8 @@ export class GameRouteController {
 				this.patchState({
 					scenariosReady: true,
 					activeScenarioRun: null,
-					activeScenarioRevision: null
+					activeScenarioRevision: null,
+					startupAdoptedGame: false
 				});
 			}
 		} catch {
@@ -1768,7 +1780,10 @@ export class GameRouteController {
 	 * publishes (which preserve `runId`/`status` and must NOT reset transient
 	 * view state). Use this instead of `patchState` whenever the patch sets
 	 * `activeScenarioRun` to a snapshot not produced by this tab's own
-	 * `executeScenarioCommand`/lifecycle transition.
+	 * `executeScenarioCommand`/lifecycle transition. Exception: catalog-only
+	 * startup staging while an explicit sandbox selection owns the view goes
+	 * through plain `patchState` (see `initializeScenarios`) — no reset is
+	 * wanted for a publish the view never sees.
 	 */
 	private adoptExternalScenarioRun(patch: Partial<GameRouteControllerState>): void {
 		this.scenarioRunSyncEpoch += 1;
@@ -1811,7 +1826,12 @@ export class GameRouteController {
 			lastScenarioResult: outcome.terminalResult,
 			lastScenarioBestUpdated: outcome.bestUpdated,
 			scenarioOperationError: null,
-			retryScenarioOperation: null
+			retryScenarioOperation: null,
+			// A terminal outcome that cleared the active entry ends any startup
+			// adoption — with no visible game left, a stale flag would pause the
+			// next appearing game (e.g. a founding) that no initialization ever
+			// adopted.
+			...(outcome.activeRun === null ? { startupAdoptedGame: false } : {})
 		});
 	}
 
