@@ -14,7 +14,7 @@ import type { ScenarioRepository } from '$lib/persistence/scenarioRepository';
 import { runRecord, snapshot } from '$lib/persistence/scenarioRepository.testUtils';
 import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
 import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
-import { startScenario } from '$lib/scenarios/runtime';
+import { evaluateScenario, startScenario } from '$lib/scenarios/runtime';
 import RetailSimulationPage from './+page.svelte';
 import { createSimulationClock } from './simulationClock.svelte';
 import type {
@@ -427,6 +427,144 @@ it(
 		vi.advanceTimersByTime(5_000);
 		await settle();
 		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+	}
+);
+
+it(
+	'keeps the founded view armed when a stalled save summary releases after founding over an adopted sandbox',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		// The autosave EXISTS (startup adoption stages it and pauses the route);
+		// the save SUMMARY read stalls past the founding below, so save
+		// initialization finishes late.
+		const summaryGate = deferred<void>();
+		const withAutosave = saveRepository();
+		await withAutosave.saveAuto(createNewGame('convenience', 42));
+		const { controller } = await mountRoute({
+			saveRepository: gatedSaveSummary(withAutosave, summaryGate)
+		});
+		// The adopted autosave owns the route: visible and paused.
+		expect(controller.state.sandboxGame).not.toBeNull();
+		expect(mainAttribute('data-simulation-paused')).toBe('true');
+
+		// Founding replaces the adopted game while the summary read is pending.
+		const founding = await controller.foundStore({
+			archetypeId: 'convenience',
+			city: controller.state.sandboxGame!.cities[0]!,
+			tileId: 'harbor-city-1-1',
+			seed: 123
+		});
+		expect(founding.status).toBe('sandbox-committed');
+		await settle();
+		// The founding starts paused (the adopted game it replaced was paused);
+		// resuming it is the player's explicit choice.
+		await page.getByRole('button', { name: 'Resume', exact: true }).click();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		// A fresh founding shows its opening guidance; dismissing it is founding
+		// view state the late initialization must not undo.
+		await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+		await page.getByTestId('opening-guidance-dismiss').click();
+		await settle();
+		await expect.element(page.getByTestId('opening-guidance')).not.toBeInTheDocument();
+
+		// The summary read releases: initialization finishing must NOT run the
+		// startup load reset (pause + guidance re-arm) on the freshly founded
+		// game it never adopted.
+		summaryGate.resolve();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		await expect.element(page.getByTestId('opening-guidance')).not.toBeInTheDocument();
+		vi.advanceTimersByTime(5_000);
+		await settle();
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+	}
+);
+
+it(
+	'resets the resumed-run view when a retry adopts a newer snapshot of the same run',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		// First scenario summary read stalls then fails (retry offered); the
+		// retry's own summary read stalls past the resume below.
+		const base = seedActiveScenarioRun();
+		let summaryCalls = 0;
+		const firstReadGate = deferred<void>();
+		const retryGate = deferred<void>();
+		const failingThenGatedScenarioRepository: ScenarioRepository = {
+			getSummary: () => {
+				summaryCalls += 1;
+				if (summaryCalls === 1) {
+					return firstReadGate.promise.then(() => {
+						throw new Error('storage read failed');
+					});
+				}
+				return retryGate.promise.then(() => base.getSummary());
+			},
+			loadActiveRun: (scenarioId) => base.loadActiveRun(scenarioId),
+			loadActiveRunWithRevision: (scenarioId) => base.loadActiveRunWithRevision(scenarioId),
+			saveActiveRun: (run, options) => base.saveActiveRun(run, options),
+			removeActiveRun: (scenarioId, options) => base.removeActiveRun(scenarioId, options),
+			commitTerminalRun: (run, options) => base.commitTerminalRun(run, options)
+		};
+		const { controller } = await mountRoute({
+			scenarioRepository: failingThenGatedScenarioRepository
+		});
+		// An explicit sandbox selection owns the view while initialization is
+		// still pending.
+		controller.loadSandboxGame(createNewGame('convenience', 20261123));
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+
+		// The read fails: the catalog retry is offered, and the player triggers
+		// it (the retry is now pending on its own summary read).
+		firstReadGate.resolve();
+		await settle();
+		const retry = controller.state.retryScenarioOperation;
+		expect(retry).not.toBeNull();
+		void retry!();
+		await settle();
+
+		// While the retry is pending, the player resumes the run: scenario mode
+		// adopts it (view reset pauses the clock), then the player resumes time.
+		const resume = await controller.resumeScenarioRun('first-profit');
+		expect(resume.status).toBe('committed');
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('true');
+		await page.getByRole('button', { name: 'Resume', exact: true }).click();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+
+		// Another tab advances the SAME run (same runId, same status) while the
+		// retry is in flight: the codec requires the evaluation to track the
+		// advanced embedded game.
+		const displayed = (await base.loadActiveRun('first-profit'))!;
+		const advancedGame = simulateDay(displayed.game);
+		await base.saveActiveRun({
+			...displayed,
+			game: advancedGame,
+			evaluation: evaluateScenario(
+				resolveScenarioDefinition(displayed.definition)!,
+				advancedGame,
+				false
+			)
+		});
+
+		// The open game menu is view state an adoption reset must clear.
+		await page.getByTestId('game-menu-trigger').click();
+		await settle();
+		expect(gameMenuExpanded()).toBe('true');
+
+		// The retry resolves: adopting a newer snapshot of the DISPLAYED run is
+		// not catalog-only staging — it must reset the view (menu closed, clock
+		// paused) even though the earlier sandbox selection was explicit.
+		retryGate.resolve();
+		await settle();
+		expect(gameMenuExpanded()).toBe('false');
+		expect(mainAttribute('data-simulation-paused')).toBe('true');
+		vi.advanceTimersByTime(5_000);
+		await settle();
+		expect(harness.advanceDay).not.toHaveBeenCalled();
 	}
 );
 

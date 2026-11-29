@@ -305,6 +305,12 @@ interface RouteGameMutation {
 	scenarioCommand?: ScenarioCommand;
 	cueId?: SfxCueId;
 	allowMissingSandboxGame?: boolean;
+	/**
+	 * Explicit user founding: clears `startupAdoptedGame` in the SAME publish
+	 * so a save read still pending at founding cannot later reset the founded
+	 * view as if it had adopted it.
+	 */
+	clearsStartupAdoption?: boolean;
 }
 
 function normalizeRouteTransition(
@@ -575,10 +581,13 @@ export class GameRouteController {
 						startupAdoptedGame: !this.explicitSandboxSelection,
 						scenariosReady: true
 					};
-					if (this.explicitSandboxSelection) {
-						// Catalog-only staging: the explicit sandbox selection owns
-						// the view, so this publish must not reset it — no sync-epoch
-						// bump, which is the route synchronizer's reset signal.
+					if (this.explicitSandboxSelection && this.currentState.playMode === 'sandbox') {
+						// Catalog-only staging: an explicit sandbox selection still owns
+						// the view (playMode is sandbox at publish time), so this publish
+						// must not reset it — no sync-epoch bump, which is the route
+						// synchronizer's reset signal. A scenario-mode publish (e.g. a
+						// retry re-adopting a newer snapshot of the resumed run) is
+						// view-visible and bumps as any external adoption.
 						this.patchState(stagedPatch);
 					} else {
 						this.adoptExternalScenarioRun(stagedPatch);
@@ -1322,6 +1331,7 @@ export class GameRouteController {
 		}
 		const founding = this.commitMutation({
 			allowMissingSandboxGame: true,
+			clearsStartupAdoption: true,
 			transition: () =>
 				createFoundingGameAtTile({
 					archetypeId: input.archetypeId,
@@ -1922,7 +1932,12 @@ export class GameRouteController {
 			const result = runImmediateSandboxOperation({
 				current: this.currentState.sandboxGame,
 				transition: () => claimedGame,
-				publish: (sandboxGame) => this.patchState({ sandboxGame }),
+				publish: (sandboxGame) =>
+					this.patchState(
+						request.clearsStartupAdoption
+							? { sandboxGame, startupAdoptedGame: false }
+							: { sandboxGame }
+					),
 				autosave: (game) => {
 					void this.saveAuto(game);
 				},
