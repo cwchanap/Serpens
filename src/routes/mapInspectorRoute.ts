@@ -33,6 +33,30 @@ export function selectIndustryInspector(
 	return { selectedIndustryTile, selectedIndustryBuilding };
 }
 
+/**
+ * Mirrors MapInspectorHost's four overlay predicates: whether any inspector
+ * overlay is rendered — the retail tile inspector and the industry/rail tile
+ * inspectors (both suppressed by active placement without feedback), plus the
+ * world logistics route inspector (not placement-gated). Consumers that lay
+ * out chrome around the overlays (the scenario strip) must derive the flag
+ * from the same inputs so they clear exactly when an overlay renders.
+ */
+export function selectInspectorOverlayOpen(input: {
+	retailSelectedTile: unknown;
+	industrySelectedTile: unknown;
+	selectedLogisticsRoute: unknown;
+	activeMapView: string;
+	isPlacementActive: boolean;
+	placementFeedback: unknown;
+}): boolean {
+	const placementGate = !input.isPlacementActive || input.placementFeedback !== null;
+	return Boolean(
+		(input.retailSelectedTile !== null && placementGate) ||
+		(input.industrySelectedTile !== null && placementGate) ||
+		(input.activeMapView === 'world' && input.selectedLogisticsRoute !== null)
+	);
+}
+
 /** Selection uses cached segments; it must never rebuild the city's rail network. */
 export function selectInspectorRailSegments(
 	city: IndustryCity,
