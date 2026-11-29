@@ -150,7 +150,7 @@ function productReport(
 
 describe('StoreStockTable', () => {
 	it('renders product stock rows with fixed cost and latest report demand', async () => {
-		expect.assertions(13);
+		expect.assertions(14);
 
 		render(StoreStockTable, {
 			i18n: createI18n('en'),
@@ -184,6 +184,11 @@ describe('StoreStockTable', () => {
 		await expect.element(page.getByTestId('shelf-price-bottled-water')).toHaveTextContent('$5');
 		await expect.element(page.getByTestId('effective-price-bottled-water')).toHaveTextContent('$5');
 		await expect.element(page.getByTestId('gross-margin-bottled-water')).toHaveTextContent('$24');
+		// The live per-product stock status is addressable so live UI parity
+		// walks can assert it directly (HPA-1199 UAT: LATEST/at-risk status).
+		await expect
+			.element(page.getByTestId('stock-status-bottled-water'))
+			.toHaveTextContent('Healthy');
 	});
 
 	it('sends an explicit brand update without changing the shelf-price callback', async () => {

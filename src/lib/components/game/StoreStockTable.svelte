@@ -483,7 +483,7 @@
 							>
 								{pressureLabel(product.productId, report, pressureKind)}
 							</span>
-							<div class="stock-status">
+							<div class="stock-status" data-testid={`stock-status-${product.productId}`}>
 								{localizeStockStatus(
 									getStoreProductStatus(product, stockContexts.get(product.productId)),
 									i18n
