@@ -932,7 +932,10 @@
 	   inspector open: 1440 → 916px, 1100 → 576px, 800 → 276px (side-by-side,
 	   hit targets pinned in the scenario e2e), 601 → 240px (fallback, wraps
 	   without horizontal overflow). World view hides the dock column, so it
-	   drops the dock gap like the guidance card. Mobile keeps the base
+	   drops the dock gap like the guidance card — including in the guard,
+	   whose world arm ends the strip at the overlay's left edge with the REAL
+	   available width (720px → 292px band, no overlap; the dock-based guard
+	   left 44px of strip under the overlay there). Mobile keeps the base
 	   geometry: the dock is a bottom bar and the inspector overlay is
 	   bottom-anchored there — no horizontal overlap. */
 	@media (min-width: 601px) {
@@ -946,6 +949,21 @@
 
 		.scenario-progress.inspector-open {
 			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 6.75rem - 15rem));
+		}
+
+		/* World view has no dock column, so its guard uses the REAL available
+		   width (the 0.75rem page gutter): the dock-based fallback above
+		   reserved a dock gap that does not exist there and put strip width
+		   under the overlay although the band to its left was clear (measured:
+		   720px left 44px under the overlay with 292px clear). With the real
+		   width the strip ends at the overlay's left edge whenever a ≥15rem
+		   band fits there (720px → the strip ends exactly at the overlay edge;
+		   800px → adjacent); below ~668px the 15rem floor wins and the
+		   unavoidable overlap keeps the strip's right side under the overlay
+		   (title start stays clear, inspector Close reachable — pinned in the
+		   Two-City e2e at 720). */
+		.app[data-active-map-view='world'] .scenario-progress.inspector-open {
+			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 0.75rem - 15rem));
 		}
 	}
 
