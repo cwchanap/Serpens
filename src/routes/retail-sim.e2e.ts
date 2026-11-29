@@ -492,14 +492,15 @@ async function pauseActiveSimulation(page: Page): Promise<void> {
 // While the fake clock fast-forwards, Playwright fires a faked
 // requestAnimationFrame callback every 16 virtual ms (≈62 per
 // clock.runFor(1_000)), and every Phaser frame costs ~0.5-1s of real
-// software-raster time on this VM (measured in the task-15 artifacts), so a
-// multi-day walk spends its whole budget re-rendering the map. Holding the
-// rAF chain across the fast-forward leaves the day advance driven by the
-// sim timers alone; the held callback re-arms the render loop on release.
-// Only multi-day walks opt in (holdRenderFrames); the hold is installed
-// after page.clock.pauseAt so it sits on top of the clock's fake rAF instead
-// of being replaced by the clock install, and the captured request/cancel
-// pair is restored together so ids stay consistent with the active cancel.
+// software-raster time on this VM (measured in the task-15 artifacts), so
+// even a single day advance re-renders the map for ~30-60s and a multi-day
+// walk spends its whole budget. advanceSimulationDay therefore holds the
+// rAF chain across EVERY fast-forward: the day advance is driven by the
+// sim timers alone, and the held callbacks re-arm the render loop on
+// release. The hold is installed after the clock arm so it sits on top of
+// the clock's fake rAF instead of being replaced by the clock install, and
+// the captured request/cancel pair is restored together so ids stay
+// consistent with the active cancel.
 interface MapFrameHold {
 	requests: FrameRequestCallback[];
 	originalRequest: typeof window.requestAnimationFrame;
@@ -535,66 +536,111 @@ async function releaseMapRenderFrames(page: Page): Promise<void> {
 		w.requestAnimationFrame = hold.originalRequest;
 		w.cancelAnimationFrame = hold.originalCancel;
 		// Phaser re-reads window.requestAnimationFrame on every frame, so
-		// re-requesting the held step callback restores the render loop (under
-		// the still-installed clock; clock.resume() returns the natives).
+		// re-requesting the held step callback restores the render loop under
+		// the still-installed clock's fake rAF — clock.resume() only restarts
+		// the fake timers in real time, it does NOT restore the native APIs.
 		for (const frameCallback of hold.requests) {
 			w.requestAnimationFrame(frameCallback);
 		}
 	});
 }
 
-const clockArmedPages = new WeakSet<Page>();
+const clockInstalledPages = new WeakSet<Page>();
+const clockPausedPages = new WeakSet<Page>();
 
-async function advanceSimulationDay(
-	page: Page,
-	options: { holdRenderFrames?: boolean; keepClockPaused?: boolean } = {}
-): Promise<void> {
-	// Install the clock BEFORE the frame hold: pauseAt replaces window rAF,
-	// so a hold installed first would be clobbered by the clock install.
-	// Consecutive advances (multi-day walks) keep the clock paused across the
-	// series: while resumed the internal clock ticks in real time, so every
-	// re-pauseAt target sampled from the page is already in the past by the
-	// protocol latency ("Cannot fast-forward to the past") on a machine fast
-	// enough to close days quicker than the simulated second. runFor within a
-	// paused clock still fires the queued sim timers each advance.
-	if (!clockArmedPages.has(page)) {
+async function pausePageClock(page: Page): Promise<void> {
+	if (!clockInstalledPages.has(page)) {
+		// First arm: pauseAt installs the clock. Only native time exists here,
+		// so the node-side sample cannot race the pause.
 		await page.clock.pauseAt(await page.evaluate(() => Date.now()));
-		clockArmedPages.add(page);
+		clockInstalledPages.add(page);
+	} else {
+		// Re-arm after a resume: the fake clock keeps ticking in real time
+		// (resume restarts the fake timers, it does not restore the native
+		// APIs), so a node-side pauseAt(sampled now) spends a protocol round
+		// trip between sample and pause and the target lands in the past
+		// ("Cannot fast-forward to the past"). Reading the fake now and
+		// pausing in ONE page evaluation is atomic; the +32ms guard is one
+		// frame of tick headroom because a larger fast-forward would drain the
+		// pending rAF chain — a resumed clock queues a Phaser step per ~16ms of
+		// tick, each step costs ~0.5-1s of real software-raster time on this VM
+		// (measured in the task-15 artifacts), so a big margin turns one arm
+		// into thousands of render frames and wedges the page.
+		await page.evaluate(() =>
+			(
+				globalThis as {
+					__pwClock?: {
+						controller: { pauseAt: (time: number) => Promise<number> };
+					};
+				}
+			).__pwClock!.controller.pauseAt(Date.now() + 32)
+		);
 	}
-	const holdFrames = options.holdRenderFrames === true;
-	if (holdFrames) await holdMapRenderFrames(page);
+	clockPausedPages.add(page);
+}
+
+async function resumePageClock(page: Page): Promise<void> {
+	await page.clock.resume();
+	clockPausedPages.delete(page);
+}
+
+/** Owns the page clock for a whole advance sequence: the clock arms once
+ * (never sampling a running fake clock) and always resumes on exit,
+ * including failures. Repeated advances go inside ONE withPausedClock series
+ * so the clock stays paused across them; a bare advanceSimulationDay is its
+ * own one-advance series. Nested calls share the outermost owner. */
+async function withPausedClock<T>(page: Page, advance: () => Promise<T>): Promise<T> {
+	const ownsClock = !clockPausedPages.has(page);
+	if (ownsClock) await pausePageClock(page);
 	try {
-		await pauseActiveSimulation(page);
-		const day = page.locator('.control-desk .day');
-		const label = (await day.textContent()) ?? '';
-		const currentDay = Number(label.match(/\d+/)?.[0] ?? 0);
-		const nextDay = String(currentDay + 1);
-		const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
-		await page.getByRole('button', { name: /^5×$/i }).click();
-		await page.getByRole('button', { name: /^resume$/i }).click();
-		await page.clock.runFor(1_000);
-		if (
-			!(await terminalResults.isVisible().catch(() => false)) &&
-			!(await day.allTextContents()).includes(nextDay)
-		) {
-			await page.clock.runFor(1_000);
-		}
-		await expect
-			.poll(
-				async () =>
-					(await terminalResults.isVisible().catch(() => false)) ||
-					(await day.allTextContents()).includes(nextDay),
-				{ timeout: 2_500 }
-			)
-			.toBe(true);
-		await pauseSimulation(page);
+		return await advance();
 	} finally {
-		if (holdFrames) await releaseMapRenderFrames(page);
-		if (options.keepClockPaused !== true) {
-			await page.clock.resume();
-			clockArmedPages.delete(page);
-		}
+		if (ownsClock) await resumePageClock(page);
 	}
+}
+
+async function advanceSimulationDay(page: Page): Promise<void> {
+	await withPausedClock(page, async () => {
+		// The clock arms BEFORE the frame hold: pauseAt replaces window rAF,
+		// so a hold installed first would be clobbered by the clock install.
+		// The hold is unconditional: every runFor fires the rAF chain's queued
+		// step callbacks (~62 frames per simulated second, ~0.5-1s of real
+		// software-raster time EACH on this VM — measured in the task-15
+		// artifacts), which no multi-advance test budget survives; held, the
+		// day advance is driven by the sim timers alone and the held step
+		// callbacks re-arm the render loop on release. The paused state also
+		// keeps the sim's real-time tick timer from re-arming between advances
+		// of a series.
+		await holdMapRenderFrames(page);
+		try {
+			await pauseActiveSimulation(page);
+			const day = page.locator('.control-desk .day');
+			const label = (await day.textContent()) ?? '';
+			const currentDay = Number(label.match(/\d+/)?.[0] ?? 0);
+			const nextDay = String(currentDay + 1);
+			const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
+			await page.getByRole('button', { name: /^5×$/i }).click();
+			await page.getByRole('button', { name: /^resume$/i }).click();
+			await page.clock.runFor(1_000);
+			if (
+				!(await terminalResults.isVisible().catch(() => false)) &&
+				!(await day.allTextContents()).includes(nextDay)
+			) {
+				await page.clock.runFor(1_000);
+			}
+			await expect
+				.poll(
+					async () =>
+						(await terminalResults.isVisible().catch(() => false)) ||
+						(await day.allTextContents()).includes(nextDay),
+					{ timeout: 2_500 }
+				)
+				.toBe(true);
+			await pauseSimulation(page);
+		} finally {
+			await releaseMapRenderFrames(page);
+		}
+	});
 }
 
 const FIRST_PROFIT_REFERENCE_OPENING: ScenarioCommand[] = [
@@ -1640,12 +1686,20 @@ async function settleMapCamera(page: Page): Promise<void> {
 				'data-map-scroll-x',
 				'data-map-scroll-y',
 				'data-map-zoom'
-			]
-				.map((name) => canvas.getAttribute(name))
-				.join(',');
+			].map((name) => canvas.getAttribute(name));
 		});
-		if (attrs !== null && attrs === prev) return;
-		prev = attrs ?? '';
+		// Every camera attribute must EXIST and be non-empty before the
+		// stability comparison: a canvas that has not booted its scene yet
+		// reports missing attributes, which is not a settled camera. Exhaustion
+		// fails the test instead of falling through to a blind click.
+		if (
+			attrs !== null &&
+			attrs.every((value) => typeof value === 'string' && value.length > 0) &&
+			attrs.join(',') === prev
+		) {
+			return;
+		}
+		prev = attrs?.join(',') ?? '';
 		await page.waitForTimeout(250);
 	}
 	throw new Error(`Map camera attributes never settled: ${prev || 'canvas missing'}`);
@@ -2453,20 +2507,24 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 	expect(activeMarket.playerShare).toBeLessThan(baselineMarket.playerShare);
 
 	let expiryReport: SavedDailyReport | undefined;
-	for (const day of [3, 4, 5]) {
-		await advanceSimulationDay(page);
-		await waitForAutoSaveDay(page, day);
-		saved = await waitForSavedReportDay(page, day - 1);
-		if (day === 4) {
-			expiryReport = getLatestReport(saved);
-			const reports = await openManagementPanel(page, /reports/i);
-			await reports.getByTestId('report-details-toggle').click();
-			await expect(
-				reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
-			).toContainText('Status: Expired');
-			await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+	// One paused-clock series: the advances re-arm a resumed fake clock between
+	// iterations otherwise (same safe series as the other repeated callers).
+	await withPausedClock(page, async () => {
+		for (const day of [3, 4, 5]) {
+			await advanceSimulationDay(page);
+			await waitForAutoSaveDay(page, day);
+			saved = await waitForSavedReportDay(page, day - 1);
+			if (day === 4) {
+				expiryReport = getLatestReport(saved);
+				const reports = await openManagementPanel(page, /reports/i);
+				await reports.getByTestId('report-details-toggle').click();
+				await expect(
+					reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
+				).toContainText('Status: Expired');
+				await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+			}
 		}
-	}
+	});
 	if (!expiryReport) throw new Error('Rival promotion expiry report was not captured.');
 	expect(expiryReport.modifierLifecycle).toEqual([expect.objectContaining({ status: 'expired' })]);
 	const stableReport = getLatestReport(saved);
@@ -2909,6 +2967,16 @@ async function expectOwnsHitTarget(control: Locator): Promise<void> {
 	).toBe(true);
 }
 
+// The strip's scroll container clips content that overflows horizontally; a
+// scrollWidth past the client width means the rows no longer fit the band.
+async function expectNoHorizontalOverflow(region: Locator): Promise<void> {
+	const widths = await region.evaluate((el) => ({
+		scrollWidth: el.scrollWidth,
+		clientWidth: el.clientWidth
+	}));
+	expect(widths.scrollWidth).toBeLessThanOrEqual(widths.clientWidth);
+}
+
 async function expectGuidanceControlOwned(
 	guidance: Locator,
 	testId: 'opening-guidance-action' | 'opening-guidance-dismiss'
@@ -3282,10 +3350,12 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	// command gate admits unassignStaff + hireStaff, the hire lands on the
 	// store short the role (assignment rule), and the saved scenario run —
 	// read back through the scenario codec the app decodes with — carries the
-	// assignment. Also pins the 1440px scenario-strip stacking fix: with the
-	// tile inspector overlay open (z 10 above the strip's z 9), the strip's
-	// title and details toggle AND the inspector's Close all own their hit
-	// targets (elementFromPoint at each control's center).
+	// assignment. Also pins the scenario-strip stacking fix at 1440, 800 and
+	// the 601px narrow-desktop floor: with an inspector overlay open (z 10
+	// above the strip's z 9), the expanded strip never overflows horizontally,
+	// and its controls keep their hit targets wherever the guarded inset
+	// keeps the strip beside the overlay (1440/800), with the overlay's Close
+	// always reachable.
 	await page.setViewportSize({ width: 1440, height: 1080 });
 	await page.goto('/');
 	await startFirstProfitChallenge(page);
@@ -3297,34 +3367,95 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	await expect(strip.getByRole('button', { name: 'Show objective details' })).toBeVisible();
 
 	// Founding store tile (harbor-city-29-35): open the tile inspector, with
-	// the same click-retry discipline as the walk.
+	// the same click-retry discipline as the walk. The retry loop and the
+	// post-loop assert both require the EXPECTED tile heading: a stray
+	// selection that still opened an inspector must fail, not pass.
 	const foundingTile = { x: 29, y: 35 };
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	for (let attempt = 0; attempt < 3; attempt += 1) {
-		await settleMapCamera(page);
-		await clickMapTile(page, foundingTile.x, foundingTile.y);
-		try {
-			await expect(inspector).toBeVisible({ timeout: 500 });
-			await expect(
-				inspector.getByRole('heading', { name: `Tile ${foundingTile.x}, ${foundingTile.y}` })
-			).toBeVisible();
-			break;
-		} catch {
-			// Retry the canvas click.
+	// Store tiles head with the store name; the eyebrow paragraph carries the
+	// tile coordinates — both together prove the EXPECTED tile (a plain tile
+	// would head 'Tile 29, 35', another store 'Store #N').
+	const assertFoundingStoreInspector = async () => {
+		await expect(inspector.getByRole('heading', { name: 'Store #1' })).toBeVisible();
+		await expect(inspector.locator('header').getByText(/\(29, 35\)/)).toBeVisible();
+	};
+	const openFoundingTileInspector = async () => {
+		for (let attempt = 0; attempt < 3; attempt += 1) {
+			await settleMapCamera(page);
+			await clickMapTile(page, foundingTile.x, foundingTile.y);
+			try {
+				await expect(inspector).toBeVisible({ timeout: 500 });
+				await assertFoundingStoreInspector();
+				return;
+			} catch {
+				// Retry the canvas click.
+			}
 		}
-	}
-	await expect(inspector).toBeVisible();
+		// After the loop the EXPECTED tile inspector must be open — a stray
+		// selection that still opened an inspector fails here, not at the
+		// upgrade/hire steps.
+		await assertFoundingStoreInspector();
+	};
+	await openFoundingTileInspector();
 	const inspectorClose = page.getByRole('button', { name: /close tile inspector/i });
+	const objectiveToggle = strip.getByRole('button', { name: /objective details/i });
+	const objectivePanel = page.locator('#scenario-objective-panel');
 	// The dock column covers the strip's left edge, i.e. the title's START —
 	// its center can sit past the dock edge, so measure the first characters.
-	const titleStartOwned = await strip.locator('strong').evaluate((el) => {
-		const box = el.getBoundingClientRect();
-		const hit = document.elementFromPoint(box.x + 2, box.y + box.height / 2);
-		return el === hit || (hit !== null && el.contains(hit));
-	});
-	expect(titleStartOwned).toBe(true);
-	await expectOwnsHitTarget(strip.getByRole('button', { name: 'Show objective details' }));
+	const assertTitleStartOwned = async () => {
+		expect(
+			await strip.locator('strong').evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				const hit = document.elementFromPoint(box.x + 2, box.y + box.height / 2);
+				return el === hit || (hit !== null && el.contains(hit));
+			})
+		).toBe(true);
+	};
+	// Where the guarded inset keeps the strip beside the overlay, the strip's
+	// title start and details toggle AND the inspector's Close all own their
+	// hit targets.
+	const assertSideBySideHitTargets = async () => {
+		await assertTitleStartOwned();
+		await expectOwnsHitTarget(objectiveToggle);
+		await expectOwnsHitTarget(inspectorClose);
+	};
+	// The expanded objective rows are the widest strip content: with the
+	// details open the strip must not overflow horizontally while the
+	// inspector overlay covers the band. The tile selection survives viewport
+	// resizes, so the inspector opened here stays open through the
+	// narrow-desktop pins — at 601px the fallback puts both the toggle and the
+	// founding tile's click point under the overlay, so neither can be
+	// re-clicked there.
 	await expectOwnsHitTarget(inspectorClose);
+	await objectiveToggle.click();
+	await expect(objectivePanel).toBeVisible();
+	await expectNoHorizontalOverflow(page.locator('.scenario-progress'));
+	await assertSideBySideHitTargets();
+
+	// Narrow-desktop pins with the inspector open and the details expanded.
+	// 800px keeps the guarded inset's side-by-side geometry (276px band, all
+	// three controls clear); 601px — the narrow-desktop floor — falls back to
+	// the base geometry (the band between dock and overlay would be ~95px, an
+	// overflowing sliver): the strip keeps ≥15rem, wraps without horizontal
+	// overflow, and the title start and the inspector's Close keep their hit
+	// targets; the details toggle passes under the overlay until the
+	// inspector closes.
+	for (const [width, height] of [
+		[800, 900],
+		[601, 900]
+	] as const) {
+		await page.setViewportSize({ width, height });
+		await expectNoHorizontalOverflow(page.locator('.scenario-progress'));
+		if (width === 800) {
+			await assertSideBySideHitTargets();
+		} else {
+			await assertTitleStartOwned();
+			await expectOwnsHitTarget(inspectorClose);
+		}
+	}
+	await page.setViewportSize({ width: 1440, height: 1080 });
+	await objectiveToggle.click();
+	await expect(objectivePanel).toHaveCount(0);
 	await inspectorClose.click();
 	await expect(inspector).toHaveCount(0);
 
@@ -4368,10 +4499,12 @@ test('player builds convenience production and refills from city inventory', asy
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 
-	for (let day = 1; day < 6; day += 1) {
-		await advanceSimulationDay(page);
-		await waitForAutoSaveDay(page, day + 1);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 1; day < 6; day += 1) {
+			await advanceSimulationDay(page);
+			await waitForAutoSaveDay(page, day + 1);
+		}
+	});
 
 	await buildIndustryBuildingAt(page, industryCanvas, {
 		x: INDUSTRIAL_BUILD_TILES[0]!.x,
@@ -4730,9 +4863,11 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	await expect(finance).toHaveCount(0);
 
 	// Close days 1 through 8 so the day-8 scheduled payment is recorded.
-	for (let day = 0; day < 8; day += 1) {
-		await advanceSimulationDay(page);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 8; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 	const afterScheduledPayment = await waitForAutoSaveDay(page, 9);
 	const scheduledReport = afterScheduledPayment.reports.find((report) => report.day === 8);
 	if (!scheduledReport) throw new Error('Expected the day-8 scheduled-payment report.');
@@ -4777,9 +4912,11 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 
 	// Closing days 9–11 leaves the next day-15 payment inside the three-day
 	// alert window while retaining the already-verified payment report above.
-	for (let day = 0; day < 3; day += 1) {
-		await advanceSimulationDay(page);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 3; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 	const alertWindowGame = await waitForAutoSaveDay(page, 12);
 	const alertWindowLoan = alertWindowGame.finance.loans.find(
 		(loan) => loan.id === workingCapitalLoan.id
@@ -5143,9 +5280,11 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	await storeModal.getByRole('button', { name: /close store details/i }).click();
 	await expect(storeModal).toHaveCount(0);
 
-	for (let day = 0; day < 7; day += 1) {
-		await advanceSimulationDay(page);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 7; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 
 	const reports = await openManagementPanel(page, /reports/i);
 	await reports.getByTestId('report-details-toggle').click();
@@ -5410,20 +5549,19 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	expect(parProduct.reorderThreshold).toBe(originalThreshold);
 	expect(parProduct.targetStock).toBe(originalTarget);
 
-	// ---- Day-7 refill: seven advances close days 1-7. Deterministic (seeded):
+	// ---- Day-7 refill: seven advances close days 1-7 as one paused-clock
+	// series (the last advance's series exit resumes the clock so the
+	// post-loop reload boots with live timers again). Deterministic (seeded):
 	// the trimmed shelf sells down under the fixture's reduced coverage
 	// (asserted only as sold > 0), then the day-7 close runs the weekly
 	// import cycle topping the shelf back to the effective target. The
 	// accounting chain closes: persisted cash equals founding cash plus the
 	// week's ledger, and the last report's cashAfter.
-	for (let day = 0; day < 7; day += 1) {
-		await advanceSimulationDay(page, {
-			holdRenderFrames: true,
-			// One armed clock for the whole series; the last advance resumes so
-			// the post-loop reload boots with live timers again.
-			keepClockPaused: day < 6
-		});
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 7; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 	const afterWeek = await waitForSavedReportDay(page, 7);
 	const weekReport = afterWeek.reports.at(-1);
 	if (!weekReport) throw new Error('Missing day-7 report');
@@ -5529,21 +5667,28 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	// The first click after a reload can race the map scene's camera/input
 	// settle; retry like a player would (same pattern as the upgrade test).
+	// The retry loop AND the post-loop assert require the expected STORE tile —
+	// heading 'Store #1' plus the coordinate eyebrow: a stray selection that
+	// still opened an inspector (plain tile or another store) would upgrade
+	// the wrong store, so it must fail instead of passing.
+	const assertStoreInspector = async () => {
+		await expect(inspector.getByRole('heading', { name: 'Store #1' })).toBeVisible();
+		await expect(
+			inspector.locator('header').getByText(new RegExp(`\\(${tile.x}, ${tile.y}\\)`))
+		).toBeVisible();
+	};
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
 		try {
 			await expect(inspector).toBeVisible({ timeout: 500 });
-			// The retry must prove the inspector is for the expected tile —
-			// a stray selection would upgrade the wrong store.
-			await expect(
-				inspector.getByRole('heading', { name: `Tile ${tile.x}, ${tile.y}` })
-			).toBeVisible();
+			await assertStoreInspector();
 			break;
 		} catch {
 			// Retry the canvas click.
 		}
 	}
+	await assertStoreInspector();
 	await expect(inspector).toBeVisible();
 	const upgradeButton = inspector.getByRole('button', { name: /Upgrade/i });
 	for (const [fromLevel, cost] of [
@@ -5596,9 +5741,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		}
 	});
 
-	// ---- New Game: cancel keeps the stored save byte-identical (decoded game
-	// AND raw autosave record); confirm returns to the founding screen with
-	// the stored autosave untouched at both levels.
+	// ---- New Game: cancel keeps the stored save byte-identical — compared as
+	// the RAW serialized localStorage record (pre-codec) AND through the app's
+	// decoded game; confirm returns to the founding screen with the stored
+	// autosave untouched at both levels.
+	const readRawAutoSave = async () =>
+		page.evaluate((key) => window.localStorage.getItem(key), BROWSER_SAVE_STORAGE_KEY);
+	const finalRawSerialized = await readRawAutoSave();
+	if (!finalRawSerialized) throw new Error('Auto-save record is missing');
 	const finalRawRecord = (await readBrowserSaveSnapshot(page)).autoSave;
 	if (!finalRawRecord) throw new Error('Auto-save record is missing');
 	await openSaves(page);
@@ -5608,14 +5758,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await panel.getByRole('button', { name: /^close$/i }).click();
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
-	expect((await readBrowserSaveSnapshot(page)).autoSave).toEqual(finalRawRecord);
+	expect(await readRawAutoSave()).toBe(finalRawSerialized);
 	await openSaves(page);
 	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
 	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
 	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
-	expect((await readBrowserSaveSnapshot(page)).autoSave).toEqual(finalRawRecord);
+	expect(await readRawAutoSave()).toBe(finalRawSerialized);
 });
 
 test('grocery product pressure surfaces produce waste and surviving stock', async ({ page }) => {
@@ -6738,9 +6888,11 @@ test('logistics manual inter-city transfer completes with inline validation and 
 	await expect(logistics.getByText(/transfer-2/i)).toHaveCount(0);
 
 	await logistics.getByRole('button', { name: 'Close Logistics' }).click();
-	for (let day = 0; day < 3; day += 1) {
-		await advanceSimulationDay(page);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 3; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 	const deliveredGame = await waitForAutoSaveDay(page, 10);
 	expect(getSavedCityInventory(deliveredGame, 'industry-city')).toEqual({
 		cityId: 'industry-city',
@@ -6826,9 +6978,11 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 	await expect(dispatchedRow).toContainText(/Transport cost\s+\$4/i);
 	await afterDispatch.getByRole('button', { name: 'Close Logistics' }).click();
 
-	for (let day = 0; day < 2; day += 1) {
-		await advanceSimulationDay(page);
-	}
+	await withPausedClock(page, async () => {
+		for (let day = 0; day < 2; day += 1) {
+			await advanceSimulationDay(page);
+		}
+	});
 	const afterDelivery = await waitForAutoSaveDay(page, 10);
 	expect(getSavedCityInventory(afterDelivery, 'industry-city')).toEqual({
 		cityId: 'industry-city',
@@ -7493,11 +7647,13 @@ test('sandbox city opening stacks world bonus, milestone, and claim steps onto a
 	// milestone lands so every cap contributor is observable. The seeded
 	// journey fires it on day 2.
 	let saved = await readAutoSaveGame(page);
-	for (let expectedDay = saved.day + 1; expectedDay <= 5; expectedDay += 1) {
-		await advanceSimulationDay(page);
-		saved = await waitForAutoSaveDay(page, expectedDay);
-		if (saved.world.claimedMilestoneIds.includes('positive-income-store-cap')) break;
-	}
+	await withPausedClock(page, async () => {
+		for (let expectedDay = saved.day + 1; expectedDay <= 5; expectedDay += 1) {
+			await advanceSimulationDay(page);
+			saved = await waitForAutoSaveDay(page, expectedDay);
+			if (saved.world.claimedMilestoneIds.includes('positive-income-store-cap')) break;
+		}
+	});
 
 	// Cap ledger on the custom base of 4: +1 campus-junction opening bonus,
 	// +1 positive-income milestone, +1 tier-1 progression claim.
