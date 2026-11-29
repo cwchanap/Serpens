@@ -56,6 +56,7 @@ import {
 	createEmptyScenarioStore,
 	encodeScenarioBestResultRecord,
 	encodeScenarioRunRecord,
+	parseScenarioStoreSnapshot,
 	scenarioDefinitionKey
 } from '../lib/persistence/scenarioCodec';
 import { currentScenarioDefinition, SCENARIO_CATALOG } from '../lib/scenarios/catalog';
@@ -495,21 +496,33 @@ async function pauseActiveSimulation(page: Page): Promise<void> {
 // multi-day walk spends its whole budget re-rendering the map. Holding the
 // rAF chain across the fast-forward leaves the day advance driven by the
 // sim timers alone; the held callback re-arms the render loop on release.
+// Only multi-day walks opt in (holdRenderFrames); the hold is installed
+// after page.clock.pauseAt so it sits on top of the clock's fake rAF instead
+// of being replaced by the clock install, and the captured request/cancel
+// pair is restored together so ids stay consistent with the active cancel.
 interface MapFrameHold {
 	requests: FrameRequestCallback[];
-	original: typeof window.requestAnimationFrame;
+	originalRequest: typeof window.requestAnimationFrame;
+	originalCancel: typeof window.cancelAnimationFrame;
 }
 
 async function holdMapRenderFrames(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		const w = window as typeof window & { __mapFrameHold?: MapFrameHold };
 		if (w.__mapFrameHold) return;
-		const hold: MapFrameHold = { requests: [], original: w.requestAnimationFrame };
+		const hold: MapFrameHold = {
+			requests: [],
+			originalRequest: w.requestAnimationFrame,
+			originalCancel: w.cancelAnimationFrame
+		};
 		w.__mapFrameHold = hold;
 		w.requestAnimationFrame = (frameCallback) => {
 			hold.requests.push(frameCallback);
 			return hold.requests.length;
 		};
+		// Held ids are synthetic (not clock ids); dropping cancels keeps the
+		// request/cancel pair consistent while the hold is installed.
+		w.cancelAnimationFrame = () => {};
 	});
 }
 
@@ -519,46 +532,69 @@ async function releaseMapRenderFrames(page: Page): Promise<void> {
 		const hold = w.__mapFrameHold;
 		if (!hold) return;
 		delete w.__mapFrameHold;
-		w.requestAnimationFrame = hold.original;
+		w.requestAnimationFrame = hold.originalRequest;
+		w.cancelAnimationFrame = hold.originalCancel;
 		// Phaser re-reads window.requestAnimationFrame on every frame, so
-		// re-requesting the held step callback restores the render loop.
+		// re-requesting the held step callback restores the render loop (under
+		// the still-installed clock; clock.resume() returns the natives).
 		for (const frameCallback of hold.requests) {
 			w.requestAnimationFrame(frameCallback);
 		}
 	});
 }
 
-async function advanceSimulationDay(page: Page): Promise<void> {
-	// Hold before pauseAt too: the first pauseAt fast-forward consumes every
-	// timer queued since page creation, including the queued render frames.
-	await holdMapRenderFrames(page);
-	await page.clock.pauseAt(Date.now());
-	await pauseActiveSimulation(page);
-	const day = page.locator('.control-desk .day');
-	const label = (await day.textContent()) ?? '';
-	const currentDay = Number(label.match(/\d+/)?.[0] ?? 0);
-	const nextDay = String(currentDay + 1);
-	const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
-	await page.getByRole('button', { name: /^5×$/i }).click();
-	await page.getByRole('button', { name: /^resume$/i }).click();
-	await page.clock.runFor(1_000);
-	if (
-		!(await terminalResults.isVisible().catch(() => false)) &&
-		!(await day.allTextContents()).includes(nextDay)
-	) {
-		await page.clock.runFor(1_000);
+const clockArmedPages = new WeakSet<Page>();
+
+async function advanceSimulationDay(
+	page: Page,
+	options: { holdRenderFrames?: boolean; keepClockPaused?: boolean } = {}
+): Promise<void> {
+	// Install the clock BEFORE the frame hold: pauseAt replaces window rAF,
+	// so a hold installed first would be clobbered by the clock install.
+	// Consecutive advances (multi-day walks) keep the clock paused across the
+	// series: while resumed the internal clock ticks in real time, so every
+	// re-pauseAt target sampled from the page is already in the past by the
+	// protocol latency ("Cannot fast-forward to the past") on a machine fast
+	// enough to close days quicker than the simulated second. runFor within a
+	// paused clock still fires the queued sim timers each advance.
+	if (!clockArmedPages.has(page)) {
+		await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+		clockArmedPages.add(page);
 	}
-	await expect
-		.poll(
-			async () =>
-				(await terminalResults.isVisible().catch(() => false)) ||
-				(await day.allTextContents()).includes(nextDay),
-			{ timeout: 2_500 }
-		)
-		.toBe(true);
-	await pauseSimulation(page);
-	await releaseMapRenderFrames(page);
-	await page.clock.resume();
+	const holdFrames = options.holdRenderFrames === true;
+	if (holdFrames) await holdMapRenderFrames(page);
+	try {
+		await pauseActiveSimulation(page);
+		const day = page.locator('.control-desk .day');
+		const label = (await day.textContent()) ?? '';
+		const currentDay = Number(label.match(/\d+/)?.[0] ?? 0);
+		const nextDay = String(currentDay + 1);
+		const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
+		await page.getByRole('button', { name: /^5×$/i }).click();
+		await page.getByRole('button', { name: /^resume$/i }).click();
+		await page.clock.runFor(1_000);
+		if (
+			!(await terminalResults.isVisible().catch(() => false)) &&
+			!(await day.allTextContents()).includes(nextDay)
+		) {
+			await page.clock.runFor(1_000);
+		}
+		await expect
+			.poll(
+				async () =>
+					(await terminalResults.isVisible().catch(() => false)) ||
+					(await day.allTextContents()).includes(nextDay),
+				{ timeout: 2_500 }
+			)
+			.toBe(true);
+		await pauseSimulation(page);
+	} finally {
+		if (holdFrames) await releaseMapRenderFrames(page);
+		if (options.keepClockPaused !== true) {
+			await page.clock.resume();
+			clockArmedPages.delete(page);
+		}
+	}
 }
 
 const FIRST_PROFIT_REFERENCE_OPENING: ScenarioCommand[] = [
@@ -1586,6 +1622,35 @@ async function clickMapTile(page: Page, x: number, y: number) {
 	await clickCanvasTile(page, canvas, x, y);
 }
 
+// The scene re-frames the store on every load and after dialog round trips;
+// tile clicks computed from the camera attributes only land once those
+// attributes stop moving, so settle before clicking. Exhaustion fails the
+// test instead of falling through to a blind click.
+async function settleMapCamera(page: Page): Promise<void> {
+	let prev = '';
+	for (let read = 0; read < 20; read += 1) {
+		const attrs = await page.evaluate(() => {
+			const canvas = document.querySelector('.active-map-surface .map-canvas canvas');
+			if (!canvas) return null;
+			return [
+				'data-map-view-x',
+				'data-map-view-y',
+				'data-map-view-width',
+				'data-map-view-height',
+				'data-map-scroll-x',
+				'data-map-scroll-y',
+				'data-map-zoom'
+			]
+				.map((name) => canvas.getAttribute(name))
+				.join(',');
+		});
+		if (attrs !== null && attrs === prev) return;
+		prev = attrs ?? '';
+		await page.waitForTimeout(250);
+	}
+	throw new Error(`Map camera attributes never settled: ${prev || 'canvas missing'}`);
+}
+
 function activeMapCanvas(page: Page): Locator {
 	return page.locator('.active-map-surface .map-canvas canvas');
 }
@@ -2215,6 +2280,26 @@ async function readChallengeSnapshot(page: Page): Promise<ScenarioStoreSnapshot>
 		if (!serialized) throw new Error('Challenge storage is empty.');
 		return JSON.parse(serialized) as ScenarioStoreSnapshot;
 	}, BROWSER_SCENARIO_STORAGE_KEY);
+}
+
+/**
+ * Active scenario run read-back through the strict codec: the stored record is
+ * decoded by parseScenarioStoreSnapshot → decodeActiveRunRecord, which already
+ * performs the app's full strict validation of the run envelope AND the
+ * embedded game (same decode the app performs when resuming a run). The
+ * decoded record recombines envelope + game into the ScenarioRun shape.
+ */
+async function readActiveScenarioRun(page: Page, scenarioId: ScenarioId): Promise<ScenarioRun> {
+	const serialized = await page.evaluate((key) => {
+		const value = window.localStorage.getItem(key);
+		if (!value) throw new Error('Scenario storage is empty.');
+		return value;
+	}, BROWSER_SCENARIO_STORAGE_KEY);
+	const record = parseScenarioStoreSnapshot(serialized).snapshot.activeRunsByScenarioId[scenarioId];
+	if (!record) throw new Error(`No active run stored for ${scenarioId}.`);
+	// decodeActiveRunRecord already ran validateCurrentGameState over this
+	// game; the record type keeps it `unknown`, the runtime value is validated.
+	return { ...record.run, game: record.game as GameState };
 }
 
 async function advanceChallengeDay(page: Page): Promise<void> {
@@ -3182,6 +3267,117 @@ test('challenge returns to sandbox and resumes its isolated run from the catalog
 	await resumeFirstProfitChallenge(page, { day: 2, eligibility: 'Ranked' });
 	const snapshot = await readChallengeSnapshot(page);
 	expect(snapshot.activeRunsByScenarioId['first-profit']?.game).toMatchObject({ day: 2 });
+});
+
+test('scenario hire dispatches through the permission gate and persists the assignment', async ({
+	page
+}) => {
+	// Measured: one full map boot (13-40s, task-15 boot probe) plus ~10
+	// panel/command round trips with codec read-backs exceeds the global 60s
+	// budget even on a quiet run of this VM; test.slow() triples it (180s)
+	// without touching the global timeout (same precedent as the First
+	// Profit guidance walk).
+	test.slow();
+	// Browser-level scenario-mode hire (First Profit, official seed): the
+	// command gate admits unassignStaff + hireStaff, the hire lands on the
+	// store short the role (assignment rule), and the saved scenario run —
+	// read back through the scenario codec the app decodes with — carries the
+	// assignment. Also pins the 1440px scenario-strip stacking fix: with the
+	// tile inspector overlay open (z 10 above the strip's z 9), the strip's
+	// title and details toggle AND the inspector's Close all own their hit
+	// targets (elementFromPoint at each control's center).
+	await page.setViewportSize({ width: 1440, height: 1080 });
+	await page.goto('/');
+	await startFirstProfitChallenge(page);
+
+	// The scenario strip only renders in an active run; its title starts
+	// right of the dock column, its toggle sits at the far right end.
+	const strip = challengeStatus(page);
+	await expect(strip.locator('strong')).toContainText('First Profit');
+	await expect(strip.getByRole('button', { name: 'Show objective details' })).toBeVisible();
+
+	// Founding store tile (harbor-city-29-35): open the tile inspector, with
+	// the same click-retry discipline as the walk.
+	const foundingTile = { x: 29, y: 35 };
+	const inspector = page.getByRole('dialog', { name: /tile details/i });
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		await settleMapCamera(page);
+		await clickMapTile(page, foundingTile.x, foundingTile.y);
+		try {
+			await expect(inspector).toBeVisible({ timeout: 500 });
+			await expect(
+				inspector.getByRole('heading', { name: `Tile ${foundingTile.x}, ${foundingTile.y}` })
+			).toBeVisible();
+			break;
+		} catch {
+			// Retry the canvas click.
+		}
+	}
+	await expect(inspector).toBeVisible();
+	const inspectorClose = page.getByRole('button', { name: /close tile inspector/i });
+	// The dock column covers the strip's left edge, i.e. the title's START —
+	// its center can sit past the dock edge, so measure the first characters.
+	const titleStartOwned = await strip.locator('strong').evaluate((el) => {
+		const box = el.getBoundingClientRect();
+		const hit = document.elementFromPoint(box.x + 2, box.y + box.height / 2);
+		return el === hit || (hit !== null && el.contains(hit));
+	});
+	expect(titleStartOwned).toBe(true);
+	await expectOwnsHitTarget(strip.getByRole('button', { name: 'Show objective details' }));
+	await expectOwnsHitTarget(inspectorClose);
+	await inspectorClose.click();
+	await expect(inspector).toHaveCount(0);
+
+	// Free one general slot on the founding store, then hire a general: the
+	// dispatch must follow the assignment rule and persist in the run.
+	const storeId = (await readActiveScenarioRun(page, 'first-profit')).game.stores[0]!.id;
+	const staffDialog = await openManagementPanel(page, /staff/i);
+	const storeStaffing = staffDialog.getByRole('region', { name: 'Store staffing' });
+	// Compact staff panel: the per-member roster sits behind the store card's
+	// collapsed details — expand Store #1 like a player would.
+	const storeCard = storeStaffing
+		.getByRole('article')
+		.filter({ has: page.getByRole('heading', { name: 'Store #1' }) });
+	await expect(storeCard).toBeVisible();
+	await storeCard.locator('summary').click();
+	const unassignButton = storeStaffing
+		.getByRole('button', { name: /^Unassign .+, General staff .+ from Store #1$/ })
+		.first();
+	const unassignLabel = (await unassignButton.getAttribute('aria-label')) ?? '';
+	const memberName = unassignLabel.replace(/^Unassign /, '').replace(/, General staff .*$/, '');
+	expect(memberName).not.toBe('');
+	await unassignButton.click();
+	// NOTE: `found?.assignedStoreId ?? fallback` would swallow the unassigned
+	// null (?? replaces null with the fallback), so find/not-found is decided
+	// on the member, not the assignment.
+	const assignedStoreOf = async (name: string) => {
+		const run = await readActiveScenarioRun(page, 'first-profit');
+		const member = run.game.staff.find((entry) => entry.name === name);
+		return member ? member.assignedStoreId : `not-in-roster:${name}`;
+	};
+	await expect.poll(() => assignedStoreOf(memberName)).toBe(null);
+
+	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
+	const generalCandidate = candidatesSection
+		.locator('article')
+		.filter({ has: page.getByText('General', { exact: true }) })
+		.first();
+	await expect(generalCandidate).toBeVisible();
+	const candidateName = (
+		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
+	).trim();
+	await generalCandidate
+		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
+		.click();
+	// The saved scenario run (codec-validated read-back) carries the
+	// assignment: permission-gated hireStaff dispatch works in scenario mode.
+	await expect.poll(() => assignedStoreOf(candidateName)).toBe(storeId);
+	const hired = (await readActiveScenarioRun(page, 'first-profit')).game.staff.find(
+		(member) => member.name === candidateName
+	);
+	expect(hired?.role).toBe('general');
+	expect(hired?.assignedStoreId).toBe(storeId);
+	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
 });
 
 test('challenge completes the deterministic reference run and persists its ranked best', async ({
@@ -5032,6 +5228,19 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	const fixture = createNewGame('convenience', 1);
 	const store = fixture.stores[0]!;
 	const tile = { x: store.mapX, y: store.mapY };
+	// Trim the founding roster to one general (requirement is 2): the staff
+	// leg runs BEFORE the upgrade leg (brief order staff → upgrade → warning)
+	// and needs a live shortage the hire fills by the assignment rule.
+	const trimmedGeneral = fixture.staff.find(
+		(member) => member.role === 'general' && member.assignedStoreId === store.id
+	);
+	expect(trimmedGeneral).toBeDefined();
+	fixture.staff = fixture.staff.filter((member) => member !== trimmedGeneral);
+	// The upgrade leg later re-creates a shortage of exactly this size when
+	// the L4 milestone raises the requirement above the refilled roster.
+	const foundingRequirement = getStaffingRequirement(store.archetypeId, 1);
+	const preHireShortage = foundingRequirement.general - 1;
+	expect(preHireShortage).toBeGreaterThan(0);
 	fixture.stores[0] = {
 		...store,
 		// Trim + recompute the derived health invariant the codec validates.
@@ -5058,38 +5267,15 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	const canvas = await expectRetailMapReady(page);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', '1');
 
-	// The scene re-frames the store on every load and after dialog round
-	// trips; tile clicks computed from the camera attributes only land once
-	// those attributes stop moving, so settle before clicking.
-	const settleMapCamera = async () => {
-		let prev = '';
-		for (let read = 0; read < 20; read += 1) {
-			const attrs = await page.evaluate(() => {
-				const canvas = document.querySelector('.active-map-surface .map-canvas canvas');
-				if (!canvas) return null;
-				return [
-					'data-map-view-x',
-					'data-map-view-y',
-					'data-map-view-width',
-					'data-map-view-height',
-					'data-map-scroll-x',
-					'data-map-scroll-y',
-					'data-map-zoom'
-				]
-					.map((name) => canvas.getAttribute(name))
-					.join(',');
-			});
-			if (attrs !== null && attrs === prev) return;
-			prev = attrs ?? '';
-			await page.waitForTimeout(250);
-		}
-	};
+	// Tile clicks computed from the camera attributes only land once those
+	// attributes stop moving (the scene re-frames the store on every load and
+	// after dialog round trips); settleMapCamera enforces that.
 
 	const openStockTab = async () => {
 		// Same flow as expectStoreShelfStock: the map renders at ~1-2fps on the
 		// CI VM's software rasterizer, so the default 30s actionability budget
 		// applies (a tight timeout here just starves on the frame-rate polling).
-		await settleMapCamera();
+		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
 		const inspector = page.getByRole('dialog', { name: /tile details/i });
 		await expect(inspector).toBeVisible();
@@ -5105,7 +5291,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	};
 
 	// ---- Stock: the shelf reads through the UI exactly as persisted.
-	await settleMapCamera();
+	await settleMapCamera(page);
 	await expectStoreShelfStock(page, tile, { productId: 'bottled-water', amount: 100 });
 
 	// ---- Policy parity: the effective Lean/Par/Deep levels and the resulting
@@ -5147,7 +5333,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		await expect(modal).toHaveCount(0);
 
 		// Tile inspector attention line agrees with the table row.
-		await settleMapCamera();
+		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
 		const inspector = page.getByRole('dialog', { name: /tile details/i });
 		if (input.status === 'Healthy') {
@@ -5175,6 +5361,12 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		await page.keyboard.press('Escape');
 		await expect(alertList).toHaveCount(0);
 	};
+
+	// Original stored base, captured before any policy switch: returning to
+	// Par must restore it verbatim (switching scope/values never mutates it).
+	const originalProduct = getSavedProduct(await readAutoSaveGame(page), 'bottled-water');
+	const originalThreshold = originalProduct.reorderThreshold;
+	const originalTarget = originalProduct.targetStock;
 
 	const savedDeep = await setStoreInventoryPolicy('generous');
 	const deepEffective = getEffectiveStockLevels(
@@ -5214,16 +5406,23 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	const savedPar = await readAutoSaveGame(page);
 	const parProduct = getSavedProduct(savedPar, 'bottled-water');
 	const parEffective = getEffectiveStockLevels(parProduct, 'balanced');
-	expect(parEffective.reorderThreshold).toBe(parProduct.reorderThreshold);
+	// The stored base survives the Deep → Lean → Par round trip unchanged.
+	expect(parProduct.reorderThreshold).toBe(originalThreshold);
+	expect(parProduct.targetStock).toBe(originalTarget);
 
-	// ---- Day-7 refill: seven advances close days 1-7. Deterministic outcome
-	// (seeded, verified offline): days 1-2 sell the whole trimmed shelf
-	// (63 + 37 units), days 3-6 sit at zero stock, and the day-7 close runs
-	// the weekly import cycle topping the shelf back to the effective target.
-	// The accounting chain closes: persisted cash equals founding cash plus
-	// the week's ledger, and the last report's cashAfter.
+	// ---- Day-7 refill: seven advances close days 1-7. Deterministic (seeded):
+	// the trimmed shelf sells down under the fixture's reduced coverage
+	// (asserted only as sold > 0), then the day-7 close runs the weekly
+	// import cycle topping the shelf back to the effective target. The
+	// accounting chain closes: persisted cash equals founding cash plus the
+	// week's ledger, and the last report's cashAfter.
 	for (let day = 0; day < 7; day += 1) {
-		await advanceSimulationDay(page);
+		await advanceSimulationDay(page, {
+			holdRenderFrames: true,
+			// One armed clock for the whole series; the last advance resumes so
+			// the post-loop reload boots with live timers again.
+			keepClockPaused: day < 6
+		});
 	}
 	const afterWeek = await waitForSavedReportDay(page, 7);
 	const weekReport = afterWeek.reports.at(-1);
@@ -5243,7 +5442,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	expect(weekWaterUnitsSold).toBeGreaterThan(0);
 	const weekWaterStock = getSavedProductStock(getSavedProduct(afterWeek, 'bottled-water'));
 	expect(weekWaterStock).toBeGreaterThanOrEqual(parEffective.targetStock);
-	await settleMapCamera();
+	await settleMapCamera(page);
 	await expectStoreShelfStock(page, tile, {
 		productId: 'bottled-water',
 		amount: weekWaterStock
@@ -5262,17 +5461,68 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
 	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
 
-	// ---- Upgrade: top up through the autosave (reload + resume proof), then
-	// raise the store to level 4 where the staffing requirement rises. The
-	// upgrade ack and the Stores overview both surface the shortage warning,
-	// and the cash ledger closes on the authored cost curve.
+	// ---- Staff (brief order: staff → upgrade → warning): the fixture-trimmed
+	// roster is short preHireShortage general staff at the founding
+	// requirement, the Stores overview carries the live warning, and hiring a
+	// general lands the hire at the store short the role (assignment rule)
+	// with the roster persisted.
+	const beforeHire = await readAutoSaveGame(page);
+	const storesPanel = await openManagementPanel(page, /stores/i);
+	const storesWarnings = storesPanel.getByRole('list', { name: /warnings/ });
+	await expect(storesWarnings.getByText(`is short ${preHireShortage} general staff`)).toBeVisible();
+	await storesPanel.getByRole('button', { name: 'Close Stores', exact: true }).click();
+
+	const staffDialog = await openManagementPanel(page, /staff/i);
+	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
+	const generalCandidate = candidatesSection
+		.locator('article')
+		.filter({ has: page.getByText('General', { exact: true }) })
+		.first();
+	await expect(generalCandidate).toBeVisible();
+	const candidateName = (
+		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
+	).trim();
+	await generalCandidate
+		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
+		.click();
+	await expect
+		.poll(async () => {
+			const saved = await readAutoSaveGame(page);
+			return saved.staff.some((person) => person.name === candidateName) ? 1 : 0;
+		})
+		.toBe(1);
+	const hiredMember = (await readAutoSaveGame(page)).staff.find(
+		(person) => person.name === candidateName
+	);
+	if (!hiredMember) throw new Error('Hire did not persist');
+	expect(hiredMember.role).toBe('general');
+	expect(hiredMember.assignedStoreId).toBe(store.id);
+	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
+	const afterHire = await readAutoSaveGame(page);
+	expect(afterHire.staff.length).toBe(beforeHire.staff.length + 1);
+
+	// Top up through the autosave (reload + resume proof) and verify on the
+	// fresh boot that the persisted assignment cleared the shortage entirely:
+	// the refilled roster (trimmed starter + hire) meets the founding
+	// requirement, so no store carries a staff-short warning.
 	await injectCashAndReload(page, 200_000);
 	await pauseActiveSimulation(page);
+	const storesPanelAfterHire = await openManagementPanel(page, /stores/i);
+	await expect(
+		storesPanelAfterHire
+			.getByRole('list', { name: /warnings/ })
+			.getByText(/is short \d+ general staff/)
+	).toHaveCount(0);
+	await storesPanelAfterHire.getByRole('button', { name: 'Close Stores', exact: true }).click();
+
+	// ---- Upgrade → warning: raise the store to level 4 where the staffing
+	// requirement rises above the refilled roster. The upgrade ack and the
+	// Stores overview both surface the new shortage warning, and the cash
+	// ledger closes on the authored cost curve.
 	const requirementAtLastMilestone = getStaffingRequirement(store.archetypeId, 3);
 	const requirementAfter = getStaffingRequirement(store.archetypeId, 4);
 	expect(requirementAfter.general).toBeGreaterThan(requirementAtLastMilestone.general);
-	const upgradeShortage =
-		requirementAfter.general - getStaffingRequirement(store.archetypeId, 1).general;
+	const upgradeShortage = requirementAfter.general - foundingRequirement.general;
 	const costL2 = getStoreUpgradeCost(1);
 	const costL3 = getStoreUpgradeCost(2);
 	const costL4 = getStoreUpgradeCost(3);
@@ -5280,10 +5530,15 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// The first click after a reload can race the map scene's camera/input
 	// settle; retry like a player would (same pattern as the upgrade test).
 	for (let attempt = 0; attempt < 3; attempt += 1) {
-		await settleMapCamera();
+		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
 		try {
 			await expect(inspector).toBeVisible({ timeout: 500 });
+			// The retry must prove the inspector is for the expected tile —
+			// a stray selection would upgrade the wrong store.
+			await expect(
+				inspector.getByRole('heading', { name: `Tile ${tile.x}, ${tile.y}` })
+			).toBeVisible();
 			break;
 		} catch {
 			// Retry the canvas click.
@@ -5318,54 +5573,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await page.getByRole('button', { name: /close tile inspector/i }).click();
 
 	// Stores overview carries the same live shortage warning as the ack.
-	const storesPanel = await openManagementPanel(page, /stores/i);
-	const storesWarnings = storesPanel.getByRole('list', { name: /warnings/ });
-	await expect(storesWarnings.getByText(`is short ${upgradeShortage} general staff`)).toBeVisible();
-	await storesPanel.getByRole('button', { name: 'Close Stores', exact: true }).click();
-
-	// ---- Staff: hiring a general lands the hire at the store short the role
-	// (assignment rule), the persisted roster reflects it, and the Stores
-	// overview warning count drops by one.
-	const beforeHire = await readAutoSaveGame(page);
-	const staffDialog = await openManagementPanel(page, /staff/i);
-	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
-	const generalCandidate = candidatesSection
-		.locator('article')
-		.filter({ has: page.getByText('General', { exact: true }) })
-		.first();
-	await expect(generalCandidate).toBeVisible();
-	const candidateName = (
-		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
-	).trim();
-	await generalCandidate
-		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
-		.click();
-	await expect
-		.poll(async () => {
-			const saved = await readAutoSaveGame(page);
-			return saved.staff.some((person) => person.name === candidateName) ? 1 : 0;
-		})
-		.toBe(1);
-	const hiredMember = (await readAutoSaveGame(page)).staff.find(
-		(person) => person.name === candidateName
-	);
-	if (!hiredMember) throw new Error('Hire did not persist');
-	expect(hiredMember.role).toBe('general');
-	expect(hiredMember.assignedStoreId).toBe(store.id);
-	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
-	const afterHire = await readAutoSaveGame(page);
-	expect(afterHire.staff.length).toBe(beforeHire.staff.length + 1);
-	await injectCashAndReload(page, afterHire.cash);
-	await pauseActiveSimulation(page);
-	const storesPanelAfterHire = await openManagementPanel(page, /stores/i);
-	// The hire fills the whole shortage (L4 requires 3 general, the founding
-	// roster has 2, shortage was 1), so the store's warning clears entirely.
+	const storesPanelAfterUpgrades = await openManagementPanel(page, /stores/i);
+	const storesWarningsAfterUpgrades = storesPanelAfterUpgrades.getByRole('list', {
+		name: /warnings/
+	});
 	await expect(
-		storesPanelAfterHire
-			.getByRole('list', { name: /warnings/ })
-			.getByText(`is short ${upgradeShortage} general staff`)
-	).toHaveCount(0);
-	await storesPanelAfterHire.getByRole('button', { name: 'Close Stores', exact: true }).click();
+		storesWarningsAfterUpgrades.getByText(`is short ${upgradeShortage} general staff`)
+	).toBeVisible();
+	await storesPanelAfterUpgrades.getByRole('button', { name: 'Close Stores', exact: true }).click();
 
 	// ---- Autosave/reload: the whole walk restores through the real UI.
 	const finalSaved = await readAutoSaveGame(page);
@@ -5381,8 +5596,11 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		}
 	});
 
-	// ---- New Game: cancel keeps the stored save byte-identical; confirm
-	// returns to the founding screen with the stored autosave untouched.
+	// ---- New Game: cancel keeps the stored save byte-identical (decoded game
+	// AND raw autosave record); confirm returns to the founding screen with
+	// the stored autosave untouched at both levels.
+	const finalRawRecord = (await readBrowserSaveSnapshot(page)).autoSave;
+	if (!finalRawRecord) throw new Error('Auto-save record is missing');
 	await openSaves(page);
 	const panel = page.getByRole('dialog', { name: /saves/i });
 	await panel.getByRole('button', { name: /^new game$/i }).click();
@@ -5390,12 +5608,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await panel.getByRole('button', { name: /^close$/i }).click();
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
+	expect((await readBrowserSaveSnapshot(page)).autoSave).toEqual(finalRawRecord);
 	await openSaves(page);
 	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
 	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
 	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
+	expect((await readBrowserSaveSnapshot(page)).autoSave).toEqual(finalRawRecord);
 });
 
 test('grocery product pressure surfaces produce waste and surviving stock', async ({ page }) => {
