@@ -25,7 +25,14 @@ import { buildDailyResultView } from '../lib/game/reports';
 import { buildRail, buildRailPreview } from '../lib/game/railPlacement';
 import { simulateDay } from '../lib/game/simulateDay';
 import { createNewGame, getExpansionSetupCost, upgradeStore } from '../lib/game/state';
-import { calculateStockHealth, initializeStoreProducts } from '../lib/game/stock';
+import {
+	calculateStockHealth,
+	getEffectiveStockLevels,
+	initializeStoreProducts
+} from '../lib/game/stock';
+import { resolveStoreInventoryPolicy } from '../lib/game/alerts';
+import { getStaffingRequirement } from '../lib/game/staffing';
+import { getStoreUpgradeCost } from '../lib/game/leveling';
 import { getWorldCityDefinition, openWorldCity } from '../lib/game/world';
 import { claimEarnedTiers } from '../lib/game/progression';
 import type {
@@ -481,7 +488,50 @@ async function pauseActiveSimulation(page: Page): Promise<void> {
 	await pauseSimulation(page);
 }
 
+// While the fake clock fast-forwards, Playwright fires a faked
+// requestAnimationFrame callback every 16 virtual ms (≈62 per
+// clock.runFor(1_000)), and every Phaser frame costs ~0.5-1s of real
+// software-raster time on this VM (measured in the task-15 artifacts), so a
+// multi-day walk spends its whole budget re-rendering the map. Holding the
+// rAF chain across the fast-forward leaves the day advance driven by the
+// sim timers alone; the held callback re-arms the render loop on release.
+interface MapFrameHold {
+	requests: FrameRequestCallback[];
+	original: typeof window.requestAnimationFrame;
+}
+
+async function holdMapRenderFrames(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const w = window as typeof window & { __mapFrameHold?: MapFrameHold };
+		if (w.__mapFrameHold) return;
+		const hold: MapFrameHold = { requests: [], original: w.requestAnimationFrame };
+		w.__mapFrameHold = hold;
+		w.requestAnimationFrame = (frameCallback) => {
+			hold.requests.push(frameCallback);
+			return hold.requests.length;
+		};
+	});
+}
+
+async function releaseMapRenderFrames(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const w = window as typeof window & { __mapFrameHold?: MapFrameHold };
+		const hold = w.__mapFrameHold;
+		if (!hold) return;
+		delete w.__mapFrameHold;
+		w.requestAnimationFrame = hold.original;
+		// Phaser re-reads window.requestAnimationFrame on every frame, so
+		// re-requesting the held step callback restores the render loop.
+		for (const frameCallback of hold.requests) {
+			w.requestAnimationFrame(frameCallback);
+		}
+	});
+}
+
 async function advanceSimulationDay(page: Page): Promise<void> {
+	// Hold before pauseAt too: the first pauseAt fast-forward consumes every
+	// timer queued since page creation, including the queued render frames.
+	await holdMapRenderFrames(page);
 	await page.clock.pauseAt(Date.now());
 	await pauseActiveSimulation(page);
 	const day = page.locator('.control-desk .day');
@@ -507,6 +557,7 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 		)
 		.toBe(true);
 	await pauseSimulation(page);
+	await releaseMapRenderFrames(page);
 	await page.clock.resume();
 }
 
@@ -1420,6 +1471,7 @@ interface SavedGame {
 		tileId: string;
 		mapX: number;
 		mapY: number;
+		level: number;
 		products: Array<{
 			productId: string;
 			brandId: string;
@@ -1538,10 +1590,19 @@ function activeMapCanvas(page: Page): Locator {
 	return page.locator('.active-map-surface .map-canvas canvas');
 }
 
+// Scene boot — dynamic Phaser import, atlas decode and the first sprite batch
+// — is the one genuinely slow step on this VM's software rasterizer: measured
+// 13-40s from page load/reload to the first sprite count (task-15 boot
+// probe). Everything after the first batch renders at frame speed, so only
+// this first wait carries the boot budget; the default 5s stays for the rest.
+const MAP_BOOT_BUDGET = 60_000;
+
 async function expectRetailMapReady(page: Page): Promise<Locator> {
 	const canvas = activeMapCanvas(page);
 	await expect(canvas).toBeVisible();
-	await expect(canvas).toHaveAttribute('data-store-sprite-count', /\d+/);
+	await expect(canvas).toHaveAttribute('data-store-sprite-count', /\d+/, {
+		timeout: MAP_BOOT_BUDGET
+	});
 	await expect(canvas).toHaveAttribute('data-terrain-asset-mode', 'image');
 	await expectMapCameraReady(canvas);
 	await pauseSimulation(page);
@@ -1857,15 +1918,17 @@ async function setStoreProductNumber(
 }
 
 async function readBrowserSaveSnapshot(page: Page): Promise<SaveStoreSnapshot> {
-	return page.evaluate((key) => {
-		const serialized = window.localStorage.getItem(key);
+	const serialized = await page.evaluate((key) => {
+		const value = window.localStorage.getItem(key);
 
-		if (!serialized) {
+		if (!value) {
 			throw new Error('Save storage is empty');
 		}
 
-		return JSON.parse(serialized) as SaveStoreSnapshot;
+		return value;
 	}, BROWSER_SAVE_STORAGE_KEY);
+	// Every persisted read-back goes through the codec, not a raw JSON cast.
+	return validateSaveStoreSnapshot(JSON.parse(serialized) as unknown);
 }
 
 async function readAutoSaveGame(page: Page): Promise<SavedGame> {
@@ -4939,6 +5002,397 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	await expect(receipt).toContainText(`${completedProductReport.importedUnits} units imported`);
 	await expect(receipt).toContainText('A past record; current shelf stock may differ.');
 	await expect(reopenedModal.getByTestId('derived-stock-bottled-water')).toBeVisible();
+});
+
+test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgrade, warning, reload, New Game', async ({
+	page
+}) => {
+	// Integrated HPA-1199 acceptance walk: every step asserts the real UI and
+	// reads the persisted game back through saveCodec (readAutoSaveGame), with
+	// accounting assertions. Deterministic: official seed 1, page clock. The
+	// multi-day advance, panel round trips and actionability-checked clicks
+	// exceed even test.slow()'s 180s on the CI VM's ~1-2fps software-raster
+	// map (measured, task-15 artifacts), so this walk carries its own budget;
+	// the global timeout is unchanged. 900s covers the measured budget:
+	// ~20 frame-bound UI round trips plus four full map boots at the measured
+	// 13-40s each (task-15 boot probe), plus headroom for VM variance.
+	test.setTimeout(900_000);
+	// Tall viewport: the fixed control-desk footer must not overlap the tile
+	// inspector's Open details/Upgrade buttons (same constraint as the
+	// store-upgrade walk).
+	await page.setViewportSize({ width: 1920, height: 1080 });
+	const fmt = createI18n('en').format;
+
+	// Seed-1 founding game with the bottled-water shelf trimmed to 100 units:
+	// between the Lean (68) and Deep (113) effective reorder thresholds, so
+	// the inventory policy alone flips the row's live status.
+	const fixture = createNewGame('convenience', 1);
+	const store = fixture.stores[0]!;
+	const tile = { x: store.mapX, y: store.mapY };
+	fixture.stores[0] = {
+		...store,
+		// Trim + recompute the derived health invariant the codec validates.
+		stockHealth: calculateStockHealth(
+			store.products.map((product) =>
+				product.productId === 'bottled-water'
+					? {
+							...product,
+							lots: [{ receivedDay: product.lots[0]!.receivedDay, quantity: 100 }]
+						}
+					: product
+			)
+		),
+		products: store.products.map((product) =>
+			product.productId === 'bottled-water'
+				? {
+						...product,
+						lots: [{ receivedDay: product.lots[0]!.receivedDay, quantity: 100 }]
+					}
+				: product
+		)
+	};
+	await installSandboxAutoSave(page, fixture);
+	const canvas = await expectRetailMapReady(page);
+	await expect(canvas).toHaveAttribute('data-store-sprite-count', '1');
+
+	// The scene re-frames the store on every load and after dialog round
+	// trips; tile clicks computed from the camera attributes only land once
+	// those attributes stop moving, so settle before clicking.
+	const settleMapCamera = async () => {
+		let prev = '';
+		for (let read = 0; read < 20; read += 1) {
+			const attrs = await page.evaluate(() => {
+				const canvas = document.querySelector('.active-map-surface .map-canvas canvas');
+				if (!canvas) return null;
+				return [
+					'data-map-view-x',
+					'data-map-view-y',
+					'data-map-view-width',
+					'data-map-view-height',
+					'data-map-scroll-x',
+					'data-map-scroll-y',
+					'data-map-zoom'
+				]
+					.map((name) => canvas.getAttribute(name))
+					.join(',');
+			});
+			if (attrs !== null && attrs === prev) return;
+			prev = attrs ?? '';
+			await page.waitForTimeout(250);
+		}
+	};
+
+	const openStockTab = async () => {
+		// Same flow as expectStoreShelfStock: the map renders at ~1-2fps on the
+		// CI VM's software rasterizer, so the default 30s actionability budget
+		// applies (a tight timeout here just starves on the frame-rate polling).
+		await settleMapCamera();
+		await clickMapTile(page, tile.x, tile.y);
+		const inspector = page.getByRole('dialog', { name: /tile details/i });
+		await expect(inspector).toBeVisible();
+		await inspector.getByRole('button', { name: /open details/i }).click();
+		const modal = page.locator('[role="dialog"][aria-modal="true"]');
+		await expect(modal).toBeVisible();
+		// The modal opens on the Stock tab by default.
+		await expect(modal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		return modal;
+	};
+
+	// ---- Stock: the shelf reads through the UI exactly as persisted.
+	await settleMapCamera();
+	await expectStoreShelfStock(page, tile, { productId: 'bottled-water', amount: 100 });
+
+	// ---- Policy parity: the effective Lean/Par/Deep levels and the resulting
+	// stock status agree across the stock table, the tile inspector attention
+	// line, and the top-bar alerts, while every value is recomputed from the
+	// saveCodec read-back (never hardcoded).
+	const setStoreInventoryPolicy = async (value: 'lean' | 'balanced' | 'generous') => {
+		const policies = await openManagementPanel(page, 'Policies');
+		await policies.getByLabel('Scope').selectOption('store');
+		await policies.getByLabel('Inventory').selectOption(value);
+		await expect
+			.poll(async () => {
+				const saved = await readAutoSaveGame(page);
+				return saved.policyOverrides.find(
+					(override) => override.scope.kind === 'store' && override.scope.storeId === store.id
+				)?.values.inventory;
+			})
+			.toBe(value);
+		await policies.getByRole('button', { name: 'Close Policies', exact: true }).click();
+		return readAutoSaveGame(page);
+	};
+
+	const assertStockParity = async (input: {
+		policyLabel: RegExp;
+		effectiveThreshold: number;
+		status: 'Healthy' | 'Needs import' | 'At risk' | 'Out of stock';
+		alertVisible: boolean;
+	}) => {
+		// Stock table row: policy-scaled effective level and live status.
+		const modal = await openStockTab();
+		await expect(modal.getByTestId('effective-reorder-bottled-water')).toContainText(
+			input.policyLabel
+		);
+		await expect(modal.getByTestId('effective-reorder-bottled-water')).toContainText(
+			`→ ${input.effectiveThreshold}`
+		);
+		await expect(modal.getByTestId('stock-status-bottled-water')).toHaveText(input.status);
+		await modal.getByRole('button', { name: /close store details/i }).click();
+		await expect(modal).toHaveCount(0);
+
+		// Tile inspector attention line agrees with the table row.
+		await settleMapCamera();
+		await clickMapTile(page, tile.x, tile.y);
+		const inspector = page.getByRole('dialog', { name: /tile details/i });
+		if (input.status === 'Healthy') {
+			await expect(inspector.locator('.attention')).toHaveCount(0);
+		} else {
+			await expect(inspector.locator('.attention')).toContainText(input.status.toLowerCase());
+		}
+		await page.getByRole('button', { name: /close tile inspector/i }).click();
+		await expect(inspector).toHaveCount(0);
+
+		// Top-bar alerts agree with both surfaces: the stock alert names the
+		// store and the troubled product ('{storeName}: {summary}'), so only its
+		// presence/absence flips with the policy — the structural finance alert
+		// stays in both states.
+		await page.getByRole('button', { name: /alerts?$/i }).click();
+		const alertList = page.getByRole('group', { name: /alerts list/i });
+		const stockAlerts = alertList.getByRole('button', {
+			name: /store #1: bottled water/i
+		});
+		if (input.alertVisible) {
+			await expect(stockAlerts.first()).toBeVisible();
+		} else {
+			await expect(stockAlerts).toHaveCount(0);
+		}
+		await page.keyboard.press('Escape');
+		await expect(alertList).toHaveCount(0);
+	};
+
+	const savedDeep = await setStoreInventoryPolicy('generous');
+	const deepEffective = getEffectiveStockLevels(
+		getSavedProduct(savedDeep, 'bottled-water'),
+		'generous'
+	);
+	expect(deepEffective.reorderThreshold).toBeGreaterThan(100);
+	await assertStockParity({
+		policyLabel: /Deep/,
+		effectiveThreshold: deepEffective.reorderThreshold,
+		status: 'Needs import',
+		alertVisible: true
+	});
+
+	const savedLean = await setStoreInventoryPolicy('lean');
+	const leanEffective = getEffectiveStockLevels(
+		getSavedProduct(savedLean, 'bottled-water'),
+		'lean'
+	);
+	expect(leanEffective.reorderThreshold).toBeLessThan(100);
+	await assertStockParity({
+		policyLabel: /Lean/,
+		effectiveThreshold: leanEffective.reorderThreshold,
+		status: 'Healthy',
+		alertVisible: false
+	});
+
+	// Par restores the stored base verbatim before the refill week. The
+	// effective policy is read back through the same resolver the UI uses
+	// (the persisted snapshot is the serialized GameState itself).
+	await setStoreInventoryPolicy('balanced');
+	await expect
+		.poll(async () =>
+			resolveStoreInventoryPolicy((await readAutoSaveGame(page)) as unknown as GameState, store.id)
+		)
+		.toBe('balanced');
+	const savedPar = await readAutoSaveGame(page);
+	const parProduct = getSavedProduct(savedPar, 'bottled-water');
+	const parEffective = getEffectiveStockLevels(parProduct, 'balanced');
+	expect(parEffective.reorderThreshold).toBe(parProduct.reorderThreshold);
+
+	// ---- Day-7 refill: seven advances close days 1-7. Deterministic outcome
+	// (seeded, verified offline): days 1-2 sell the whole trimmed shelf
+	// (63 + 37 units), days 3-6 sit at zero stock, and the day-7 close runs
+	// the weekly import cycle topping the shelf back to the effective target.
+	// The accounting chain closes: persisted cash equals founding cash plus
+	// the week's ledger, and the last report's cashAfter.
+	for (let day = 0; day < 7; day += 1) {
+		await advanceSimulationDay(page);
+	}
+	const afterWeek = await waitForSavedReportDay(page, 7);
+	const weekReport = afterWeek.reports.at(-1);
+	if (!weekReport) throw new Error('Missing day-7 report');
+	expect(afterWeek.cash).toBe(weekReport.cashAfter);
+	expect(afterWeek.cash).toBe(
+		fixture.cash + afterWeek.reports.reduce((sum, report) => sum + report.netCashChange, 0)
+	);
+	const weekWaterUnitsSold = afterWeek.reports.reduce(
+		(sum, report) =>
+			sum +
+			(report.storeReports
+				.find((report) => report.storeId === store.id)
+				?.productReports.find((report) => report.productId === 'bottled-water')?.unitsSold ?? 0),
+		0
+	);
+	expect(weekWaterUnitsSold).toBeGreaterThan(0);
+	const weekWaterStock = getSavedProductStock(getSavedProduct(afterWeek, 'bottled-water'));
+	expect(weekWaterStock).toBeGreaterThanOrEqual(parEffective.targetStock);
+	await settleMapCamera();
+	await expectStoreShelfStock(page, tile, {
+		productId: 'bottled-water',
+		amount: weekWaterStock
+	});
+
+	// ---- Sales/report: the dashboard card quotes the persisted day-7 report.
+	const dashboard = await openManagementPanel(page, /dashboard/i);
+	const resultCard = dashboard.getByTestId('daily-result');
+	await expect(resultCard.getByTestId('daily-result-day')).toHaveText('Day 7 completed result');
+	await expect(resultCard.getByTestId('daily-result-net-cash-change')).toHaveText(
+		fmt.currency(weekReport.netCashChange)
+	);
+	await expect(resultCard.getByTestId('daily-result-current-cash')).toContainText(
+		fmt.currency(afterWeek.cash)
+	);
+	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
+	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+
+	// ---- Upgrade: top up through the autosave (reload + resume proof), then
+	// raise the store to level 4 where the staffing requirement rises. The
+	// upgrade ack and the Stores overview both surface the shortage warning,
+	// and the cash ledger closes on the authored cost curve.
+	await injectCashAndReload(page, 200_000);
+	await pauseActiveSimulation(page);
+	const requirementAtLastMilestone = getStaffingRequirement(store.archetypeId, 3);
+	const requirementAfter = getStaffingRequirement(store.archetypeId, 4);
+	expect(requirementAfter.general).toBeGreaterThan(requirementAtLastMilestone.general);
+	const upgradeShortage =
+		requirementAfter.general - getStaffingRequirement(store.archetypeId, 1).general;
+	const costL2 = getStoreUpgradeCost(1);
+	const costL3 = getStoreUpgradeCost(2);
+	const costL4 = getStoreUpgradeCost(3);
+	const inspector = page.getByRole('dialog', { name: /tile details/i });
+	// The first click after a reload can race the map scene's camera/input
+	// settle; retry like a player would (same pattern as the upgrade test).
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		await settleMapCamera();
+		await clickMapTile(page, tile.x, tile.y);
+		try {
+			await expect(inspector).toBeVisible({ timeout: 500 });
+			break;
+		} catch {
+			// Retry the canvas click.
+		}
+	}
+	await expect(inspector).toBeVisible();
+	const upgradeButton = inspector.getByRole('button', { name: /Upgrade/i });
+	for (const [fromLevel, cost] of [
+		[1, costL2],
+		[2, costL3],
+		[3, costL4]
+	] as const) {
+		await expect(inspector.getByTestId('upgrade-card')).toContainText(`Cost ${fmt.currency(cost)}`);
+		await upgradeButton.click();
+		await expect(inspector.locator('.level')).toHaveAttribute(
+			'title',
+			`Level ${fromLevel + 1} / 10`
+		);
+	}
+	// The final ack acknowledges the raised staffing requirement and the live
+	// shortage it creates.
+	await expect(inspector.getByTestId('upgrade-status')).toContainText('Upgrade complete.');
+	await expect(inspector.getByTestId('upgrade-status')).toContainText(
+		`Staffing ${requirementAtLastMilestone.manager} manager + ${requirementAtLastMilestone.general} general → ${requirementAfter.manager} manager + ${requirementAfter.general} general`
+	);
+	await expect(inspector.getByTestId('upgrade-status')).toContainText(
+		`is short ${upgradeShortage} general staff`
+	);
+	const afterUpgrades = await readAutoSaveGame(page);
+	expect(afterUpgrades.stores[0]!.level).toBe(4);
+	expect(afterUpgrades.cash).toBe(200_000 - costL2 - costL3 - costL4);
+	await page.getByRole('button', { name: /close tile inspector/i }).click();
+
+	// Stores overview carries the same live shortage warning as the ack.
+	const storesPanel = await openManagementPanel(page, /stores/i);
+	const storesWarnings = storesPanel.getByRole('list', { name: /warnings/ });
+	await expect(storesWarnings.getByText(`is short ${upgradeShortage} general staff`)).toBeVisible();
+	await storesPanel.getByRole('button', { name: 'Close Stores', exact: true }).click();
+
+	// ---- Staff: hiring a general lands the hire at the store short the role
+	// (assignment rule), the persisted roster reflects it, and the Stores
+	// overview warning count drops by one.
+	const beforeHire = await readAutoSaveGame(page);
+	const staffDialog = await openManagementPanel(page, /staff/i);
+	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
+	const generalCandidate = candidatesSection
+		.locator('article')
+		.filter({ has: page.getByText('General', { exact: true }) })
+		.first();
+	await expect(generalCandidate).toBeVisible();
+	const candidateName = (
+		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
+	).trim();
+	await generalCandidate
+		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
+		.click();
+	await expect
+		.poll(async () => {
+			const saved = await readAutoSaveGame(page);
+			return saved.staff.some((person) => person.name === candidateName) ? 1 : 0;
+		})
+		.toBe(1);
+	const hiredMember = (await readAutoSaveGame(page)).staff.find(
+		(person) => person.name === candidateName
+	);
+	if (!hiredMember) throw new Error('Hire did not persist');
+	expect(hiredMember.role).toBe('general');
+	expect(hiredMember.assignedStoreId).toBe(store.id);
+	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
+	const afterHire = await readAutoSaveGame(page);
+	expect(afterHire.staff.length).toBe(beforeHire.staff.length + 1);
+	await injectCashAndReload(page, afterHire.cash);
+	await pauseActiveSimulation(page);
+	const storesPanelAfterHire = await openManagementPanel(page, /stores/i);
+	// The hire fills the whole shortage (L4 requires 3 general, the founding
+	// roster has 2, shortage was 1), so the store's warning clears entirely.
+	await expect(
+		storesPanelAfterHire
+			.getByRole('list', { name: /warnings/ })
+			.getByText(`is short ${upgradeShortage} general staff`)
+	).toHaveCount(0);
+	await storesPanelAfterHire.getByRole('button', { name: 'Close Stores', exact: true }).click();
+
+	// ---- Autosave/reload: the whole walk restores through the real UI.
+	const finalSaved = await readAutoSaveGame(page);
+	await page.reload();
+	await expectRestoredGameUi(page, {
+		day: finalSaved.day,
+		cash: finalSaved.cash,
+		storeCount: 1,
+		storeTile: tile,
+		stock: {
+			productId: 'bottled-water',
+			amount: getSavedProductStock(getSavedProduct(finalSaved, 'bottled-water'))
+		}
+	});
+
+	// ---- New Game: cancel keeps the stored save byte-identical; confirm
+	// returns to the founding screen with the stored autosave untouched.
+	await openSaves(page);
+	const panel = page.getByRole('dialog', { name: /saves/i });
+	await panel.getByRole('button', { name: /^new game$/i }).click();
+	await panel.getByRole('button', { name: /^cancel$/i }).click();
+	await panel.getByRole('button', { name: /^close$/i }).click();
+	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
+	await openSaves(page);
+	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
+	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
+	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
+	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
 });
 
 test('grocery product pressure surfaces produce waste and surviving stock', async ({ page }) => {

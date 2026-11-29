@@ -302,6 +302,13 @@ describe('startup autosave resume and New Game flow', () => {
 				await expect.element(main).toHaveAttribute('data-play-mode', 'sandbox');
 				await expectFoundingScreen();
 
+				// The explicit sandbox founding must not lose the scenario: the
+				// persisted run/revision stay intact and resumable.
+				const survivingScenario =
+					await scenarioRepository.loadActiveRunWithRevision('first-profit');
+				expect(survivingScenario?.revision).toBe(3);
+				expect(survivingScenario?.run.status).toBe('active');
+
 				// Memory-only: the stored autosave is untouched.
 				expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
 			} finally {
