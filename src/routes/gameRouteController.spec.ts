@@ -2490,6 +2490,42 @@ describe('GameRouteController', () => {
 			expect(harness.controller.state.playMode).toBe('sandbox');
 		});
 
+		it('clears the startup-adoption flag when abandoning leaves no game, so founding is not treated as adoption', async () => {
+			// Persisted run, EMPTY autosave: initialization adopts the run alone,
+			// then abandoning it leaves both games absent.
+			const definition = firstProfitDefinition();
+			const started = startScenarioTransition(definition, definition.officialSeed);
+			if (!started.ok) throw new Error('fixture scenario start failed');
+			const run = started.value;
+			const scenarioRepository = createScenarioMemoryRepository({
+				...createEmptyScenarioStore(),
+				activeRunsByScenarioId: { [run.definition.scenarioId]: runRecord(run, 3) }
+			});
+			const harness = createHarness({ scenarioRepository });
+			await harness.controller.initializeSaves();
+			await harness.controller.initializeScenarios();
+			expect(harness.controller.state.startupAdoptedGame).toBe(true);
+			expect(harness.controller.state.sandboxGame).toBeNull();
+
+			const result = await harness.controller.abandonScenarioRun();
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.activeScenarioRun).toBeNull();
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			// A stale flag here would pause the next appearing game (the founding
+			// below) as if it were a startup adoption.
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+
+			const game = createNewGame('convenience', 1);
+			const founding = await harness.controller.foundStore({
+				archetypeId: 'convenience',
+				city: game.cities[0]!,
+				tileId: 'harbor-city-1-1',
+				seed: 123
+			});
+			expect(founding.status).toBe('sandbox-committed');
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+		});
+
 		it('returns failed and arms a retry when commitTerminalRun throws', async () => {
 			const harness = createHarness();
 			await harness.controller.initializeScenarios();
