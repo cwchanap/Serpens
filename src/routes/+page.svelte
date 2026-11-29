@@ -727,7 +727,11 @@
 		</RouteHeader>
 
 		{#if scenarios.showProgress}
-			<div class="scenario-progress">
+			<div
+				class="scenario-progress"
+				class:inspector-open={retail.selectedTile !== null &&
+					(!construction.isPlacementModeActive || construction.placementFeedback !== null)}
+			>
 				<ScenarioProgressHost ui={scenarios} {i18n} />
 			</div>
 		{/if}
@@ -897,6 +901,30 @@
 		z-index: 9;
 		max-height: calc(100dvh - 10rem);
 		overflow: auto;
+	}
+
+	/* Desktop: the band no longer runs under opaque fixed chrome. It starts
+	   right of the dock column (0.75rem offset + 4.875rem width; 6.75rem is
+	   the guidance card's dock gap) and, while a tile inspector overlay is
+	   open (same inputs MapInspectorHost renders the overlay from, z 10 above
+	   this strip's z 9), ends left of it (right 1rem + width min(400px,
+	   100% - 7rem)) so the strip's title start and details toggle keep their
+	   hit targets alongside the inspector's Close button. World view hides
+	   the dock column, so it drops the dock gap like the guidance card.
+	   Mobile keeps the base geometry: the dock is a bottom bar and the
+	   inspector overlay is bottom-anchored there — no horizontal overlap. */
+	@media (min-width: 601px) {
+		.scenario-progress {
+			left: 6.75rem;
+		}
+
+		.app[data-active-map-view='world'] .scenario-progress {
+			left: 0.75rem;
+		}
+
+		.scenario-progress.inspector-open {
+			right: calc(1rem + min(400px, 100% - 7rem));
+		}
 	}
 
 	/* While the guidance card is rendered, the expanded panel caps above it:
