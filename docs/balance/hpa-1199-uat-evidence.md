@@ -41,15 +41,16 @@ their numbers are not comparable to the final Sections 2–3 tables:
 Measurement commands (50 seeds `20260501`–`20260550`, 365 days per run):
 
 ```sh
-bun tests/balance/run.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --bots idle,retail-steady,advisor --output <dir>/balance
-bun tests/balance/progressionRun.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --output <dir>/progression
+bun tests/balance/run.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --bots idle,retail-steady,advisor --output <dir>/balance.json
+bun tests/balance/progressionRun.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --output <dir>/progression.json
 bun tests/balance/progressionDiff.ts --base <base>/progression.json.json --head <head>/progression.json.json
 bun run test:unit -- src/lib/scenarios/{runtime,capabilities,commandGate,scoring}.spec.ts --run --project server
 ```
 
 The seed argument is the exact comma list (`20260501` through `20260550`) stored in `task-16-artifacts/seeds.txt`, passed as
-`--seeds "$(cat seeds.txt)"` — the CLI accepts no range/ellipsis shorthand. The tool appends `.json` to `--output`, so the recorded sweeps are
-`balance.json.json` and `progression.json.json`.
+`--seeds "$(cat seeds.txt)"` — the CLI accepts no range/ellipsis shorthand. The tool appends `.json` to `--output`, so the commands pass
+`--output <dir>/balance.json` / `--output <dir>/progression.json` to produce the recorded `balance.json.json` / `progression.json.json` filenames
+(as recorded in `head-final/balance.json.md:6` and `head-final/progression.log:1`).
 
 ## 2. Gate A — base and head, side by side (50 seeds × 365 days × 450 runs)
 
@@ -165,14 +166,18 @@ boutique idle **0/50 → 50/50** (the `positive 30d window by day 365` column of
 
 - Unit economics: `Test Files  4 passed (4)` / `Tests  63 passed (63)` (`unit-economics.log`, exit 0). This run re-verifies the `< 20` anchor pin at final head via `stockDefaults.spec.ts`; it does **not** print the trace values below.
 - Scenario guard: `Test Files  4 passed (4)` / `Tests  168 passed (168)` (`scenario-guard.log`, exit 0).
-- Morale (Task 10, `task-10-report.md`, numeric morale trace, seed 424242, convenience, default policy): the fully-staffed 60-day path starts at
-  58, converges to the fixed point **73** by day 8 and holds; minimum after day 1 is **62**, so the pinned ≥35 floor holds every day. Adverse
-  cases stay penalized: poor-morale start 20 settles at 18; zero staff decays 58,48,38,27,16,4,**0** (0 from day 7); short staffed holds flat 59;
-  day-60 policy/clamp endpoints: minimal 58, efficient 73, staffing-service 100, speed 69, highTouch 100, mq10 68, mq90 100.
+- Morale (Task 10, `task-10-report.md`, numeric morale trace, seed 424242, convenience, default policy; final values after Task 10's fix round
+  widened the pull bound ±2 → ±4): the fully-staffed 60-day path starts at 58, converges to the fixed point **73** by day 8 and holds; minimum
+  after day 1 is **62**, so the pinned ≥35 floor holds every day (`task-10-report.md:56`). Adverse cases stay penalized: the poor-morale fixture
+  assigns staff morale **20** while the store's own morale starts at 58 and settles at the fixed point **18** (re-pinned path day 9 = 21;
+  `task-10-report.md:37,57,129`); zero staff decays 58,48,38,27,16,4,**0** — 58 is day 0, so the first 0 lands on **day 6**
+  (`task-10-report.md:56–58`); short staffed holds flat 59 (`task-10-report.md:59`); day-60 policy/clamp endpoints: minimal 58, efficient 73,
+  staffing-service 100 (clamp), speed 69, highTouch **77**, mq10 68, mq90 **76** (`task-10-report.md:60,129` — the fix round moved
+  highTouch/mq90 off their clamps).
 - Whole-run unmet demand (computed read-only from `base-final`/`head-final/balance.json.json` — per archetype, the median across its 50
   `retail-steady` runs of the whole-run `missedDemandShare` / `stockoutShare` columns; the md's aggregate table has no missed/stockout columns):
   missed demand convenience **17% → 6%**, boutique **5% → 3%**, electronics **4% → 2%**, grocery **38% → 10%**; stockout share convenience
-  **7% → 3%**, boutique **4% → 2%**, electronics **3% → 1%**, grocery **10% → 2%** — the retune cut whole-run unmet demand in every archetype.
+  **7% → 3%**, boutique **4% → 2%**, electronics **3% → 1%**, grocery **10% → 2%** — the medians fell from base to final head in every archetype.
 - Stock anchor — **Task 9 retune-phase measurement** (Harbor City electronics, seed 20260503, tile `harbor-city-32-20`, 28 days, measured at the
   `da4b4a19` retune checkpoint; source `task-9-retune-report.md` §5; `stockDefaults.spec.ts` trace, pinned `< 20` zero-revenue days):
   `revenue=43952.00 zero-revenue-days=16 imported-units=1232 import-spend=27160.00 stockout-lost-units=2369
@@ -188,7 +193,7 @@ this branch (no further stock retuning is in scope here — see Section 6).
 Disclose regressions; HPA-1147 economics are not smuggled into this PR. The UAT fixes themselves are behavior/UI corrections, but the branch also
 carries an economy retune (Task 9's stock defaults), and the measurements above show it re-paced progression materially:
 
-- T1/T2 claim-day medians now land at day **23** (T1) and **29** (T2) — p10 17 (base medians: 58 and 57) — effectively near-automatic;
+- T1/T2 claim-day medians now land at day **23** (T1) and **29** (T2) — p10 17 (base medians: 58 and 57) — substantially earlier;
 - T4/T5 reach roughly doubles (42→94 and 41→93 of 200);
 - boutique (−$26,040 → +$1,179,147 median) and electronics (−$51,464 → +$199,504 median) had **median final cash turn positive**; the
   negative-run total falls 189/200 → 120/200;
