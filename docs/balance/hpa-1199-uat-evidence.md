@@ -11,6 +11,7 @@ is projected or invented, and the few aggregates computed with read-only scripts
 | Pinned base commit | `0c7f81507398ffe829878956fcae30f8fdfb0fb8` | `git rev-parse` |
 | Head measurement runtime | `777169480b614c3484004d7ec67f48395b35f169` | `git rev-parse` |
 | Acceptance/verification runtime (HEAD) | `2bba58350f0246897fd3fac7e38ec42420a8a3bb` | `git rev-parse` |
+| Final-review fix wave (route/UI only; no simulation, scenario, persistence or balance module changed — `git diff --name-only 2bba5835..6f2d24f8 -- src/lib/game src/lib/scenarios src/lib/persistence src/lib/assets tests/balance` is empty — so all measurements above remain valid) | `70240615` (startup adoption reset at publish time), `6f2d24f8` (stock modal tab row) | `git rev-parse` |
 | Rejected stock interim 550/275/550 (Task 9) | `69336f6e0c6121b8102c35baf771af4eebc25ca2` — historical/harness-mismatched: measured with the older harness (`tests/balance/bots.ts` sha256 `9b66ecf8…`); not a final result (Gate A 2/5, idle tier-1 bound failed) | `git rev-parse` |
 | Retuned stock checkpoint 150/75/150 (Task 9) | `da4b4a19f2d041e8efcdedb8cdf2e4af2f15a580` — historical/harness-mismatched: same older harness (`tests/balance/bots.ts` sha256 `9b66ecf8…`); not a final result (Gate A 5/5, pacing FAIL) | `git rev-parse` |
 | Measurement harness (8 files) | byte-identical between the base and head runs, e.g. `51afb98b42a59d36ba7370462cbfbd1adf20118dd88578bf6211b14666f75b36  tests/balance/bots.ts` (identical in `base-final/harness.sha256` and `head-final/harness.sha256`, and in the current worktree) | `sha256sum` |
@@ -106,6 +107,24 @@ only for T3/T5; computed cells reproduce the log's T3 values exactly):
 The pooled table above hides a per-archetype regression: **electronics T3 fell 50/50 → 45/50 with median claim day 169 → 239** (the 5 misses
 are all `regional-supplier-local-units` blockers, `head-final/progression.log:13`) even though pooled T3 improved (158/200 → 187/200). Head T5
 reach is boutique 50/50, electronics 32/50, grocery 11/50, convenience 0/50; base had only boutique 41/50.
+
+Per-archetype claim-day p10 / median / p90 with reach (n/50), base → head — every cell derived read-only with the project's own
+`quantile` helper (`tests/balance/progressionCalibration.ts`; script and raw output: `task-16-artifacts/per-archetype-percentiles.{ts,md}`):
+
+| Archetype | Side | T1 local-shop | T2 neighborhood | T3 regional | T4 multi-city | T5 market-leader |
+| --- | --- | --- | --- | --- | --- | --- |
+| convenience | base | 177/239/327 (34/50) | 202/274/358 (18/50) | 202/274/358 (18/50) | — (0/50) | — (0/50) |
+| convenience | head | 108/111/112 (42/50) | 108/120/145 (42/50) | 108/120/145 (42/50) | — (0/50) | — (0/50) |
+| boutique | base | 30/30/45 (50/50) | 43/43/50 (50/50) | 197/211/253 (42/50) | 197/211/253 (42/50) | 227/241/283 (41/50) |
+| boutique | head | 17/17/18 (50/50) | 17/17/18 (50/50) | 162/162/226 (50/50) | 162/162/226 (50/50) | 192/192/256 (50/50) |
+| electronics | base | 48/49/60 (50/50) | 57/57/270 (50/50) | 140/169/295 (50/50) | — (0/50) | — (0/50) |
+| electronics | head | 19/19/23 (50/50) | 22/22/29 (50/50) | **165/239/341 (45/50)** | 232/239/246 (32/50) | 262/269/276 (32/50) |
+| grocery | base | 79/86/150 (50/50) | 85/145/267 (48/50) | 85/145/267 (48/50) | — (0/50) | — (0/50) |
+| grocery | head | 45/46/56 (50/50) | 50/50/56 (50/50) | 50/50/56 (50/50) | 288/288/329 (12/50) | 318/318/353 (11/50) |
+
+Reading the tails: electronics T3 is the one regression (p90 295 → 341, reach 50 → 45); boutique T1/T2 compress to a 1-day p10–p90 band
+(17–18d) on head, i.e. the early ladder is effectively deterministic for that archetype; convenience's T1–T3 p10/p90 collapse to a
+~37-day band (108–145d) because its runs claim all three tiers in one burst.
 
 Final cash per archetype (p10 / median / p90; negative count; peak book value median; store count median) from `summary-base-vs-head.md`:
 
@@ -221,7 +240,8 @@ References live under `.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/uat/
 | 7 | Logistics untranslated in JA / zh-Hant | `bug9-logistics-zh-hant.png` | `logistics-zhhant-1440.png` / `-800.png`, `logistics-ja-1440.png` / `-800.png` (+ menu/control-desk/industry-header JA/zhhant captures) — fully translated | PASS |
 | 8 | Neutral Saves | (no dedicated reference) | `saves-1440.png` / `-800.png` — plain neutral panel, nothing clipped | PASS |
 | 9 | Challenge-results hierarchy; terminal results separated from founding | `bug13-results-dialog.png` | `challenge-results-1440.png` / `-800.png` — eyebrow → subtitle → headline → medal/points → objective cards, uniform dark scrim | PASS |
-| — | Finding-5 fix-round-1 re-check: stock table in populated state | (same Finding-5 references) | `stock-populated-1440.png`, `stock-populated-800-scrolled.png` | captured — receipt checks PASS; pre-existing tab/heading overlap remains (see Section 8) |
+| — | Finding-5 fix-round-1 re-check: stock table in populated state | (same Finding-5 references) | `stock-populated-1440.png`, `stock-populated-800-scrolled.png` | receipt checks PASS; the tab/heading overlap seen here is CLOSED by fix B (`6f2d24f8`) — see next row |
+| — | Populated stock modal after fix B (final-review item) | `stock-populated-1440-tab-overlap-crop.png` (pre-fix) | `task-16-artifacts/visual/stock-populated-1440-after-fixB.png`, `stock-populated-800-scrolled-after-fixB.png` | PASS — tab row full height above a fully legible heading; STATUS/LATEST receipts readable |
 
 ## 8. Acceptance status
 
@@ -232,9 +252,33 @@ Server suite (full `--project server` run at `2bba5835`, `acceptance-server.log`
       Tests  4425 passed (4425)
 ```
 
-Client unit suite: `<!-- ACCEPTANCE: controller fills after final run -->`
+Client unit suite (`--project client`) at runtime head `2bba5835`: **4 files failed / 75 passed; 11 tests failed / 1151 passed** (779 s at load ≈ 10;
+`task-16-artifacts/acceptance-client.log`). All 11 failures are time-budget failures (10 × the repo's 10 s default `testTimeout`, 1 × 120 s) with **zero
+assertion failures**. Classification by isolated rerun of the 4 failing files (`client-failures-isolated.log`, 12 failed / 37 passed at load 15) against a
+**pinned-base control with the identical 4 files** (`client-failures-isolated-BASE-CONTROL.log`: 12 failed / 37 passed at load 15–19 — the same
+`saveUi` ×8 "preserves the mounted route" family, the same `mapSession` :715/:750 and `RouteHeaderPage` :86 tests): the residual client red is the
+pre-existing 10-second-timeout family of heavy mounted-route specs on this shared 4-core VM, present identically on the pinned tree. The one
+assertion regression this branch did introduce (the Task 16a startup adoption pause) is closed — `simulationClock.svelte.spec.ts` passes 17/17 in
+quiet runs. A fully green client run requires a quiet runner or CI; it is **not** claimed here.
 
-Full E2E suite: `<!-- ACCEPTANCE: controller fills after final run -->`
+Full E2E suite (`bun run test:e2e`, standard config, 99 tracked tests + 3 untracked probe specs) at runtime head `6be2161a` (= `2bba5835`
+runtime; later commits are docs/UI-only): **85 passed / 18 failed** in 1.2 h at load 15–22 (`task-16-artifacts/acceptance-e2e.clean.log`), up from
+47/52 before the Task 15 clock/selector/strip fixes. **All 18 are time-budget failures (60/90/120 s); zero behavioral assertion failures.**
+Classification (`e2e-rerun-batch{1,2,3}.log`, load 7–12): **14 of 18 pass in isolation.** The 4 that persist were then run alone with per-step
+timing on head AND on a pinned-base copy at matched load (`fixD-*.log`), and **fail identically on base**:
+
+| Test (budget) | head | pinned base 0c7f815 | Verdict |
+| --- | --- | --- | --- |
+| `sandbox opening guidance … re-arms on load` (60 s) | timedOut 63.98 s / 63.79 s | timedOut 63.80 s / 63.92 s | pre-existing budget edge |
+| `player can switch to the industry city map and back to retail` (60 s) | failed 63.3 s / 63.3 s | timedOut 62.9 s / failed 62.0 s | pre-existing budget edge |
+| `player upgrades a store from the tile inspector` (45 s) | timedOut 48.4 s (46.5 s prior) | timedOut 47.1 s | pre-existing budget edge |
+| `rail-fed production connects two industrial buildings` (90 s) | timedOut 93.6 s | timedOut 93.4 s | pre-existing budget edge |
+
+Step profiles match head ↔ base: no single stalled step — dozens of 1–5 s browser round-trips under software rendering that sum past the budget
+(the base guidance run contains a 19.7 s clock step). The full run's "Upgrade click waiting for stable" was budget expiry, not a layout
+oscillation (trace step list shows ordinary click durations). **Zero of the 18 failures are attributable to this branch.** No global timeout was
+raised and no `test.slow()` was applied to these four: they fail on the pinned base too, so re-budgeting them is outside this PR's scope; a fully
+green E2E run needs a quiet runner or CI and is **not** claimed here.
 
 Task 16a regression, found and fixed: Task 14 had added a "a game appearing while none was active starts PAUSED" rule to the page's
 `synchronizeControllerState`, which also fired on the very first publication of a direct sandbox load or scenario start — freezing the simulation
@@ -245,7 +289,20 @@ by the two initialize adoption paths and cleared by explicit user selection. Ret
 the startup-adoption pause/resume path, while `routeLocale` checks day stability after an explicit pause (its specs pause via the Space shortcut;
 task-16-report Finding 4).
 
-Caveats carried from Tasks 15/16: the fix-round-1 populated stock-table capture passed its receipt checks (STATUS chip agrees with the stockout
-stamp, LATEST receipts readable) but still shows the **pre-existing populated-modal tab/heading overlap** — the "Store #1 stock" heading renders
-inside the tab row's band (tablist row compressed to 1 px; tab buttons paint to y≈266 vs heading glyphs y 251–261) — measured in
-task-15-report's Finding-5 re-check and left pre-existing/out of scope there (task-15-report, Finding-5 section and residual note 4).
+Final-review fix wave (after the whole-branch review): two further must-fix items were closed. **A** — a late save-summary read could still
+re-pause the clock, clear selections and cancel construction on the *same* adopted game after the player had already pressed Resume
+(`+page.svelte` `.then` callback ran `resetViewStateAfterLoad()` when the flag had not been cleared). Fixed in `70240615`: the startup view
+reset now runs synchronously at adoption time inside `synchronizeControllerState`, and the initialization callback is metadata-only plus the
+read-only `ui-comparison` highlight; the page's `startupAdoptedGame` mirror was deleted (net simplification). Covered by a mounted
+deferred-summary test (adopt → pending summary → Resume → summary resolves → clock still armed, view intact); `simulationClock` 17/17.
+**B** — the populated stock modal overlapped at 1440 px: under the modal's `max-height` deficit the tablist grid row collapsed to 1 px and the
+tab buttons painted over the "Store #1 stock" heading (measured: buttons to y≈266 vs heading glyphs y 251–261). Root cause: the grid declared
+three fixed tracks for four children, so the tablist landed in the flexible track. Fixed in `6f2d24f8` with one declaration —
+`grid-template-rows: auto auto auto minmax(0, 1fr)` — so only the panels body absorbs the height deficit; mounted layout test RED→GREEN
+(`StoreDetailModal` 21/21). Re-captured after the fix at 1440 px populated: the tab row is a full-height band above a fully legible heading
+(`task-16-artifacts/visual/stock-populated-1440-after-fixB.png`; pre-fix overlap crop retained at
+`task-15-artifacts/visual/stock-populated-1440-tab-overlap-crop.png`). The earlier caveat below is therefore superseded for the populated modal.
+
+Superseded caveat (kept for traceability): the fix-round-1 populated stock-table capture passed its receipt checks (STATUS chip agrees with the
+stockout stamp, LATEST receipts readable) but showed the populated-modal tab/heading overlap that fix B above closes — measured in
+task-15-report's Finding-5 re-check and left out of scope there (task-15-report, Finding-5 section and residual note 4).
