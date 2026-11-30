@@ -374,7 +374,12 @@
 		position: relative;
 		z-index: 1;
 		display: grid;
-		grid-template-rows: auto auto minmax(0, 1fr);
+		/* Four children (header, pressure summary, tablist, panels): the first
+		   three are fixed chrome sized to content; only the panels body takes
+		   the flexible track, so a max-height deficit shrinks the scrollable
+		   body — not the tab row (which painted over the heading when it
+		   collapsed, task 15 round 1). */
+		grid-template-rows: auto auto auto minmax(0, 1fr);
 		gap: 1rem;
 		width: min(1000px, 100%);
 		max-height: calc(100vh - 2rem);

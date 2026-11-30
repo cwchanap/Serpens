@@ -654,4 +654,70 @@ describe('StoreDetailModal', () => {
 		await expect.element(summary).toBeVisible();
 		await expect.element(summary).toHaveTextContent(/No product pressure detected/i);
 	});
+
+	it('keeps the tab row above the stock heading under a max-height deficit and scrolls the body instead', async () => {
+		// Task 15 round-1 evidence: with a populated modal at 1440px the
+		// grid-template-rows had 3 tracks for 4 children, so the flexible
+		// track landed on the TABLIST row and collapsed to ~1px under the
+		// modal's max-height deficit while the tab buttons (overflow
+		// visible) painted down over the "Store #1 stock" heading. The
+		// deficit must be absorbed by the scrollable panels body instead.
+		const tallStore: Store = {
+			...store(),
+			products: (
+				[
+					'bottled-water',
+					'soft-drinks',
+					'snacks',
+					'essentials',
+					'household',
+					'apparel',
+					'home-goods',
+					'devices'
+				] as const
+			).map((productId) => ({
+				productId,
+				brandId: 'common-ground' as const,
+				lots: [{ receivedDay: 1, quantity: 40 }],
+				reorderThreshold: 10,
+				targetStock: 50,
+				sellingPrice: 5
+			}))
+		};
+		await page.viewport(1440, 600);
+		const view = render(StoreDetailModal, {
+			...props(),
+			game: { ...game(), stores: [tallStore] },
+			store: tallStore,
+			// Populated reports: the pressure summary and the table's latest
+			// column carry real content, like the overflowing capture.
+			latestStoreReport: pressureReport()
+		});
+		try {
+			const tablist = page.getByRole('tablist').element();
+			const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('button[role="tab"]')];
+			expect(tabs.length).toBe(3);
+			const tablistRect = tablist.getBoundingClientRect();
+			const tabHeights = tabs.map((tab) => tab.getBoundingClientRect().height);
+			const tabButtonsBottom = Math.max(...tabs.map((tab) => tab.getBoundingClientRect().bottom));
+			const heading = document.getElementById(`${tallStore.id}-stock-heading`);
+			expect(heading).not.toBeNull();
+			const headingRect = heading!.getBoundingClientRect();
+			const body = document.querySelector<HTMLElement>('.detail-panels');
+			expect(body).not.toBeNull();
+
+			// Row not collapsed: the tablist band is at least as tall as its
+			// own buttons (collapsed bug measured 1px vs ~35px buttons).
+			expect(tablistRect.height).toBeGreaterThanOrEqual(Math.max(...tabHeights));
+			// No overlap: the heading sits BELOW the tab row, so the buttons'
+			// bottom must not cross the heading's top (bug: 266 > 246).
+			expect(tabButtonsBottom).toBeLessThanOrEqual(headingRect.top + 0.75);
+			// The body is the scrollable element absorbing the deficit.
+			expect(getComputedStyle(body!).overflowY).toBe('auto');
+			expect(body!.scrollHeight).toBeGreaterThan(body!.clientHeight);
+		} finally {
+			await view.unmount();
+			await page.viewport(1280, 720);
+		}
+	});
 });
