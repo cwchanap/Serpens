@@ -169,8 +169,9 @@ boutique idle **0/50 → 50/50** (the `positive 30d window by day 365` column of
 - Morale (Task 10, `task-10-report.md`, numeric morale trace, seed 424242, convenience, default policy; final values after Task 10's fix round
   widened the pull bound ±2 → ±4): the fully-staffed 60-day path starts at 58, converges to the fixed point **73** by day 8 and holds; minimum
   after day 1 is **62**, so the pinned ≥35 floor holds every day (`task-10-report.md:56`). Adverse cases stay penalized: the poor-morale fixture
-  assigns staff morale **20** while the store's own morale starts at 58 and settles at the fixed point **18** (re-pinned path day 9 = 21;
-  `task-10-report.md:37,57,129`); zero staff decays 58,48,38,27,16,4,**0** — 58 is day 0, so the first 0 lands on **day 6**
+  assigns staff morale **20** while the store's own morale starts at 58 and settles at the fixed point **18** (re-pinned path day 9 = 22,
+  day 10 = 21; `moralePath[0]` is day 1 in `src/lib/game/simulateDay.spec.ts`; `task-10-report.md:27,57,129`); zero staff decays
+  58,48,38,27,16,4,**0** — 58 is day 0, so the first 0 lands on **day 6**
   (`task-10-report.md:56–58`); short staffed holds flat 59 (`task-10-report.md:59`); day-60 policy/clamp endpoints: minimal 58, efficient 73,
   staffing-service 100 (clamp), speed 69, highTouch **77**, mq10 68, mq90 **76** (`task-10-report.md:60,129` — the fix round moved
   highTouch/mq90 off their clamps).
