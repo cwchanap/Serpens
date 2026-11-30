@@ -482,6 +482,50 @@ it(
 );
 
 it(
+	'keeps the resumed adopted game armed and the open panel intact when a stalled save summary releases',
+	{ timeout: ROUTE_MOUNT_TIMEOUT },
+	async () => {
+		// The autosave EXISTS: startup adoption stages it and pauses the route
+		// while the save SUMMARY read below is still pending.
+		const summaryGate = deferred<void>();
+		const withAutosave = saveRepository();
+		await withAutosave.saveAuto(createNewGame('convenience', 42));
+		const { controller } = await mountRoute({
+			saveRepository: gatedSaveSummary(withAutosave, summaryGate)
+		});
+		// The adopted autosave owns the route: visible and paused.
+		expect(controller.state.sandboxGame).not.toBeNull();
+		expect(mainAttribute('data-simulation-paused')).toBe('true');
+
+		// While the summary read is pending, the player resumes the ADOPTED
+		// game itself and opens the game menu — explicit view state.
+		await page.getByRole('button', { name: 'Resume', exact: true }).click();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		await page.getByTestId('game-menu-trigger').click();
+		await settle();
+		expect(gameMenuExpanded()).toBe('true');
+
+		// The summary read releases: initialization finishing is metadata-only
+		// — the startup view reset happened at adoption time (before the player
+		// acted), so the resume survives and the open menu stays.
+		summaryGate.resolve();
+		await settle();
+		expect(mainAttribute('data-simulation-paused')).toBe('false');
+		expect(gameMenuExpanded()).toBe('true');
+
+		// Close the menu (an open menu blocks the auto-tick) and confirm the
+		// clock is still armed: one day fires at the full speed-1 interval.
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		await settle();
+		expect(gameMenuExpanded()).toBe('false');
+		vi.advanceTimersByTime(5_000);
+		await settle();
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+	}
+);
+
+it(
 	'resets the resumed-run view when a retry adopts a newer snapshot of the same run',
 	{ timeout: ROUTE_MOUNT_TIMEOUT },
 	async () => {

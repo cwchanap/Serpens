@@ -84,9 +84,6 @@
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
 	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
-	// Mirror of the controller's startup-adoption flag: true only while the
-	// visible game is one the initialize paths auto-adopted at startup.
-	let startupAdoptedGame = $state(false);
 	// The latest accepted-change batch for map feedback. Only the route's accepted-change
 	// observer replaces it; loads and adoptions never do.
 	let mapActivity = $state<MapActivityBatch>({ seq: 0, activities: [] });
@@ -392,17 +389,12 @@
 		// load) without a URL parameter. `ui-comparison` keeps only its explicit
 		// test-selection behavior (read-only founding-tile highlight).
 		void saves.initialize().then(async () => {
-			// An automatically restored sandbox starts paused (same contract as a
-			// manual load) so the player reviews the state before time flows. A
-			// scenario adopted at startup already pauses through the identity reset.
-			// The startup view reset belongs to the game THIS initialization
-			// adopted: a direct load or founding that landed while the reads were
-			// pending owns its already-armed view and must not be reset here.
-			// This must run BEFORE the ui-comparison selection below: the reset
-			// clears selections, and the read-only founding-tile highlight lands last.
-			if (startupAdoptedGame && playMode === 'sandbox' && game !== null) {
-				resetViewStateAfterLoad();
-			}
+			// The startup view reset belongs to adoption time, not here: it runs
+			// synchronously in synchronizeControllerState when the adopted game
+			// first appears, so any explicit user action after adoption (Resume,
+			// a selection, an open panel) survives a stalled metadata read.
+			// What remains at initialization completion is metadata-only work plus
+			// this read-only `ui-comparison` founding-tile highlight.
 			if (
 				new URLSearchParams(window.location.search).get('ui-comparison') === '1' &&
 				saves.autoSave
@@ -479,7 +471,6 @@
 		scenarioCommandPending = state.scenarioCommandPending;
 		scenariosReady = state.scenariosReady;
 		sandboxSaveRead = state.sandboxSaveRead;
-		startupAdoptedGame = state.startupAdoptedGame;
 		scenarios.clearFallbackError();
 		if (state.playMode === 'sandbox') {
 			scenarios.clearEvidence();
@@ -498,17 +489,23 @@
 		}
 		// A game arriving from STARTUP ADOPTION (the initialize paths' auto-resume
 		// of the persisted autosave or scenario run, i.e. before any explicit user
-		// selection) starts PAUSED: the pause is part of adopting the game, never
+		// selection) adopts the LOADED-STATE view at publish time: paused (never
 		// an after-effect of a later save read, so a stalled storage read cannot
-		// let the simulation advance the restored snapshot. Games published by
-		// explicit actions (direct load, founding, scenario start) keep the
-		// clock unpaused.
+		// let the simulation advance the restored snapshot) plus the full load
+		// reset — selections, armed placement, guidance re-arm. Running the reset
+		// at this first-appearance point keeps every explicit user action after
+		// adoption safe from the late initialization callback (metadata-only).
+		// A scenario adoption additionally resets through the identity change
+		// above; when it lands as the route's FIRST publish the identity reset is
+		// skipped (no previous identity), so this block provides the reset
+		// exactly once instead. Later adoptions with a game already active keep
+		// their own identity reset and do not double-reset here.
 		if (
 			!hadActiveGame &&
 			state.startupAdoptedGame &&
 			(state.sandboxGame !== null || state.activeScenarioRun !== null)
 		) {
-			clock.pause();
+			resetViewStateAfterLoad();
 		}
 		previousScenarioIdentity = identity;
 	}
