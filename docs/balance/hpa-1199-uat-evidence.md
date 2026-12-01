@@ -307,14 +307,16 @@ green E2E run needs a quiet runner or CI and is **not** claimed here.
 
 Plan deviation (disclosed, controller ruling): the E2E browser walk ("sandbox live walk") does not exercise a Lean/Deep refill quantity change, the
 forecast/planner readout under policy switch, filling the post-upgrade staffing gap, or morale. That agreement is instead pinned as a pure-function
-property at identical quantities (19/25/31 = Lean/Par/Deep effective targets) in `src/routes/stockPolicyParity.spec.ts` and the
-retailSupply/placement/supplyPlanner specs (`retailSupply.spec.ts:1145`, `placement.spec.ts:955`, `supplyPlanner.spec.ts:359`).
+property at identical quantities (19/25/31 = Lean/Par/Deep effective refill targets) in the retailSupply/placement/supplyPlanner specs
+(`retailSupply.spec.ts:1145–1146`, `placement.spec.ts:955`, `supplyPlanner.spec.ts:359–374`); `src/routes/stockPolicyParity.spec.ts` separately pins
+threshold parity across alerts, navigation and refill (Lean 30/75, Par 40/100, Deep 50/125).
 
 Re-verification at the final head after the route-logic commits (`70240615`, round-2 `fe074f59`): the startup client subset
 (startupResumePage, routeLocale, saveUi, simulationClock, page; `--no-file-parallelism`, load 17–20) passed **83 / 93** with 10 load-driven timeout
 failures and zero assertion failures (startupResumePage, routeLocale and page passed fully), and the 4-case E2E subset `startup autosave resumes|UI
-comparison restores|sandbox live walk|scenario hire dispatches` passed **4/4** (UI comparison on immediate retry after one 60 s load-timeout;
-zero assertion failures).
+comparison restores|sandbox live walk|scenario hire dispatches` recorded **3 passed / 1 failed** (`r2-e2e-subset.log`; the one failure is a 60 s
+load-timeout in "UI comparison restores", zero assertion failures); that case then passed on an immediate unlogged retry — so 4/4 only with that
+retry counted, and the retry log was not retained.
 
 Task 16a regression, found and fixed: Task 14 had added a "a game appearing while none was active starts PAUSED" rule to the page's
 `synchronizeControllerState`, which also fired on the very first publication of a direct sandbox load or scenario start — freezing the simulation
