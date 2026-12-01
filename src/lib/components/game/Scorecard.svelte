@@ -36,9 +36,9 @@
 	<p class="score-note">{i18n.t('scorecard.profitScoreHint')}</p>
 	{#if lastReport}
 		<p class="score-note">
-			{i18n.t('scorecard.lastOperatingIncome', {
+			{i18n.t('scorecard.lastOperatingCashFlow', {
 				day: i18n.format.integer(lastReport.day),
-				amount: i18n.format.currency(lastReport.operatingIncome)
+				amount: i18n.format.currency(lastReport.operatingCashFlow)
 			})}
 		</p>
 	{/if}

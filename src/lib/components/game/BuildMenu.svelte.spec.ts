@@ -848,6 +848,20 @@ describe('BuildMenu quick product chips', () => {
 		]);
 	});
 
+	it('deduplicates repeated store product ids before keying quick chips', async () => {
+		expect.assertions(1);
+
+		render(
+			BuildMenu,
+			buildMenuProps({
+				activeMapView: 'industry',
+				storeProductIds: ['snacks', 'snacks', 'soft-drinks', 'snacks']
+			})
+		);
+
+		expect(chipLabels()).toEqual(['All products', 'Snacks', 'Soft Drinks']);
+	});
+
 	it('falls back to the convenience defaults and keeps search and all-products filter', async () => {
 		expect.assertions(4);
 

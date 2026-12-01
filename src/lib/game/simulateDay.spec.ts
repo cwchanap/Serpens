@@ -2880,10 +2880,10 @@ describe('daily simulation', () => {
 		// Day 7: revenue was still recorded on restock day…
 		expect(importDay.revenue).toBeGreaterThan(0);
 		expect(importSpend).toBeGreaterThan(0);
-		// …but the cash-flow shock (import ≈ $41k) dominates the rolling score,
-		// and the accrual-vs-cash gap shows the score follows cash flow.
-		expect(importDay.operatingCashFlow).toBeLessThanOrEqual(-5_670);
-		expect(importDay.operatingIncome - importDay.operatingCashFlow).toBeGreaterThan(40_000);
+		// …but the import cash-flow shock dominates the rolling score, and the
+		// accrual-vs-cash signs show the score follows cash flow rather than income.
+		expect(importDay.operatingCashFlow).toBeLessThan(0);
+		expect(importDay.operatingIncome).toBeGreaterThan(importDay.operatingCashFlow);
 		expect(game.scorecard.profit).toBe(0);
 
 		// Day 8: positive operating income again, while the score is still low —

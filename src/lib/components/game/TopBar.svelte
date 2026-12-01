@@ -18,8 +18,8 @@
 		cash: number | null;
 		cashHistory?: number[];
 		industryInventory?: CityInventory['materials'];
-		/** Store-derived chain materials, ordered against the inventory below. */
-		prioritizedMaterialIds?: MaterialId[];
+		/** Store-derived chain materials, ordered against the inventory below; null means no stores. */
+		prioritizedMaterialIds?: MaterialId[] | null;
 		alerts: LocalizedGameAlert[];
 		i18n: I18nBundle;
 		activeLocale: SupportedLocale;
@@ -39,7 +39,7 @@
 		cash,
 		cashHistory = [],
 		industryInventory = {},
-		prioritizedMaterialIds = [],
+		prioritizedMaterialIds = null,
 		alerts,
 		i18n,
 		activeLocale,
@@ -54,13 +54,12 @@
 
 	// Readout order: stocked chain materials first (most-stocked, ties by
 	// id), then other stocked materials, then zero-stock chain materials. The
-	// grain/flour/oilseeds defaults appear only when no chain materials exist
-	// (no stores).
+	// grain/flour/oilseeds defaults appear only when there are no stores.
 	const inventoryReadouts = $derived.by(() => {
 		const quantity = (id: MaterialId) => industryInventory[id] ?? 0;
 		const byQuantity = (a: MaterialId, b: MaterialId) =>
 			quantity(b) - quantity(a) || a.localeCompare(b);
-		const chainIds = [...new Set(prioritizedMaterialIds)];
+		const chainIds = [...new Set(prioritizedMaterialIds ?? [])];
 		const stocked = (Object.keys(industryInventory) as MaterialId[]).filter(
 			(id) => quantity(id) > 0
 		);
@@ -69,7 +68,7 @@
 				...chainIds.filter((id) => quantity(id) > 0).sort(byQuantity),
 				...stocked.filter((id) => !chainIds.includes(id)).sort(byQuantity),
 				...chainIds.filter((id) => quantity(id) <= 0),
-				...(chainIds.length === 0 ? (['grain', 'flour', 'oilseeds'] as const) : [])
+				...(prioritizedMaterialIds === null ? (['grain', 'flour', 'oilseeds'] as const) : [])
 			])
 		].slice(0, 3);
 	});

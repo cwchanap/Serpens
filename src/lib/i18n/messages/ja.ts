@@ -304,7 +304,7 @@ export const ja = {
 	savePanel: {
 		dismiss: 'セーブを閉じる',
 		dialog: 'セーブ',
-		eyebrow: 'セーブ',
+		eyebrow: 'ゲームデータ',
 		title: 'セーブ',
 		close: '閉じる',
 		autoSection: '自動セーブ',
@@ -521,7 +521,7 @@ export const ja = {
 		title: 'スコアカード',
 		profitScoreHint:
 			'毎日の営業キャッシュフロー（輸入支出を含む）に基づく0〜100のローリングスコア。',
-		lastOperatingIncome: '{day}日目の営業利益: {amount}'
+		lastOperatingCashFlow: '{day}日目の営業キャッシュフロー: {amount}'
 	},
 	managerDelegationPanel: {
 		title: 'マネージャー委任',

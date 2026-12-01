@@ -309,7 +309,7 @@ export const en = {
 	savePanel: {
 		dismiss: 'Dismiss saves',
 		dialog: 'Saves',
-		eyebrow: 'Saves',
+		eyebrow: 'Game data',
 		title: 'Saves',
 		close: 'Close',
 		autoSection: 'Auto-save',
@@ -526,7 +526,7 @@ export const en = {
 	scorecard: {
 		title: 'Scorecard',
 		profitScoreHint: 'Rolling 0–100 score of daily operating cash flow, including import spend.',
-		lastOperatingIncome: 'Day {day} operating income: {amount}'
+		lastOperatingCashFlow: 'Day {day} operating cash flow: {amount}'
 	},
 	managerDelegationPanel: {
 		title: 'Manager delegations',
