@@ -425,6 +425,15 @@ export class GameRouteController {
 	 */
 	private explicitSandboxSelection = false;
 	/**
+	 * A confirmed New Game is a decision about the sandbox's CONTENT (discard
+	 * what is staged and found fresh), so a startup autosave read that resolves
+	 * afterwards must not adopt the stored game over the founding screen —
+	 * unlike Return-to-sandbox with nothing staged, which is only a navigation
+	 * and leaves adoption free to stage the save. Like
+	 * `explicitSandboxSelection`, it dies with this controller instance.
+	 */
+	private newGameConfirmed = false;
+	/**
 	 * Startup sandbox save-read status, published so the route can gate the
 	 * founding UI on it. Founding discards the in-memory game and replaces the
 	 * persisted autosave, so it is blocked until the store was actually read
@@ -484,8 +493,12 @@ export class GameRouteController {
 	 * (a scenario initializer that already adopted an active run keeps the
 	 * player in the challenge; the save stays staged for Return to sandbox) and
 	 * does not set `explicitSandboxSelection` (only user decisions win the
-	 * scenario-bootstrap race). Absent and invalid (salvaged) saves stage
-	 * nothing; a failed read propagates so callers surface the existing
+	 * scenario-bootstrap race). Adoption is skipped only when a REAL decision
+	 * about the sandbox already happened: a sandbox game is in memory, or a
+	 * New Game was confirmed (`newGameConfirmed`) — returning to an empty
+	 * sandbox is not one, so a late-resolving read still stages the save it
+	 * would otherwise silently discard. Absent and invalid (salvaged) saves
+	 * stage nothing; a failed read propagates so callers surface the existing
 	 * diagnostic and founding stays blocked until a successful read.
 	 */
 	private async adoptPersistedSandboxAutoSave(): Promise<void> {
@@ -501,7 +514,7 @@ export class GameRouteController {
 		}
 		this.sandboxSaveReadStatus = 'resolved';
 		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
-		if (!record || this.explicitSandboxSelection || this.currentState.sandboxGame) return;
+		if (!record || this.newGameConfirmed || this.currentState.sandboxGame) return;
 		this.patchState({ sandboxGame: record.game, startupAdoptedGame: true });
 	}
 
@@ -1180,6 +1193,7 @@ export class GameRouteController {
 	startNewSandboxGame(): void {
 		if (this.currentState.playMode !== 'sandbox' || !this.currentState.sandboxGame) return;
 		this.explicitSandboxSelection = true;
+		this.newGameConfirmed = true;
 		this.patchState({ sandboxGame: null, playMode: 'sandbox', startupAdoptedGame: false });
 	}
 
