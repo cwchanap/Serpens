@@ -15,7 +15,6 @@
  */
 import { describe, expect, test } from 'vitest';
 import { ARCHETYPES } from './archetypes';
-import { getTotalDebt } from './finance';
 import { createFoundingGameAtTile } from './placement';
 import { simulateDay } from './simulateDay';
 import { createStoreProduct, getStoreProductStock } from './stock';
@@ -112,10 +111,6 @@ describe('HPA-1199 policy-scaled effective stock levels (anchor trace)', () => {
 					),
 				0
 			);
-			// Recorded for the task report: factor-choice evidence.
-			console.log(
-				`[anchor ${inventory}] ending-stock=${endingStock(game)} stored-targets=${sumTargetStock(game.stores[0]!.products)} zero-revenue-days=${zeroRevenueDays} waste-units=${wasteUnits} import-spend=${reports.reduce((sum, report) => sum + report.importSpend, 0)} revenue=${reports.reduce((sum, report) => sum + report.revenue, 0)} cash=${game.cash.toFixed(2)}`
-			);
 
 			expect(zeroRevenueDays).toBeLessThan(20);
 			// No dead stock piles up under any policy tier (Deep included).
@@ -142,33 +137,16 @@ describe('HPA-1199 policy-scaled effective stock levels (anchor trace)', () => {
 });
 
 describe('HPA-1199 default stock sizing (Harbor City anchor trace)', () => {
-	test('electronics anchor covers the weekly import cycle: fewer than 20 zero-revenue days', () => {
+	test('electronics anchor keeps zero-revenue days under the UAT pin (16 of 28 at the retuned defaults)', () => {
 		const game = runDays('electronics', TRACE_DAYS);
 		const reports = game.reports.slice(-TRACE_DAYS);
 		expect(reports).toHaveLength(TRACE_DAYS);
 		expect(reports[0]!.day).toBe(1);
 
-		const totalRevenue = reports.reduce((sum, report) => sum + report.revenue, 0);
 		const zeroRevenueDays = reports.filter((report) => report.revenue === 0).length;
-		const importedUnits = reports.reduce((sum, report) => sum + sumImportedUnits(report), 0);
-		const importSpend = reports.reduce((sum, report) => sum + report.importSpend, 0);
 		const stockoutLostUnits = reports.reduce(
 			(sum, report) => sum + sumStockoutLostDemand(report),
 			0
-		);
-		const debtAdjustedCash = game.cash - getTotalDebt(game);
-
-		// Recorded for the task report (not asserted beyond the coverage gates).
-		console.log(
-			[
-				`[anchor electronics seed ${SEED} tile ${ANCHOR_TILE_ID} ${TRACE_DAYS}d]`,
-				`revenue=${totalRevenue.toFixed(2)}`,
-				`zero-revenue-days=${zeroRevenueDays}`,
-				`imported-units=${importedUnits}`,
-				`import-spend=${importSpend.toFixed(2)}`,
-				`stockout-lost-units=${stockoutLostUnits}`,
-				`debt-adjusted-cash=${debtAdjustedCash.toFixed(2)}`
-			].join(' ')
 		);
 
 		expect(zeroRevenueDays, 'UAT #1: zero-revenue days must drop below 20').toBeLessThan(20);

@@ -566,6 +566,9 @@ async function pausePageClock(page: Page): Promise<void> {
 		// tick, each step costs ~0.5-1s of real software-raster time on this VM
 		// (measured in the task-15 artifacts), so a big margin turns one arm
 		// into thousands of render frames and wedges the page.
+		// shortcut: the atomic read-and-pause only guards this one race and the
+		// +32ms margin is one frame of headroom, upgrade when Playwright's clock
+		// ships an atomic pause-at-current-time API.
 		await page.evaluate(() =>
 			(
 				globalThis as {
@@ -617,6 +620,9 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 		// callbacks re-arm the render loop on release. The paused state also
 		// keeps the sim's real-time tick timer from re-arming between advances
 		// of a series.
+		// shortcut: the hold applies to every advance, even single ones that
+		// would survive live rendering, upgrade when the scene can advance the
+		// sim headlessly without scheduling rAF steps.
 		try {
 			// The hold acquisition sits inside the try so the release below is
 			// attempted on every path — release is a no-op unless a hold is
