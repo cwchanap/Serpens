@@ -1,8 +1,8 @@
 # HPA-1199 — Electronics UAT Bug Fixes: Design Specification
 
-**Linear:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in  
-**Roadmap:** HPA-717. **Deferred:** HPA-1147 (Backlog; no implementation authorized here).  
-**Reviewed base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.  
+**Linear:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in\
+**Roadmap:** HPA-717. **Deferred:** HPA-1147 (Backlog; no implementation authorized here).\
+**Reviewed base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.\
 **Status:** design/plan revised after PR #74's first and second reviews; no runtime fixes, measurements or tests claimed.
 
 ## Goal and delivery boundary
