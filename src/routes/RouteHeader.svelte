@@ -1,6 +1,8 @@
 <script lang="ts">
 	import AudioSettings from '$lib/components/game/AudioSettings.svelte';
 	import TopBar from '$lib/components/game/TopBar.svelte';
+	import { PRODUCTION_RECIPES } from '$lib/game/industry';
+	import { MATERIAL_PRODUCER_RECIPES } from '$lib/game/productChainGraph';
 	import { getProductDefinition } from '$lib/game/products';
 	import type { AudioPreferences } from '$lib/audio/audioPreferences';
 	import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
@@ -60,14 +62,22 @@
 	);
 	// Header chain materials follow the stores' actual saleable products
 	// (store order, deduped) — not the archetype-wide catalog — so products a
-	// store cannot sell yet never prioritize the readouts. TopBar orders them
-	// against the actual inventory.
+	// store cannot sell yet never prioritize the readouts. Each chain output
+	// is followed by its direct inputs so an empty inventory still points at
+	// the materials the player needs. TopBar orders them against the actual
+	// inventory.
 	const prioritizedMaterialIds = $derived.by(() => {
+		if (!game || game.stores.length === 0) return null;
 		const ids: MaterialId[] = [];
-		for (const store of game?.stores ?? []) {
+		for (const store of game.stores) {
 			for (const product of store.products) {
 				const materialId = getProductDefinition(product.productId).productionMaterialId;
-				if (materialId && !ids.includes(materialId)) ids.push(materialId);
+				if (!materialId) continue;
+				if (!ids.includes(materialId)) ids.push(materialId);
+				const recipeId = MATERIAL_PRODUCER_RECIPES.get(materialId);
+				for (const input of recipeId ? PRODUCTION_RECIPES[recipeId].inputs : []) {
+					if (!ids.includes(input.materialId)) ids.push(input.materialId);
+				}
 			}
 		}
 		return ids;

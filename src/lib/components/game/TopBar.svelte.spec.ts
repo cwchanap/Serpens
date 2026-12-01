@@ -18,7 +18,7 @@ const alerts: LocalizedGameAlert[] = [
 
 function industryProps(
 	industryInventory: Partial<Record<MaterialId, number>>,
-	prioritizedMaterialIds: MaterialId[] = []
+	prioritizedMaterialIds: MaterialId[] | null = null
 ) {
 	const props = $state({
 		eyebrow: 'Industry',

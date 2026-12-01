@@ -302,7 +302,7 @@ export const zhHant = {
 	savePanel: {
 		dismiss: '關閉存檔',
 		dialog: '存檔',
-		eyebrow: '存檔',
+		eyebrow: '遊戲資料',
 		title: '存檔',
 		close: '關閉',
 		autoSection: '自動存檔',
@@ -518,7 +518,7 @@ export const zhHant = {
 	scorecard: {
 		title: '評分卡',
 		profitScoreHint: '按每日營運現金流（含進貨支出）計算的 0–100 滾動分數。',
-		lastOperatingIncome: '第 {day} 天營業利益：{amount}'
+		lastOperatingCashFlow: '第 {day} 天營業現金流：{amount}'
 	},
 	managerDelegationPanel: {
 		title: '經理委任',

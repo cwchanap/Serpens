@@ -310,11 +310,30 @@ function ensureManagerDelegation(game: GameState, ledger: BotLedger, day: number
 /** Hire and assign to cover each store's staffing requirement; nothing more. */
 export function runStaffingPlaybook(game: GameState, ledger: BotLedger, day: number): GameState {
 	let next = game;
+	const assignToStore = (staffId: string, storeId: string): boolean => {
+		const assigned = applyGameCommand(next, { kind: 'assignStaff', staffId, storeId });
+		record(
+			ledger,
+			day,
+			'assignStaff',
+			assigned.ok && assigned.changed ? 'applied' : assigned.ok ? 'no-op' : 'rejected',
+			`${staffId} -> ${storeId}`
+		);
+		if (assigned.ok && assigned.changed) next = assigned.game;
+		return assigned.ok && assigned.changed;
+	};
 	for (const store of [...next.stores].sort(byId)) {
 		for (const role of ['manager', 'general'] as const) {
 			for (;;) {
 				const shortage = summarizeStoreStaffing(next, store).shortage[role];
 				if (shortage <= 0) break;
+				const idle = next.staff
+					.filter((member) => member.role === role && member.assignedStoreId === null)
+					.sort(byId)[0];
+				if (idle) {
+					if (!assignToStore(idle.id, store.id)) break;
+					continue;
+				}
 				const candidate = next.hiringCandidates.filter((item) => item.role === role).sort(byId)[0];
 				if (!candidate) {
 					record(ledger, day, 'hireStaff', 'no-op', `no ${role} candidate on the market`);
@@ -331,21 +350,7 @@ export function runStaffingPlaybook(game: GameState, ledger: BotLedger, day: num
 				// never the first unassigned staffer, which may be an older
 				// idle employee unrelated to this hire (HPA-1199).
 				const hire = next.staff.find((member) => member.id === `staff-${candidate.id}`);
-				if (hire && hire.assignedStoreId !== store.id) {
-					const assigned = applyGameCommand(next, {
-						kind: 'assignStaff',
-						staffId: hire.id,
-						storeId: store.id
-					});
-					record(
-						ledger,
-						day,
-						'assignStaff',
-						assigned.ok && assigned.changed ? 'applied' : assigned.ok ? 'no-op' : 'rejected',
-						`${hire.id} -> ${store.id}`
-					);
-					if (assigned.ok && assigned.changed) next = assigned.game;
-				}
+				if (hire && hire.assignedStoreId !== store.id) assignToStore(hire.id, store.id);
 			}
 		}
 	}

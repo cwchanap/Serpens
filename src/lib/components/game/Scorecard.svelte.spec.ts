@@ -45,10 +45,10 @@ describe('Scorecard', () => {
 		await expect.element(page.getByText('Market Position')).toBeVisible();
 	});
 
-	it('renders the profit score meaning and the recorded daily operating income', async () => {
+	it('renders the profit score meaning and the recorded daily operating cash flow', async () => {
 		expect.assertions(2);
 
-		const lastReport = { day: 7, operatingIncome: 1234 } as DailyReport;
+		const lastReport = { day: 7, operatingIncome: 1234, operatingCashFlow: -4567 } as DailyReport;
 
 		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard, lastReport });
 
@@ -57,15 +57,15 @@ describe('Scorecard', () => {
 				page.getByText('Rolling 0–100 score of daily operating cash flow, including import spend.')
 			)
 			.toBeVisible();
-		await expect.element(page.getByText('Day 7 operating income: $1,234')).toBeVisible();
+		await expect.element(page.getByText('Day 7 operating cash flow: -$4,567')).toBeVisible();
 	});
 
-	it('hides the recorded operating income line before the first completed day', async () => {
+	it('hides the recorded operating cash flow line before the first completed day', async () => {
 		expect.assertions(1);
 
 		render(Scorecard, { i18n: createI18n('en'), scorecard: sampleScorecard, lastReport: null });
 
-		await expect.element(page.getByText('operating income')).not.toBeInTheDocument();
+		await expect.element(page.getByText(/operating cash flow:/)).not.toBeInTheDocument();
 	});
 
 	it('displays meter elements with correct aria-labels', async () => {

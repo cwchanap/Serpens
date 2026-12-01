@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
 import type { ScenarioResultsViewModel } from '$lib/i18n/scenarioCopy';
@@ -32,7 +32,9 @@ describe('ScenarioResultsDialog', () => {
 	// Tests below set palette tokens inline on <html> so computed styles resolve
 	// outside the app shell; this keeps the overrides scoped to each test.
 	afterEach(() => {
-		document.documentElement.removeAttribute('style');
+		for (const property of ['--brass-700', '--ink-700', '--walnut-900']) {
+			document.documentElement.style.removeProperty(property);
+		}
 	});
 
 	it('shows committed completion, best, next medal, all evidence, and actions', async () => {
@@ -74,6 +76,7 @@ describe('ScenarioResultsDialog', () => {
 		const opener = document.createElement('button');
 		opener.textContent = 'Advance day';
 		document.body.append(opener);
+		onTestFinished(() => opener.remove());
 		opener.focus();
 		const onClose = vi.fn();
 		const { unmount } = render(ScenarioResultsDialog, {
@@ -114,7 +117,6 @@ describe('ScenarioResultsDialog', () => {
 		expect(onClose).toHaveBeenCalledOnce();
 		await unmount();
 		expect(document.activeElement).toBe(opener);
-		opener.remove();
 	});
 
 	it('keeps committed results visible while exposing localized restart retry and dismiss actions', async () => {
@@ -255,6 +257,7 @@ describe('ScenarioResultsDialog', () => {
 		founding.style.inset = '0';
 		founding.style.zIndex = '1';
 		document.body.append(founding);
+		onTestFinished(() => founding.remove());
 		// The app shell (layout.css) defines the palette tokens globally; mirror
 		// the backdrop token here so computed styles resolve in isolation.
 		document.documentElement.style.setProperty('--walnut-900', '#14100a');
@@ -307,6 +310,5 @@ describe('ScenarioResultsDialog', () => {
 				foundingRect.top + foundingRect.height / 2
 			)
 		).toBe(founding);
-		founding.remove();
 	});
 });

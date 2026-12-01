@@ -74,6 +74,22 @@ describe('SavePanel', () => {
 		await expect.element(page.getByRole('heading', { name: 'Saves', exact: true })).toBeVisible();
 	});
 
+	it.each([
+		{ locale: 'en' as const, eyebrow: 'Game data', title: 'Saves' },
+		{ locale: 'ja' as const, eyebrow: 'ゲームデータ', title: 'セーブ' },
+		{ locale: 'zh-Hant' as const, eyebrow: '遊戲資料', title: '存檔' }
+	])(
+		'uses a distinct $locale eyebrow above the saves title',
+		async ({ locale, eyebrow, title }) => {
+			expect.assertions(2);
+
+			renderPanel({ i18n: createI18n(locale) });
+
+			await expect.element(page.getByText(eyebrow, { exact: true })).toBeVisible();
+			await expect.element(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+		}
+	);
+
 	it('shows auto-save and manual slots', async () => {
 		expect.assertions(4);
 

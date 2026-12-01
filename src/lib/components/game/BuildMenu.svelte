@@ -127,7 +127,9 @@
 	// chain-linked products only); the convenience trio stays as the
 	// no-store fallback.
 	const quickProductIds: readonly ProductId[] = $derived(
-		storeProductIds.length > 0 ? storeProductIds : ['snacks', 'soft-drinks', 'essentials']
+		storeProductIds.length > 0
+			? [...new Set(storeProductIds)]
+			: ['snacks', 'soft-drinks', 'essentials']
 	);
 	const visibleIndustryBuildingTypes = $derived.by(() => {
 		const productionMaterialId = selectedProductFilterId

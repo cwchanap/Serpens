@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vitest/browser';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { DEFAULT_AUDIO_PREFERENCES, type AudioPreferences } from '$lib/audio/audioPreferences';
 import { MANAGEMENT_PANEL_SHORTCUT_KEY, type ManagementPanelId } from '$lib/game/keyboardShortcuts';
@@ -365,15 +365,15 @@ describe('RouteHeader', () => {
 			'Grain: 120'
 		]);
 
-		// All chain outputs at zero: stocked grain/flour fill the slots before
-		// zero-count chain outputs do.
+		// All chain outputs at zero: stocked chain inputs fill the slots before
+		// unrelated stock and zero-count chain outputs.
 		live.game = {
 			...mixedStores,
 			cityInventories: [{ cityId: 'industry-city', materials: { grain: 120, flour: 80 } }]
 		};
 		mounted.sync();
 		await expect.element(page.getByLabelText('Grain: 120')).toBeVisible();
-		expect(readoutLabels()).toEqual(['Grain: 120', 'Flour: 80', 'Bottled Water: 0']);
+		expect(readoutLabels()).toEqual(['Flour: 80', 'Grain: 120', 'Bottled Water: 0']);
 
 		// No stores at all (fresh founding): the grain/flour/oilseeds fallback
 		// returns under the plain inventory order.
@@ -381,6 +381,33 @@ describe('RouteHeader', () => {
 		mounted.sync();
 		await expect.element(page.getByLabelText('Oilseeds: 0')).toBeVisible();
 		expect(readoutLabels()).toEqual(['Grain: 120', 'Flour: 80', 'Oilseeds: 0']);
+	});
+
+	it('does not use the no-store fallback for a boutique with no chain products', async () => {
+		expect.assertions(2);
+		const boutiqueGame: GameState = {
+			...headerGame(1, 'boutique'),
+			cityInventories: [{ cityId: 'industry-city', materials: {} }]
+		};
+		mountHeader(baseLive({ game: boutiqueGame, activeMapView: 'industry' }));
+
+		await expect.element(page.getByLabelText('Grain: 0')).not.toBeInTheDocument();
+		expect(readoutLabels()).toEqual([]);
+	});
+
+	it('fills empty electronics readouts with the chain output and direct inputs', async () => {
+		expect.assertions(1);
+		const electronicsGame: GameState = {
+			...headerGame(1, 'electronics'),
+			cityInventories: [{ cityId: 'industry-city', materials: {} }]
+		};
+		mountHeader(baseLive({ game: electronicsGame, activeMapView: 'industry' }));
+
+		expect(readoutLabels()).toEqual([
+			'Electronic Accessories: 0',
+			'Circuit Boards: 0',
+			'Packaging: 0'
+		]);
 	});
 
 	it('keeps scenario and sandbox menu actions scoped with the audio row after them', async () => {
@@ -478,6 +505,7 @@ describe('RouteHeader', () => {
 
 	it('keeps the management menu accessible on a narrow viewport', async () => {
 		await page.viewport(375, 667);
+		onTestFinished(async () => page.viewport(1280, 720));
 		const mounted = mountHeader(baseLive());
 		await menuTrigger().click();
 		await expect.element(page.getByRole('group', { name: 'Management panels' })).toBeVisible();
@@ -496,6 +524,7 @@ describe('RouteHeader', () => {
 
 	it('renders localized management panel labels without raw keys', async () => {
 		await page.viewport(1280, 720);
+		onTestFinished(async () => page.viewport(1280, 720));
 		const cases = [
 			{ locale: 'en', logisticsLabel: 'Logistics' },
 			{ locale: 'ja', logisticsLabel: '物流' },
