@@ -66,8 +66,9 @@ export interface ProductSalesResult {
 // passes those pins while leaving empty-shelf windows — the founding lot can
 // still run dry before a check-day on high-demand tiles (anchor pin stays
 // < 20 zero-revenue days, stockDefaults.spec.ts). The corrected-harness
-// 50-seed rerun passes Gate A 5/5; wider progression/economy review remains
-// under the PR #76 hold.
+// final 50-seed rerun at runtime head `77716948` passed Gate A 5/5
+// (docs/balance/hpa-1199-uat-evidence.md §2); wider progression/economy
+// review remains under the PR #76 hold.
 export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 150;
 export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER;
 export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
