@@ -1,9 +1,9 @@
 # HPA-1199 — Electronics UAT Fixes: Single-PR Implementation Plan
 
-**Issue:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in  
-**Design:** `docs/superpowers/specs/2026-11-21-hpa-1199-electronics-uat-design.md`  
-**Delivery:** Existing **draft PR #74**, `docs/hpa-1199-electronics-uat-fixes` → `main`. Complete all implementation, code/tests, visual checks and measured evidence **in this one PR**.  
-**Inspected base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.  
+**Issue:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in\
+**Design:** `docs/superpowers/specs/2026-11-21-hpa-1199-electronics-uat-design.md`\
+**Delivery:** Existing **draft PR #74**, `docs/hpa-1199-electronics-uat-fixes` → `main`. Complete all implementation, code/tests, visual checks and measured evidence **in this one PR**.\
+**Inspected base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.\
 **Status:** revised after both GitHub design-review passes; **documentation only**. No code fix, measurements or passing test claimed.
 
 ## Rules and order
