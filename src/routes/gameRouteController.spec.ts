@@ -851,6 +851,80 @@ describe('GameRouteController', () => {
 			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
 		});
 
+		it('stages a late-resolving autosave after Return to sandbox found no sandbox in memory', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox, revision } =
+				await seedPersistedState();
+			// The startup save read is parked on repository creation while the
+			// scenario initializer adopts the active run (slow/stalled store).
+			const saveGate = deferred<SaveRepository>();
+			const harness = createHarness({
+				scenarioRepository,
+				createSaveRepository: async () => {
+					await saveGate.promise;
+					return saveRepository;
+				}
+			});
+
+			const savesInit = harness.controller.initializeSaves();
+			await harness.controller.initializeScenarios();
+			expect(harness.controller.state.playMode).toBe('scenario');
+			expect(harness.controller.state.sandboxGame).toBeNull();
+
+			// Returning to an EMPTY sandbox is a navigation, not a decision about
+			// sandbox content: the stored autosave must not be silently discarded.
+			harness.controller.returnToSandbox();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toBeNull();
+
+			saveGate.resolve(saveRepository);
+			await savesInit;
+
+			// The saved game is staged so the player sees it instead of
+			// unknowingly overwriting it by founding on the empty screen; the
+			// sandbox view (playMode) is unchanged and the Saves dialog's Resume
+			// targets the still-stored autosave.
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.startupAdoptedGame).toBe(true);
+			expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+		});
+
+		it('still suppresses autosave adoption after a confirmed New Game made while the save read is pending', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox } = await seedPersistedState();
+			const saveGate = deferred<SaveRepository>();
+			const harness = createHarness({
+				scenarioRepository,
+				createSaveRepository: async () => {
+					await saveGate.promise;
+					return saveRepository;
+				}
+			});
+
+			const savesInit = harness.controller.initializeSaves();
+			await harness.controller.initializeScenarios();
+
+			// The player loads a sandbox save by hand while the startup read is
+			// still parked, then confirms New Game: the founding screen is a real
+			// decision about sandbox content and must survive the late read.
+			harness.controller.loadSandboxGame(createControllerLogisticsGame());
+			harness.controller.startNewSandboxGame();
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+
+			saveGate.resolve(saveRepository);
+			await savesInit;
+
+			// The late-resolving stored autosave must NOT be adopted over the
+			// confirmed founding screen; the stored record stays untouched.
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+			expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
 		it('keeps an explicit sandbox load made while the scenario revision re-read is awaiting', async () => {
 			const { scenarioRepository, saveRepository, savedSandbox, run, revision } =
 				await seedPersistedState();
