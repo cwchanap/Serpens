@@ -124,8 +124,8 @@ Per-archetype claim-day p10 / median / p90 with reach (n/50), base → head — 
 
 Reading the tails: electronics T3 is the one regression (p90 295 → 341, reach 50 → 45); boutique T1/T2 compress to a 1-day p10–p90 band
 (17–18d) on head, i.e. the early ladder is effectively deterministic for that archetype; convenience's T1–T3 p10/p90 collapse to a
-~37-day band (108–145d) because most of its T3-reaching runs claim the tiers in one burst — **16 of the 42** head convenience runs that reached
-T3 claimed all three tiers on the same day (computed read-only from `head-final/progression.json.json` `runs[].claims`).
+~37-day band (108–145d); **16 of the 42** head convenience runs that reached T3 claimed all three tiers on the same day, while the other 26
+took at least eight days from T1 to T3 (computed read-only from `head-final/progression.json.json` `runs[].claims`).
 
 Final cash per archetype (p10 / median / p90; negative count; peak book value median; store count median) from `summary-base-vs-head.md`:
 
@@ -277,9 +277,9 @@ Client unit suite (`--project client`) at runtime head `2bba5835`: **4 files fai
 assertion failures**. Classification by isolated rerun of the 4 failing files (`client-failures-isolated.log`: **12 failed / 47 passed (59)** at load 12)
 against a **pinned-base control with the identical 4 files** (`client-failures-isolated-BASE-CONTROL.log`: **12 failed / 37 passed (49)** at load 15–19):
 **11 of the 12 failing cases overlap** (the `saveUi` ×8 "preserves the mounted route" family, `mapSession` :715/:750 and `RouteHeaderPage` :86); the
-head-only case is the 120 s `simulationClock` timeout, the base-only case a second `RouteHeaderPage` timeout (:55 focus restore) — the two trees fail at
-the same rate with the same dominant 10-second-timeout family of heavy mounted-route specs on this shared 4-core VM, though not an identical case
-list. The one
+head-only case is the 120 s `simulationClock` timeout, the base-only case a second `RouteHeaderPage` timeout (:55 focus restore) — the two trees fail
+at a similar **count** (12 vs 12; rates 20.3% of 59 vs 24.5% of 49 — not identical) with the same dominant 10-second-timeout family of heavy
+mounted-route specs on this shared 4-core VM, though not an identical case list. The one
 assertion regression this branch did introduce (the Task 16a startup adoption pause) is closed — `simulationClock.svelte.spec.ts` passes 17/17 in
 quiet runs. A fully green client run requires a quiet runner or CI; it is **not** claimed here.
 
