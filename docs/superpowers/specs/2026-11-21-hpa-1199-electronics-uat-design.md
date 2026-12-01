@@ -3,11 +3,11 @@
 **Linear:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in\
 **Roadmap:** HPA-717. **Deferred:** HPA-1147 (Backlog; no implementation authorized here).\
 **Reviewed base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.\
-**Status:** design/plan revised after PR #74's first and second reviews; no runtime fixes, measurements or tests claimed.
+**Status:** design/plan revised after PR #74's first and second reviews; delivery split into a three-PR stack. Step 0 harness fix and Step 1 presentation/localization/art changes are implemented with tests in PR #74. Step 2 (stock) and Step 3 (morale/staffing) are implemented in PR #76 under the economy-number review hold. Step 4 (save/resume and New Game) and the measured evidence are in PR #75.
 
 ## Goal and delivery boundary
 
-Fix the thirteen UAT problems in **the same single draft PR #74** (planning, implementation, tests, screenshots and measured evidence). Preserve deterministic simulation, scenario command capabilities, current-schema saves, existing Svelte components and UI styling. No new subsystem, migration, broad economy tuning, art/SFX generation or separate implementation PR.
+Fix the thirteen UAT problems across the three-PR stack, reviewed and merged in order: **PR #74** (Step 0 harness fix and Step 1 presentation/localization/art), **PR #76** (Steps 2–3, stock and morale/staffing), then **PR #75** (Step 4 save/resume and New Game, Step 5 measured evidence). Preserve deterministic simulation, scenario command capabilities, current-schema saves, existing Svelte components and UI styling. No new subsystem, migration, broad economy tuning, art/SFX generation or a PR outside this stack.
 
 ## 1. Inventory: stored Par base and effective policy targets
 
@@ -71,6 +71,6 @@ Controller and MCP/browser E2E tests cover **both deferred-promise startup order
 - Reuse `tests/balance/progressionRun.ts`, `progressionCalibration.ts` and **`progressionDiff.ts --base <base-artifact> --head <head-artifact>`** instead of hand-rolling a summary. Run 50 seeds × 365 days for all four archetypes **after stock step and again at final head**. Record per-tier reach/timing, final cash, zero-revenue days, import spend, morale. Quote actual tool outputs in `docs/balance/hpa-1199-uat-evidence.md`.
 - Gate A remains **5/5** with `bun run balance`; official scenario reference and no-action contracts, unit/browser E2E and screenshots remain automated acceptance checks.
 - Ticket's historical source `0c7f815` reported tier 3 reached in 158/200, tier 4 in 42/200, tier 5 in 41/200 (last two boutique only), 189/200 negative final-cash runs, and electronics median −$51,464. These are historical, **not** final measurements or an economy-profitability gate.
-- HPA-1147 owns founding profitability, marginal expansion, local production economics, and wider retuning. The HPA-1199 ticket requests economy-number review **before merge**; keep the single PR draft during that review. Manual approval is **not** an automated acceptance criterion.
+- HPA-1147 owns founding profitability, marginal expansion, local production economics, and wider retuning. The HPA-1199 ticket requests economy-number review **before merge**; keep the stack PRs draft during that review. Manual approval is **not** an automated acceptance criterion.
 
-**Current state:** planning docs only; no runtime code or tests executed.
+**Current state:** PR #74 contains the Step 0 balance-bot harness fix and the Step 1 presentation/localization/art fixes with their tests; the electronics accessories art and the candidate-derived bot hire lookup are complete. Step 2 (stock) and Step 3 (morale/staffing) are implemented in PR #76. Step 4 (startup save/resume and New Game) and the measured acceptance evidence in `docs/balance/hpa-1199-uat-evidence.md` are in PR #75, whose source tree matches the original final head `e635d014`.

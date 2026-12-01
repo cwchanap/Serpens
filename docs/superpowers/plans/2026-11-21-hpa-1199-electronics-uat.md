@@ -1,16 +1,16 @@
-# HPA-1199 — Electronics UAT Fixes: Single-PR Implementation Plan
+# HPA-1199 — Electronics UAT Fixes: Implementation Plan
 
 **Issue:** https://linear.app/cwchanap/issue/HPA-1199/bug-fix-empty-shelves-store-morale-save-resume-and-ui-bugs-found-in\
 **Design:** `docs/superpowers/specs/2026-11-21-hpa-1199-electronics-uat-design.md`\
-**Delivery:** Existing **draft PR #74**, `docs/hpa-1199-electronics-uat-fixes` → `main`. Complete all implementation, code/tests, visual checks and measured evidence **in this one PR**.\
+**Delivery:** Three-PR stack, reviewed and merged in order: **draft PR #74**, `docs/hpa-1199-electronics-uat-fixes` → `main` (Step 0 harness fix and Step 1 presentation/localization/art); **draft PR #76**, `docs/hpa-1199-stock-staffing` → `#74` (Steps 2–3, stock and morale/staffing); then **draft PR #75**, `docs/hpa-1199-save-resume-followup` → `#76` (Step 4 save/resume and New Game, Step 5 measured evidence). Complete each step's implementation, code/tests, visual checks and measured evidence in its stack PR.\
 **Inspected base:** `main@0c7f81507398ffe829878956fcae30f8fdfb0fb8`, November 21, 2026.\
-**Status:** revised after both GitHub design-review passes; **documentation only**. No code fix, measurements or passing test claimed.
+**Status:** revised after both GitHub design-review passes; delivery split into the three-PR stack above. Steps 0–1 are implemented in PR #74; Steps 2–3 are in PR #76 under the economy-number review hold; Step 4 and the measured evidence are in PR #75.
 
 ## Rules and order
 
-Use current simulation and UI owners; keep KISS/YAGNI. No new inventory/state subsystems, save migrations, artificial cash gates, broad HPA-1147 economy tuning, new layout, art/SFX generation or another implementation PR. Preserve current-schema saved games, scenario permissions and deterministic seeds.
+Use current simulation and UI owners; keep KISS/YAGNI. No new inventory/state subsystems, save migrations, artificial cash gates, broad HPA-1147 economy tuning, new layout, art/SFX generation or a PR outside this stack. Preserve current-schema saved games, scenario permissions and deterministic seeds.
 
-**Commit order within this PR:** first the no-balance-impact UI/i18n/art fixes (distinct, reviewable commits), then stock and morale/staffing (economy-affecting commits), then autosave/new-game flow, tests and evidence. Fix `tests/balance/bots.ts` **before** starting a comparative economy run. Do not hide balance impact in a UI-only commit.
+**Commit order within this stack:** first the no-balance-impact UI/i18n/art fixes (distinct, reviewable commits), then stock and morale/staffing (economy-affecting commits), then autosave/new-game flow, tests and evidence. Fix `tests/balance/bots.ts` **before** starting a comparative economy run. Do not hide balance impact in a UI-only commit.
 
 ## Step 0 — Recheck baseline, reproduce and normalize the measurement harness
 
@@ -47,7 +47,7 @@ Make small component/spec updates; preserve existing paper/brass design and curr
 - [ ] Extract the existing last-seven-reports `getSellableDemandCap` into `stockRecovery.ts` (reuse in `managerDelegation.ts`). **Pin inclusive sale-day math**: `salesDaysUntilRefill = getNextReplenishmentCheckDay(game.day) - game.day + 1` (day 1→7, day 6→2, day 7→1, day 8→7, day 14→1), because sales happen before refill on the check day. Use **current stock < ceil(cycleCap × salesDaysUntilRefill / 7)** and **effective target < cycleCap** to compute contextual **At risk** status. Feed precomputed effective threshold/risk into the `stock.ts` status helper (optional parameter; no stock→recovery cycle), localize four status values and distinguish current stock from *last-day* loss. No-history state does not falsely certify seven-day coverage.
 - [ ] **Manager availability cap choice:** `managerDelegation.ts`'s `protect-availability` compares **effective** `targetStock` against the sellable `demandCap`, but proposes/writes only **stored Par-base** quantities. Limit proposed base so the helper's **rounded effective** target cannot exceed the cap; do not shrink a previous base value or alter another manager playbook. Test exact cap, Lean/Deep scaling and rounding boundaries (including no-op when effective target is already ≥ cap).
 - [ ] Test per-store/scoped effective policies, Lean < Par < Deep at comparable allowed conditions, direct custom base edit, manager adjustment, local city-supply/import fallback, FIFO accounting, unchanged seed determinism and report/planner/forecast/alert agreement. Add stock-status tests with on-hand status, history-unavailable status and each day-1/6/7/8/14 boundary.
-- [ ] **Immediate economy gate, before proceeding to staffing/saves:** run `bun run balance` and a complete 50-seed × 365-day `progressionRun` **on this stock-only commit**, compare to pinned base with existing `progressionDiff`. Record tier reach by archetype and median cash/negative-run count. If Gate A/scenarios break or constants overfit electronics at other archetypes' expense, adjust **within this PR** before Step 3.
+- [ ] **Immediate economy gate, before proceeding to staffing/saves:** run `bun run balance` and a complete 50-seed × 365-day `progressionRun` **on this stock-only commit**, compare to pinned base with existing `progressionDiff`. Record tier reach by archetype and median cash/negative-run count. If Gate A/scenarios break or constants overfit electronics at other archetypes' expense, adjust **within PR #76** before Step 3.
 
 **End-to-end gate:** MCP/browser set Lean/Par/Deep -> inspect *effective* target -> advance across day-7 refill -> verify actual stock, import expense, next forecast, planner ceiling and stock risk all agree; no phantom stock or money.
 
@@ -84,8 +84,8 @@ Every checkbox is a machine-testable or visual-verification condition; no human 
 - [ ] **Visual screenshot check:** at 1440px and narrower, compare actual rendered screenshots against the Linear issue's attached UAT screenshots (no independent mockup): electronics icon vs purse, stock LATEST/at-risk status, inspector two-line eyebrow/title, quick filters/material header, live staff warnings, candidate label, translated JA/zh-Hant Logistics, neutral Saves, challenge-results hierarchy. No clipped/overlapping elements or unintended skin changes.
 - [ ] **Unit/spec economics:** seeded Harbor 28-day stock test has fewer than 20 zero-revenue days with measured paid import/cash; default fully staffed 60+ day morale remains over pinned floor; bad staffing/policy still has negative consequence. All tests deterministic without additional candidate RNG draws.
 - [ ] **Balance Gate A: 5/5** on final HEAD (`bun run balance`); official scenario reference and no-action guard runs pass. Use the same corrected bot harness for base and final HEAD, recording exact runtime/harness identities.
-- [ ] **Progression measurement:** rerun `progressionRun` 50 seeds × 365 days on final HEAD and `progressionDiff` against pinned base. Confirm per-archetype tier 1–5 reach (including p10/median/p90 where available), final cash distribution, negative final-cash count, stockout-day and staffing effects. Disclose regressions; HPA-1147 economics are **not** smuggled into this PR.
-- [ ] Commit `docs/balance/hpa-1199-uat-evidence.md` with exact base/intermediate/final source SHAs, corrected bot-harness hash, CLI invocations, actual before/after results, failed/retuned candidates if any, and screenshot references. Update this PR description to point to evidence.
+- [ ] **Progression measurement:** rerun `progressionRun` 50 seeds × 365 days on final HEAD and `progressionDiff` against pinned base. Confirm per-archetype tier 1–5 reach (including p10/median/p90 where available), final cash distribution, negative final-cash count, stockout-day and staffing effects. Disclose regressions; HPA-1147 economics are **not** smuggled into this stack.
+- [ ] Commit `docs/balance/hpa-1199-uat-evidence.md` with exact base/intermediate/final source SHAs, corrected bot-harness hash, CLI invocations, actual before/after results, failed/retuned candidates if any, and screenshot references. Update the stack PR descriptions to point to the evidence.
 
 ### Measurement commands (each source/phase in isolated output directory)
 
