@@ -186,7 +186,7 @@ export function runBot(
 	// The progression bot owns its own founding + ledger shape (it additionally
 	// records claims/credit/repayments), so dispatch before the shared loop.
 	if (bot === 'progression') {
-		const progression = runProgressionBot(archetypeId, seed, days);
+		const progression = runProgressionBot(archetypeId, seed, days, undefined, onDay);
 		return { game: progression.game, ledger: progression.ledger };
 	}
 	const { game: founded, tile } = createFoundingGame(archetypeId, seed);
@@ -1362,7 +1362,8 @@ export function runProgressionBot(
 	archetypeId: ArchetypeId,
 	seed: number,
 	days: number,
-	probe?: ProgressionClaimProbe
+	probe?: ProgressionClaimProbe,
+	onDay?: (game: GameState, day: number) => GameState
 ): ProgressionRunResult {
 	const { game: founded, tile } = createFoundingGame(archetypeId, seed);
 	const foundingEstimate = estimateOpeningRevenue({
@@ -1404,6 +1405,7 @@ export function runProgressionBot(
 	activeClaimProbe = probe ?? null;
 	try {
 		for (let day = 1; day <= days; day += 1) {
+			if (onDay) game = onDay(game, day);
 			game = runProgressionDay(game, ledger, progression, day, archetypeId);
 			const advanced = applyGameCommand(game, { kind: 'advanceDay' });
 			if (!advanced.ok) {

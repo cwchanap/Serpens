@@ -911,6 +911,82 @@ describe('weekly retail replenishment', () => {
 		expect(reports.get('store-campus')!.importedUnits).toBe(10);
 	});
 
+	test('aggregates import spend in store-report order across retail cities', () => {
+		expect.assertions(5);
+		const base = createOpenedMultiCityFixture();
+		const campusStore: GameState['stores'][number] = {
+			...createReplenishmentStore(base, 'store-campus', 'campus-junction'),
+			products: [
+				{
+					productId: 'bottled-water',
+					brandId: 'common-ground',
+					lots: [],
+					reorderThreshold: 1,
+					targetStock: 1,
+					sellingPrice: 3
+				},
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [],
+					reorderThreshold: 1,
+					targetStock: 1,
+					sellingPrice: 5
+				}
+			]
+		};
+		const harborStore: GameState['stores'][number] = {
+			...createReplenishmentStore(base, 'store-harbor', 'harbor-city'),
+			products: [
+				{
+					productId: 'snacks',
+					brandId: 'common-ground',
+					lots: [],
+					reorderThreshold: 1,
+					targetStock: 4e15,
+					sellingPrice: 5
+				}
+			]
+		};
+		const game: GameState = {
+			...base,
+			cityInventories: base.cityInventories.map((inventory) => ({
+				...inventory,
+				materials: {}
+			})),
+			stores: [campusStore, harborStore],
+			policyOverrides: [
+				{
+					scope: { kind: 'store', storeId: 'store-harbor' },
+					values: { inventory: 'generous' }
+				}
+			]
+		};
+
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+		const storeOrderTotal = result.stores.reduce(
+			(storeTotal, store) =>
+				storeTotal +
+				(result.productReports.get(store.id) ?? []).reduce(
+					(productTotal, report) => productTotal + report.importSpend,
+					0
+				),
+			0
+		);
+
+		expect(result.stores.map((store) => store.id)).toEqual(['store-campus', 'store-harbor']);
+		expect(result.productReports.get('store-campus')!.map((report) => report.importSpend)).toEqual([
+			1, 2
+		]);
+		expect(result.productReports.get('store-harbor')![0]!.importSpend).toBe(1e16);
+		expect(storeOrderTotal).toBe(10_000_000_000_000_004);
+		expect(result.importSpend).toBe(storeOrderTotal);
+	});
+
 	test('preserves authored product order while appending replenishment reports', () => {
 		expect.assertions(3);
 		const base = createNewGame('convenience', 292_506);
@@ -1193,6 +1269,32 @@ describe('policy-scaled effective stock levels', () => {
 		expect(getStoreProductStock(lean.stores[0]!.products[0]!)).toBe(9);
 		expect(lean.productReports.size).toBe(0);
 		expect(getStoreProductStock(balanced.stores[0]!.products[0]!)).toBe(25);
+	});
+
+	test('an empty shelf with a fractional stored threshold still refills under lean', () => {
+		expect.assertions(3);
+		const base = gameWithPolicy('lean');
+		const game: GameState = {
+			...base,
+			stores: [
+				{
+					...base.stores[0]!,
+					products: [{ ...base.stores[0]!.products[0]!, reorderThreshold: 0.4 }]
+				}
+			]
+		};
+
+		const result = applyWeeklyReplenishment({
+			game,
+			effectivePolicyByStoreId: effectivePolicyMap(game),
+			storeReports: new Map()
+		});
+		const product = result.stores[0]!.products[0]!;
+		const report = result.productReports.get(result.stores[0]!.id)![0]!;
+
+		expect(getStoreProductStock(product)).toBe(19);
+		expect(report.warehouseUnits + report.importedUnits).toBe(19);
+		expect(report.endingStock).toBe(19);
 	});
 
 	test('per-store scoped policies refill each store to its own effective target', () => {

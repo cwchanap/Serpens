@@ -700,7 +700,7 @@ export const zhHant = {
 			shrink: '耗損：{units} 單位',
 			markdown: '降價：{amount}',
 			obsolescence: '過時：需求 {percent}',
-			stockout: '最近確定日的缺貨損失：{units} 單位',
+			stockout: '最近已完成日的缺貨損失：{units} 單位',
 			liveStockout: '目前缺貨',
 			liveReorder: '目前需要補貨',
 			liveAtRisk: '補充前有缺貨風險'
@@ -714,7 +714,7 @@ export const zhHant = {
 			shrink: '耗損：{units} 單位',
 			markdown: '降價：{amount}',
 			obsolescence: '過時：需求 {percent}',
-			stockout: '最近確定日的缺貨損失需求：{units} 單位'
+			stockout: '最近已完成日的缺貨損失需求：{units} 單位'
 		},
 		recovery: {
 			supplyAssigned: '供貨城市：{cityName}。其城市倉庫不足時，會以進口補足短缺。',
@@ -764,7 +764,7 @@ export const zhHant = {
 			neutral: '沒有偵測到商品壓力。',
 			waste: '{productName}：浪費 {units} 單位。',
 			shrink: '{productName}：耗損 {units} 單位。',
-			stockout: '{productName}：最近確定日因缺貨損失 {units} 單位需求。',
+			stockout: '{productName}：最近已完成日因缺貨損失 {units} 單位需求。',
 			markdown: '{productName}：降價使營收減少 {amount}。',
 			obsolescence: '{productName}：過時使需求降至 {percent}。',
 			freshness: '{productName}：新鮮度為 {percent}%。',
