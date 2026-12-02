@@ -1979,6 +1979,13 @@ describe('getMaxStoredBaseForEffectiveTargetCap', () => {
 		expect(getMaxStoredBaseForEffectiveTargetCap(0, 'balanced')).toBe(0);
 	});
 
+	test('negative caps clamp to the zero writable base for every policy', () => {
+		expect.assertions(3);
+		expect(getMaxStoredBaseForEffectiveTargetCap(-1, 'balanced')).toBe(0);
+		expect(getMaxStoredBaseForEffectiveTargetCap(-1, 'lean')).toBe(0);
+		expect(getMaxStoredBaseForEffectiveTargetCap(-1, 'generous')).toBe(0);
+	});
+
 	test('lean cap boundary: the greatest base whose rounded effective target fits', () => {
 		expect.assertions(4);
 		// round(20 × 0.75) = 15 fits cap 15 exactly; round(21 × 0.75) = 16 does not.

@@ -177,7 +177,7 @@ describe('StoreDetailModal', () => {
 	}
 
 	it('flags scoped-policy cycle risk in the table through the mounted owner', async () => {
-		expect.assertions(3);
+		expect.assertions(4);
 		const riskyGame = scopedPolicyGame('lean');
 		render(StoreDetailModal, { ...props(), game: riskyGame, store: riskyGame.stores[0]! });
 
@@ -189,10 +189,13 @@ describe('StoreDetailModal', () => {
 			.toHaveTextContent(
 				'about 70 units of sales over a full seven-day cycle — about 70 units across the 7-sales-day window up to the next check on day 7'
 			);
+		await expect
+			.element(page.getByTestId('effective-target-snacks'))
+			.toHaveTextContent('80 → 60 (Lean)');
 	});
 
 	it('shows a shelf at the projected need as Healthy', async () => {
-		expect.assertions(2);
+		expect.assertions(3);
 		const coveredGame = scopedPolicyGame(null);
 		coveredGame.stores[0]!.products[0]!.lots = [{ receivedDay: 1, quantity: 70 }];
 		render(StoreDetailModal, { ...props(), game: coveredGame, store: coveredGame.stores[0]! });
@@ -200,6 +203,7 @@ describe('StoreDetailModal', () => {
 		// Strict comparison: exactly 70 on hand covers the 70-unit projection.
 		await expect.element(page.getByTestId('store-product-row-snacks')).toBeVisible();
 		await expect.element(page.getByText('At risk', { exact: true })).not.toBeInTheDocument();
+		await expect.element(page.getByTestId('effective-target-snacks')).not.toBeInTheDocument();
 	});
 
 	it('opens on the Stock tab and switches to Staff', async () => {

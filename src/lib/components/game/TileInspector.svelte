@@ -356,6 +356,7 @@
 				{#each store.products as product (product.productId)}
 					{@const quantity = getStoreProductStock(product)}
 					{@const effective = stockContexts.get(product.productId)?.effectiveLevels}
+					{@const atRisk = stockContexts.get(product.productId)?.atRisk === true}
 					{@const threshold = effective ? effective.reorderThreshold : product.reorderThreshold}
 					{@const target = effective ? effective.targetStock : product.targetStock}
 					<div
@@ -363,7 +364,9 @@
 						class:low-stock={quantity <= 0 || quantity < threshold}
 						style:--meter-color={quantity <= 0 || quantity < threshold
 							? 'var(--wax-red)'
-							: 'var(--moss)'}
+							: atRisk
+								? 'var(--brass-700)'
+								: 'var(--moss)'}
 						title={`${i18n.labels.productCategory(product.productId)} · ${quantity} / ${target}${target !== product.targetStock ? ` (${product.targetStock})` : ''}`}
 					>
 						<img

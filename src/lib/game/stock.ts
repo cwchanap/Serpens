@@ -65,8 +65,9 @@ export interface ProductSalesResult {
 // tests/balance/stockRetune.spec.ts (idle book-value, managed-vs-idle); 150
 // passes those pins while leaving empty-shelf windows — the founding lot can
 // still run dry before a check-day on high-demand tiles (anchor pin stays
-// < 20 zero-revenue days, stockDefaults.spec.ts). The 150 verdict on Gate A
-// is provisional until the official 50-seed rerun lands.
+// < 20 zero-revenue days, stockDefaults.spec.ts). The corrected-harness
+// 50-seed rerun passes Gate A 5/5; wider progression/economy review remains
+// under the PR #76 hold.
 export const DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER = 150;
 export const DEFAULT_INITIAL_LOT_DEMAND_MULTIPLIER = DEFAULT_TARGET_STOCK_DEMAND_MULTIPLIER;
 export const DEFAULT_REORDER_THRESHOLD_DEMAND_MULTIPLIER =
@@ -191,7 +192,7 @@ export function getMaxStoredBaseForEffectiveTargetCap(
 	inventoryPolicy: CompanyPolicy['inventory']
 ): number {
 	const maxWritableBase = Number.MAX_SAFE_INTEGER - 1;
-	if (inventoryPolicy === 'balanced') return Math.min(cap, maxWritableBase);
+	if (inventoryPolicy === 'balanced') return Math.max(0, Math.min(cap, maxWritableBase));
 	// Predicate: the REAL effective read (scaling + shared rounding + FIFO
 	// ceiling + threshold ≤ target coupling), so the inverse can never drift
 	// from what a stored base actually reads back as.
@@ -201,7 +202,7 @@ export function getMaxStoredBaseForEffectiveTargetCap(
 	let low = 0;
 	let high = maxWritableBase;
 	while (low < high) {
-		const mid = Math.min(high, Math.max(low + 1, Math.ceil((low + high) / 2)));
+		const mid = low + Math.ceil((high - low) / 2);
 		if (fits(mid)) low = mid;
 		else high = mid - 1;
 	}

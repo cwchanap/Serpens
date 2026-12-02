@@ -1192,18 +1192,44 @@ describe('TileInspector stock levels vs inventory policy', () => {
 	};
 
 	it('flags cycle risk on the mounted inspector when the shelf cannot cover the cycle', async () => {
-		expect.assertions(1);
+		expect.assertions(4);
 		const leanGame = scopedGame(true);
 		renderInspector({ game: leanGame, store: leanGame.stores[0]! });
 
+		expect(productTile().title).toBe('Snacks · 20 / 60 (80)');
+		expect((productTile().querySelector('meter') as HTMLMeterElement).max).toBe(60);
+		expect(productTile().style.getPropertyValue('--meter-color')).toBe('var(--brass-700)');
 		await expect.element(page.getByText('1 product at risk')).toBeVisible();
 	});
 
+	it('uses the scoped effective threshold at the low-stock boundary', async () => {
+		expect.assertions(4);
+		const boundaryGame = scopedGame(true, 8);
+		renderInspector({ game: boundaryGame, store: boundaryGame.stores[0]! });
+
+		expect(productTile().classList.contains('low-stock')).toBe(false);
+		expect(productTile().title).toBe('Snacks · 8 / 60 (80)');
+		await expect.element(page.getByText('1 product needs import')).not.toBeInTheDocument();
+		await expect.element(page.getByText('1 product at risk')).toBeVisible();
+	});
+
+	it('shows Needs import below the scoped effective threshold', async () => {
+		expect.assertions(3);
+		const lowGame = scopedGame(true, 7);
+		renderInspector({ game: lowGame, store: lowGame.stores[0]! });
+
+		expect(productTile().classList.contains('low-stock')).toBe(true);
+		await expect.element(page.getByText('1 product needs import')).toBeVisible();
+		await expect.element(page.getByText('1 product at risk')).not.toBeInTheDocument();
+	});
+
 	it('clears the risk attention line when current stock covers the projected need', async () => {
-		expect.assertions(2);
+		expect.assertions(4);
 		const coveredGame = scopedGame(false, 70);
 		renderInspector({ game: coveredGame, store: coveredGame.stores[0]! });
 
+		expect(productTile().title).toBe('Snacks · 70 / 80');
+		expect((productTile().querySelector('meter') as HTMLMeterElement).max).toBe(80);
 		// 70 on hand meets the 70-unit projection: no risk line and no masked
 		// higher tier either.
 		await expect.element(page.getByText('1 product at risk')).not.toBeInTheDocument();
