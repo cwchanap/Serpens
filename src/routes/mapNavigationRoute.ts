@@ -148,7 +148,7 @@ export function resolveMapAlertDestination(
 	if (navigation) {
 		return 'kind' in navigation ? navigation : { kind: 'panel', ...navigation };
 	}
-	if (alert.kind === 'store-stock') {
+	if (alert.kind === 'store-stock' || alert.kind === 'store-stock-risk') {
 		const destination = game ? resolveStockAlertDestination(alert, game) : null;
 		if (!destination || !game) return null;
 		let cityIdToSelect: WorldCityId | null = null;

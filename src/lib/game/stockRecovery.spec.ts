@@ -528,7 +528,7 @@ describe('cycle risk read model', () => {
 		expect(view.effectiveLevels.targetStock).toBe(60);
 	});
 
-	test('at risk requires BOTH the effective target under the cap AND stock under the projected need', () => {
+	test('at risk follows current stock against the projected need, even when the target covers the cap', () => {
 		expect.assertions(4);
 		// 10/day caps at 70; day 1 projects ceil(70 × 7 / 7) = 70 units of need.
 		const riskyGame = storeGame([product('snacks')], {
@@ -536,14 +536,15 @@ describe('cycle risk read model', () => {
 		});
 
 		expect(viewFor(riskyGame, 'snacks').atRisk).toBe(true);
-		// Target condition alone is not enough: an 80 target covers the 70 cap
-		// even though the 50 stock sits under the projected need.
+		// An 80 target covers the 70 cap on paper, but the 50 units actually on
+		// the shelf still cannot reach the refill — current stock, not target
+		// sizing, is the immediate run-dry risk.
 		const coveredTarget = storeGame([product('snacks', { targetStock: 80 })], {
 			reports: flatSalesHistory('store-1', 10)
 		});
-		expect(viewFor(coveredTarget, 'snacks').atRisk).toBe(false);
-		// Stock condition alone is not enough: 70 on hand meets the projected
-		// need even though the 60 target sits under the cap.
+		expect(viewFor(coveredTarget, 'snacks').atRisk).toBe(true);
+		// 70 on hand meets the projected need even though the 60 target sits
+		// under the cap.
 		const coveredStock = storeGame([product('snacks', { initialQuantity: 70 })], {
 			reports: flatSalesHistory('store-1', 10)
 		});
@@ -552,18 +553,20 @@ describe('cycle risk read model', () => {
 		expect(viewFor(coveredStock, 'snacks').cycleCap).toBe(70);
 	});
 
-	// Fix round 1: pin the target boundary at EXACT equality, not merely
-	// above the cap.
-	test('an effective target exactly equal to the cap is not at risk', () => {
-		expect.assertions(2);
-		// 10/day caps at 70; target exactly 70 = cap, stock 20 under the need.
-		const game = storeGame([product('snacks', { targetStock: 70, initialQuantity: 20 })], {
-			reports: flatSalesHistory('store-1', 10)
-		});
+	test('flags a shelf below the remaining cycle need even when its target covers the full cap', () => {
+		expect.assertions(3);
+		// Review regression: 20/day caps at 140. Target 150 covers that full
+		// cycle, but only 80 units are on hand at day 8 and the 75 reorder
+		// threshold does not trigger, so the shelf can empty long before day 14.
+		const game = storeGame(
+			[product('snacks', { targetStock: 150, reorderThreshold: 75, initialQuantity: 80 })],
+			{ day: 8, reports: flatSalesHistory('store-1', 20) }
+		);
 		const view = viewFor(game, 'snacks');
 
-		expect(view.cycleCap).toBe(70);
-		expect(view.atRisk).toBe(false);
+		expect(view.cycleCap).toBe(140);
+		expect(view.salesDaysUntilRefill).toBe(7);
+		expect(view.atRisk).toBe(true);
 	});
 
 	// Fix round 1: the day-7 projection must take the ceiling of a FRACTIONAL
@@ -615,10 +618,11 @@ describe('cycle risk read model', () => {
 			atRisk: view.atRisk
 		});
 		expect(contexts.get('snacks')?.atRisk).toBe(true);
-		// Policy follows the caller, exactly like the views.
+		// Policy still scales the effective levels in the context, but the
+		// immediate run-dry projection itself is target-independent.
 		expect(
 			buildStockRiskStatusContexts(risky, storeId, 'generous').get('snacks')?.atRisk ?? false
-		).toBe(false);
+		).toBe(true);
 		// No history → no risk flag (coverage unverified, never certified).
 		const noHistory = storeGame([product('snacks', { initialQuantity: 4 })]);
 		const noHistoryContexts = buildStockRiskStatusContexts(
@@ -647,6 +651,22 @@ describe('cycle risk read model', () => {
 		expect(view.atRisk).toBe(true);
 	});
 
+	test('never flags before-refill cycle risk for a product the store cannot replenish', () => {
+		expect.assertions(2);
+		const reports = Array.from({ length: 7 }, (_, index) =>
+			salesReport(index + 1, 'store-1', [
+				{ productId: 'apparel', unitsSold: 10, stockoutLostDemand: 0, demandMissed: 0 }
+			])
+		);
+		const view = viewFor(
+			storeGame([product('apparel', { initialQuantity: 20 })], { reports }),
+			'apparel'
+		);
+
+		expect(view.eligibility).toBe('not-replenishable-product');
+		expect(view.atRisk).toBe(false);
+	});
+
 	test('without usable report history the cap stays null and risk never fires', () => {
 		expect.assertions(2);
 		const view = viewFor(storeGame([product('snacks', { initialQuantity: 4 })]), 'snacks');
@@ -655,21 +675,23 @@ describe('cycle risk read model', () => {
 		expect(view.atRisk).toBe(false);
 	});
 
-	test('risk follows the caller-supplied effective inventory policy target', () => {
-		expect.assertions(3);
-		// 10/day caps at 70; base target 80 (lean 60 < 70, generous 100 ≥ 70),
-		// stock 20 under the projected need throughout.
+	test('risk is independent of the caller-supplied inventory policy target', () => {
+		expect.assertions(6);
+		// 10/day caps at 70; stock 20 is under the projected need no matter how
+		// the policy scales the stored target.
 		const game = storeGame([product('snacks', { targetStock: 80, initialQuantity: 20 })], {
 			reports: flatSalesHistory('store-1', 10)
 		});
 		const storeId = game.stores[0]!.id;
+		const balanced = buildStoreStockRecoveryViews(game, storeId, 'balanced').get('snacks')!;
+		const lean = buildStoreStockRecoveryViews(game, storeId, 'lean').get('snacks')!;
+		const generous = buildStoreStockRecoveryViews(game, storeId, 'generous').get('snacks')!;
 
-		expect(buildStoreStockRecoveryViews(game, storeId, 'balanced').get('snacks')!.atRisk).toBe(
-			false
-		);
-		expect(buildStoreStockRecoveryViews(game, storeId, 'lean').get('snacks')!.atRisk).toBe(true);
-		expect(buildStoreStockRecoveryViews(game, storeId, 'generous').get('snacks')!.atRisk).toBe(
-			false
-		);
+		expect(balanced.atRisk).toBe(true);
+		expect(lean.atRisk).toBe(true);
+		expect(generous.atRisk).toBe(true);
+		expect(balanced.effectiveLevels.targetStock).toBe(80);
+		expect(lean.effectiveLevels.targetStock).toBe(60);
+		expect(generous.effectiveLevels.targetStock).toBe(100);
 	});
 });

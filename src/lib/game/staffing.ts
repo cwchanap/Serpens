@@ -99,6 +99,12 @@ export function generateHiringCandidates(input: {
 	// Duplicate full names are resolved after the original draws by stepping
 	// the name grid deterministically, so dedup never consumes extra RNG and
 	// rngState stays byte-identical to the legacy market.
+	const uniqueNameCapacity = FIRST_NAMES.length * LAST_NAMES.length;
+	if (input.count > uniqueNameCapacity) {
+		throw new RangeError(
+			`Cannot generate ${input.count} unique hiring-candidate names from a ${uniqueNameCapacity}-name grid`
+		);
+	}
 	const usedNames = new Set<string>();
 
 	return Array.from({ length: input.count }, (_, index) => {

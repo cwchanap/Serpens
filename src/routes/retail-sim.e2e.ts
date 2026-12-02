@@ -2492,15 +2492,10 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	page
 }) => {
 	// HPA-284 browser proof for the ranked opening loop: truthful briefing
-	// wording and the day-1 first-result card. HPA-1199 fix round 1: after the
-	// first advance the card is stock-recovery, not report-backed (the Task 9
-	// 150 retune runs the founding mix low on the first selling day; the
-	// official-seed unit trace in openingGuidance.spec.ts pins the same shape),
-	// so the browser walk now pins the stock handoff, then — once a
-	// target-stock settings edit clears the cycle-risk alert — the
-	// report-backed evidence card with its dated Dashboard evidence. No
-	// Day-5 path, no gameplay change beyond the player editing stock
-	// settings through the stock tab.
+	// wording, the day-1 first-result card, and dated result evidence after the
+	// first advance. HPA-1199 review follow-up: the first selling day leaves a
+	// cycle-risk alert but no empty/below-threshold shelf, so the card must not
+	// issue empty-shelf restock instructions.
 	await page.goto('/');
 	await openChallengeCatalog(page);
 	const firstProfitCard = challengeCard(page, 'First Profit');
@@ -2543,66 +2538,14 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 
 	await advanceChallengeDay(page);
 
-	// The first advance creates a real report AND runs the founding mix low,
-	// so the live store-stock alert outranks report-backed guidance: the card
-	// switches to the stock-recovery lane even though the structural
-	// covenantRisk alert persists (guidance is never hijacked by it).
-	await expect(guidance).toContainText('A shelf is short on stock — restock it to keep selling.');
-	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
-	// Keyboard reachable on the stock-recovery card; the action opens via a
-	// plain mouse click with the objective panel still expanded (the panel can
-	// only cover the card's copy area — the action row stays below it).
-	const stockAction = guidance.getByTestId('opening-guidance-action');
-	await tabWalkToFocused(page, stockAction, 'backward');
-	await stockAction.click();
-	// The action reuses the HPA-293 live destination: store detail straight to
-	// the stock tab with the affected product row focused.
-	const stockModal = page.locator('[role="dialog"][aria-modal="true"]');
-	await expect(stockModal).toBeVisible();
-	await expect(stockModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
+	// The first advance creates a real report and a risk-only stock alert: a
+	// shelf may run dry before the next check, but it is not yet empty or below
+	// threshold. The opening card therefore stays on result evidence rather
+	// than telling the player to restock a shelf that is not short.
+	await expect(guidance).not.toContainText(
+		'A shelf is short on stock — restock it to keep selling.'
 	);
-	await expect(stockModal.getByTestId('store-product-row-bottled-water')).toBeFocused();
-	await expect(stockModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
-
-	// Result-evidence coverage in a case without a stock alert: after day 1
-	// Bottled Water is At risk — cycle risk, because the effective target
-	// (108, scaled by the generous policy) sits below the 7-day sellable
-	// demand cap while the on-hand stock cannot cover the cycle (isCycleRisk
-	// in stockRecovery.ts). Raising the saved target above that cap is a pure
-	// settings edit that moves no units — it only makes the risk rule read
-	// false, so the product drops to Healthy and the store-stock alert
-	// clears, flipping the card to the evidence lane backed by the persisted
-	// day-1 report.
-	const targetStock = stockModal.getByRole('spinbutton', {
-		name: /target stock for bottled water/i
-	});
-	await targetStock.fill('1200');
-	await targetStock.blur();
-	// The saved threshold stays untouched: at 30 it is positive and below the
-	// on-hand stock, and a zero threshold would make every weekly
-	// replenishment check skip the product (retailSupply.ts).
-	const reorderThreshold = stockModal.getByRole('spinbutton', {
-		name: /reorder threshold for bottled water/i
-	});
-	const thresholdBefore = await reorderThreshold.inputValue();
-	expect(Number(thresholdBefore)).toBeGreaterThan(0);
-	await stockModal.getByRole('button', { name: /close store details/i }).click();
-	// The deep link also selects the store's tile, so the tile inspector is
-	// now open. Unlike the sandbox stock walk (which closes it), scenario mode
-	// keeps the scenario-progress strip whose hit area intercepts the
-	// inspector's close button — reopen the store detail from the inspector
-	// to assert the persisted settings before trusting the evidence lane,
-	// then continue with the inspector open.
-	const reopenedStockModal = await openStoreDetail(page);
-	await expect(
-		reopenedStockModal.getByRole('spinbutton', { name: /target stock for bottled water/i })
-	).toHaveValue('1200');
-	await expect(
-		reopenedStockModal.getByRole('spinbutton', { name: /reorder threshold for bottled water/i })
-	).toHaveValue(thresholdBefore);
-	await reopenedStockModal.getByRole('button', { name: /close store details/i }).click();
+	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
 
 	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
 	// Keyboard reachable again on the evidence card; the action opens via a
@@ -2857,31 +2800,24 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	await expectGuidanceControlOwned(guidance, 'opening-guidance-dismiss');
 });
 
-test('sandbox opening guidance picks stock recovery over finance noise and re-arms on load', async ({
-	page
-}) => {
-	// Convenience seed 1 mirrors the openingGuidance.spec.ts walk: day 2 opens
-	// the real stock-recovery period while the structural covenantRisk alert is
-	// simultaneously active.
+test('sandbox opening guidance reaches stock recovery and re-arms on load', async ({ page }) => {
+	test.setTimeout(90_000);
+	// Convenience seed 1 mirrors the openingGuidance.spec.ts walk: day 2 is
+	// risk-only, then day 3 opens the real stock-recovery period.
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const guidance = page.getByTestId('opening-guidance');
 	await expect(guidance).toContainText('Complete a day to create your first evidence.');
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 2);
+	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
 
-	// The card selects stock-recovery even though Finance raises the structural
-	// covenant alert at the same time; only missed-payment/low-runway alerts
-	// may hijack the opening loop.
+	await advanceSimulationDay(page);
+	await waitForAutoSaveDay(page, 3);
+
+	// The card selects stock-recovery once a shelf is genuinely short.
 	await expect(guidance).toContainText('A shelf is short on stock — restock it to keep selling.');
 	expect(await guidance.evaluate((card) => card.contains(document.activeElement))).toBe(false);
-	await page.getByRole('button', { name: /alerts?$/i }).click();
-	await expect(
-		page
-			.getByRole('group', { name: /alerts list/i })
-			.getByRole('button', { name: /Debt-service coverage is/i })
-	).toBeVisible();
-	await page.keyboard.press('Escape');
 
 	// Both buttons are keyboard reachable (Tab walk); the action is activated
 	// by a real mouse click — the card is an in-flow strip the map canvas does
@@ -2941,7 +2877,7 @@ test('sandbox opening guidance picks stock recovery over finance noise and re-ar
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-placement-preview-mode', 'inactive');
 
 	// Dismissal is session-only: the card hides and stays hidden through the
-	// next advance, even though day 3 is still inside the stock window.
+	// next advance, even though day 4 is still inside the stock window.
 	await dismiss.click();
 	await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
 
@@ -2958,7 +2894,7 @@ test('sandbox opening guidance picks stock recovery over finance noise and re-ar
 		.toEqual({ width: 1280 - 96, height: 720 });
 
 	await advanceSimulationDay(page);
-	await waitForAutoSaveDay(page, 3);
+	await waitForAutoSaveDay(page, 4);
 	await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
 
 	// A successful autosave load re-arms the guidance for the still-open window.

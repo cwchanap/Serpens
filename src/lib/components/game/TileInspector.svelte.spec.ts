@@ -1117,6 +1117,16 @@ describe('TileInspector stock levels vs inventory policy', () => {
 		await expect.element(page.getByText('1 product needs import')).not.toBeInTheDocument();
 	});
 
+	it('marks an empty shelf low-stock even when its threshold is zero', async () => {
+		expect.assertions(2);
+		const zeroThresholdGame = policyGame('balanced', 0);
+		zeroThresholdGame.stores[0]!.products[0]!.reorderThreshold = 0;
+		renderInspector({ game: zeroThresholdGame, store: zeroThresholdGame.stores[0]! });
+
+		expect(productTile().classList.contains('low-stock')).toBe(true);
+		expect((productTile().querySelector('meter') as HTMLMeterElement).value).toBe(0);
+	});
+
 	it('follows Lean levels: healthy shelf, effective tooltip, and meter target', async () => {
 		expect.assertions(4);
 		renderPolicy('lean', 35);
@@ -1136,11 +1146,10 @@ describe('TileInspector stock levels vs inventory policy', () => {
 		await expect.element(page.getByText('1 product needs import')).toBeVisible();
 	});
 
-	// Fix round 2: the cases above move only the COMPANY default; a store-scoped
-	// override must reach the mounted inspector too. One game shape — same shelf,
-	// par target, demand history, company default, and day — with the scoped
-	// Lean override as the ONLY differing input.
-	const scopedGame = (withOverride: boolean): GameState => {
+	// The mounted inspector must combine caller-owned scoped-policy contexts
+	// with the shared cycle-risk read model. The risk cases below vary current
+	// stock because target sizing no longer clears an acute run-dry risk.
+	const scopedGame = (withOverride: boolean, quantity = 20): GameState => {
 		const scopedStore: Store = {
 			...store,
 			id: 'store-scoped',
@@ -1148,9 +1157,9 @@ describe('TileInspector stock levels vs inventory policy', () => {
 				{
 					productId: 'snacks',
 					brandId: 'common-ground',
-					lots: [{ receivedDay: 1, quantity: 20 }],
+					lots: [{ receivedDay: 1, quantity }],
 					reorderThreshold: 10,
-					// Par base 80 covers the 70 cap; Lean reads 60 and cannot.
+					// Target sizing does not clear the acute risk; current stock does.
 					targetStock: 80,
 					sellingPrice: 5
 				}
@@ -1182,7 +1191,7 @@ describe('TileInspector stock levels vs inventory policy', () => {
 		};
 	};
 
-	it('flags cycle risk under a store-scoped Lean override on the mounted inspector', async () => {
+	it('flags cycle risk on the mounted inspector when the shelf cannot cover the cycle', async () => {
 		expect.assertions(1);
 		const leanGame = scopedGame(true);
 		renderInspector({ game: leanGame, store: leanGame.stores[0]! });
@@ -1190,13 +1199,13 @@ describe('TileInspector stock levels vs inventory policy', () => {
 		await expect.element(page.getByText('1 product at risk')).toBeVisible();
 	});
 
-	it('clears the risk attention line when only the scoped override is removed', async () => {
+	it('clears the risk attention line when current stock covers the projected need', async () => {
 		expect.assertions(2);
-		const balancedGame = scopedGame(false);
-		renderInspector({ game: balancedGame, store: balancedGame.stores[0]! });
+		const coveredGame = scopedGame(false, 70);
+		renderInspector({ game: coveredGame, store: coveredGame.stores[0]! });
 
-		// Par target 80 covers the cap and the shelf clears the threshold: no
-		// risk line and no masked higher tier either.
+		// 70 on hand meets the 70-unit projection: no risk line and no masked
+		// higher tier either.
 		await expect.element(page.getByText('1 product at risk')).not.toBeInTheDocument();
 		await expect.element(page.getByText(/needs import/i)).not.toBeInTheDocument();
 	});

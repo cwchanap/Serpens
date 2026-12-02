@@ -57,7 +57,8 @@ export function resolveStockAlertDestination(
 	alert: GameAlert,
 	game: GameState
 ): StockAlertDestination | null {
-	if (alert.kind !== 'store-stock' || !alert.storeId) return null;
+	if ((alert.kind !== 'store-stock' && alert.kind !== 'store-stock-risk') || !alert.storeId)
+		return null;
 	const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 	if (!store) return null;
 	return {

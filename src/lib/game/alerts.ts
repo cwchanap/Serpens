@@ -8,7 +8,11 @@ import {
 	type RouteOperationalSummary
 } from './logisticsReadModels';
 import { summarizeStoreStaffing } from './staffing';
-import { getAffectedStockProductIds, type StockStatusContextByStoreId } from './stock';
+import {
+	getAffectedStockProductIds,
+	getStoreProductStatus,
+	type StockStatusContextByStoreId
+} from './stock';
 import { buildStockRiskStatusContexts } from './stockRecovery';
 import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
 import type { ManagementPanelId } from './keyboardShortcuts';
@@ -69,6 +73,7 @@ export const LOGISTICS_CAPACITY_PRESSURE_ATTEMPTS = 2;
 
 export type GameAlertKind =
 	| 'store-stock'
+	| 'store-stock-risk'
 	| 'decision'
 	| 'event-modifier'
 	| 'factory-blocked'
@@ -355,20 +360,27 @@ export function collectGameAlerts(
 	const alerts: GameAlert[] = [];
 
 	for (const store of game.stores) {
-		const affectedProductIds = getAffectedStockProductIds(
-			store.products,
-			// Caller-shared contexts when provided; otherwise resolve risk-aware
-			// as before so legacy one-argument callers keep current behavior.
+		// Caller-shared contexts when provided; otherwise resolve risk-aware
+		// as before so legacy one-argument callers keep current behavior.
+		const contexts =
 			stockContextsByStoreId?.get(store.id) ??
-				buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id))
-		);
+			buildStockRiskStatusContexts(game, store.id, resolveStoreInventoryPolicy(game, store.id));
+		const affectedProductIds = getAffectedStockProductIds(store.products, contexts);
 		if (affectedProductIds.length === 0) {
 			continue;
 		}
 
+		// A risk-only shelf is actionable, but it is not the same crisis as an
+		// empty/below-threshold shelf. Keep the kinds distinct so opening and
+		// cash guidance can reserve "restock" language for real shortages.
+		const hasShortage = store.products.some((product) => {
+			const status = getStoreProductStatus(product, contexts.get(product.productId));
+			return status === 'Out of stock' || status === 'Needs import';
+		});
+		const kind = hasShortage ? 'store-stock' : 'store-stock-risk';
 		alerts.push({
-			id: `store-stock:${store.id}`,
-			kind: 'store-stock',
+			id: `${kind}:${store.id}`,
+			kind,
 			cityId: store.cityId,
 			storeId: store.id,
 			tileId: store.tileId

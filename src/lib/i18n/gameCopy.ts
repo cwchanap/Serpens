@@ -674,7 +674,7 @@ export function localizeAlert(
 	i18n: I18nBundle,
 	stockContextsByStoreId?: StockStatusContextByStoreId
 ): string {
-	if (alert.kind === 'store-stock' && alert.storeId) {
+	if ((alert.kind === 'store-stock' || alert.kind === 'store-stock-risk') && alert.storeId) {
 		const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 		if (store) {
 			// Use the caller's shared per-store contexts when provided so labels

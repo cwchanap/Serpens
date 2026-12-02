@@ -93,6 +93,17 @@ describe('selectCashRecovery', () => {
 		});
 	});
 
+	it('does not prescribe restocking for a risk-only stock alert', () => {
+		const riskOnly = {
+			...stock,
+			id: 'store-stock-risk:store-1',
+			kind: 'store-stock-risk' as const
+		};
+		const plan = selectCashRecovery(gameWith([]), [runway, riskOnly]);
+
+		expect(plan?.steps).toEqual([{ kind: 'finance', alert: runway }]);
+	});
+
 	it('anchors on the first cash alert in priority order', () => {
 		const plan = selectCashRecovery(gameWith([]), [missed, runway]);
 

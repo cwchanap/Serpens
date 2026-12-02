@@ -152,6 +152,14 @@ describe('staffing rules', () => {
 			expect(rng.getState()).toBe(rngStateAfterDraws(2026, 25));
 		});
 
+		test('rejects requests beyond the unique name-grid capacity instead of looping forever', () => {
+			expect.assertions(1);
+
+			expect(() => generateHiringCandidates({ count: 101, day: 3, rng: createRng(2026) })).toThrow(
+				RangeError
+			);
+		});
+
 		test('resolves duplicate names deterministically with zero extra draws', () => {
 			expect.assertions(4);
 			const rng = createRng(9);
