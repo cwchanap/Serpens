@@ -28,22 +28,23 @@ import type {
  * Owner-side resolution of one store's effective inventory policy for status
  * reads (HPA-1199 UAT #1): every operational reader calls this once per store
  * and passes the derived levels down through the stock helpers. Stores outside
- * any opened materialized retail city (synthetic fixtures) keep the stored Par
- * base, matching supplyPlanner's guard.
+ * any opened materialized retail city (synthetic fixtures) use the company
+ * policy, matching supplyPlanner's fallback.
  */
 export function resolveStoreInventoryPolicy(
 	game: GameState,
 	storeId: string
 ): CompanyPolicy['inventory'] {
 	const scope: PolicyOverrideScope = { kind: 'store', storeId };
+	const companyInventoryPolicy = game.policy?.inventory ?? 'balanced';
 	// isValidPolicyScope dereferences world.openedCityIds, which synthetic
 	// fixtures may omit entirely — probe before trusting it.
 	if (!Array.isArray(game.world?.openedCityIds)) {
-		return 'balanced';
+		return companyInventoryPolicy;
 	}
 	return isValidPolicyScope(game, scope)
 		? resolveEffectivePolicy(game, scope).values.inventory
-		: 'balanced';
+		: companyInventoryPolicy;
 }
 
 /**

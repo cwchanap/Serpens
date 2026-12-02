@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildStockStatusContextsByStore, collectGameAlerts } from './alerts';
+import {
+	buildStockStatusContextsByStore,
+	collectGameAlerts,
+	resolveStoreInventoryPolicy
+} from './alerts';
 import { createI18n } from '$lib/i18n';
 import { localizeGameAlert } from '$lib/i18n/gameCopy';
 import { createEmptyFinanceState } from './finance';
@@ -10,7 +14,7 @@ import { decisionContextLocationGeneric } from './decisionContext';
 import { createRouteDispatchAttempt } from './logisticsReport.testUtils';
 import { simulateDay } from './simulateDay';
 import { getStaffingRequirement } from './staffing';
-import { createNewGame } from './state';
+import { createNewGame, DEFAULT_POLICY } from './state';
 import type {
 	DailyReport,
 	DailyRouteDispatchAttempt,
@@ -540,6 +544,32 @@ describe('collectGameAlerts', () => {
 
 		expect(alerts).toHaveLength(1);
 		expect(localizeGameAlert(game, alerts[0]!, i18n, shared).message).toContain('Snacks');
+	});
+
+	it('falls back to the company inventory policy when world city state is unavailable', () => {
+		const game = baseGame({ stores: [store()] });
+
+		expect(
+			resolveStoreInventoryPolicy(
+				{ ...game, policy: { ...DEFAULT_POLICY, inventory: 'lean' } },
+				'store-1'
+			)
+		).toBe('lean');
+	});
+
+	it('falls back to the company inventory policy when the store scope is invalid', () => {
+		const game = baseGame({
+			stores: [store()],
+			world: { revealedCityIds: [], openedCityIds: [], claimedMilestoneIds: [] },
+			cities: [{ id: 'harbor-city' } as GameState['cities'][number]]
+		});
+
+		expect(
+			resolveStoreInventoryPolicy(
+				{ ...game, policy: { ...DEFAULT_POLICY, inventory: 'generous' } },
+				'store-1'
+			)
+		).toBe('generous');
 	});
 
 	// HPA-1199 UAT #1: the alert selection must follow the policy-effective
