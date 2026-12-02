@@ -245,6 +245,22 @@ describe('balance harness bots (HPA-502 Stage 2)', () => {
 		).toBe(true);
 	});
 
+	it('applies onDay before progression bot actions', () => {
+		let sawDelegation = true;
+		const { game, ledger } = runBot('progression', 'convenience', SEED, 1, (current) => {
+			sawDelegation = current.managerDelegations.some(
+				(entry) => entry.playbook === 'protect-availability'
+			);
+			return { ...current, storeCap: 1 };
+		});
+
+		expect(sawDelegation).toBe(false);
+		expect(
+			ledger.actions.some((action) => action.action === 'openStore' && action.outcome === 'applied')
+		).toBe(false);
+		expect(game.stores).toHaveLength(1);
+	});
+
 	it('records unexpected advisor suggestions as failures without applying them', () => {
 		const { game } = runBot('retail-steady', 'convenience', SEED, 1);
 		const suggestions: SupplyPlannerAction[] = [

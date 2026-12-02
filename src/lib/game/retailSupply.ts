@@ -148,7 +148,7 @@ export function applyWeeklyReplenishment(
 	const updatedStores = new Map<string, Store>();
 	const storeReplenishmentContexts = new Map<string, RetailReplenishmentContext | null>();
 	const importCostApplications: ImportCostApplicationEvidence[] = [];
-	let importSpend = 0;
+	const importSpendByStoreId = new Map<string, number>();
 
 	for (const retailCityId of getRetailCityIdsInReplenishmentOrder(input.game)) {
 		const context = resolveRetailSupplyContext(input.game, retailCityId);
@@ -156,6 +156,7 @@ export function applyWeeklyReplenishment(
 
 		for (const store of cityStores) {
 			let attemptedReplenishment = false;
+			let storeImportSpend = 0;
 			const inventoryPolicy = input.effectivePolicyByStoreId.get(store.id)?.inventory ?? 'balanced';
 			const startingProductIds = getArchetype(store.archetypeId).startingProductIds;
 			const products = store.products.map((product) => {
@@ -206,7 +207,7 @@ export function applyWeeklyReplenishment(
 					});
 				}
 
-				importSpend += spend;
+				storeImportSpend += spend;
 				// Build the updated product first: the safe-integer bound in
 				// getEffectiveStockLevels keeps neededUnits within the FIFO
 				// headroom (target - stock <= MAX_SAFE_INTEGER - 1 - stock, the
@@ -231,6 +232,7 @@ export function applyWeeklyReplenishment(
 				return updatedProduct;
 			});
 
+			importSpendByStoreId.set(store.id, storeImportSpend);
 			updatedStores.set(store.id, {
 				...store,
 				products,
@@ -242,6 +244,12 @@ export function applyWeeklyReplenishment(
 
 	const cityInventories = input.game.cityInventories.map(
 		(inventory) => cityInventoriesByCityId.get(inventory.cityId) ?? inventory
+	);
+	// Daily close sums store reports in game-store order; use the same grouping
+	// so large and small charges reconcile exactly under IEEE addition.
+	const importSpend = input.game.stores.reduce(
+		(total, store) => total + (importSpendByStoreId.get(store.id) ?? 0),
+		0
 	);
 
 	return {

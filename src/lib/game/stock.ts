@@ -129,7 +129,9 @@ export function buildStockStatusContexts(
  * Policy-effective reorder threshold and target for one product, derived from
  * the stored Par base without mutating it. Both levels scale with the SAME
  * factor, use the shared deterministic rounding, and are normalized to
- * threshold >= 0 and target >= threshold. `balanced` returns the stored base
+ * threshold >= 0 and target >= threshold. A positive stored threshold never
+ * rounds down to the explicit zero-threshold replenishment opt-out. `balanced`
+ * returns the stored base
  * VERBATIM (no rounding): codec-admitted fractional thresholds (e.g. 0.4)
  * must keep triggering exactly as before policy scaling existed. Stored
  * levels are finite by construction (updateStoreProduct + saveCodec
@@ -152,9 +154,10 @@ export function getEffectiveStockLevels(
 		Number.MAX_SAFE_INTEGER - 1,
 		Math.max(0, roundStockDefault(product.targetStock * factor))
 	);
+	const roundedReorderThreshold = Math.max(0, roundStockDefault(product.reorderThreshold * factor));
 	const reorderThreshold = Math.min(
 		targetStock,
-		Math.max(0, roundStockDefault(product.reorderThreshold * factor))
+		product.reorderThreshold > 0 && roundedReorderThreshold === 0 ? 1 : roundedReorderThreshold
 	);
 
 	return { reorderThreshold, targetStock };

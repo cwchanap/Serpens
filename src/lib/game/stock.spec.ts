@@ -1888,6 +1888,16 @@ describe('getEffectiveStockLevels', () => {
 		expect(effective.targetStock).toBe(413);
 	});
 
+	test('keeps a positive fractional stored threshold positive under lean', () => {
+		expect.assertions(3);
+		const fractional = getEffectiveStockLevels({ reorderThreshold: 0.4, targetStock: 25 }, 'lean');
+		expect(fractional.reorderThreshold).toBe(1);
+		expect(fractional.targetStock).toBe(19);
+		expect(
+			getEffectiveStockLevels({ reorderThreshold: 0, targetStock: 25 }, 'lean').reorderThreshold
+		).toBe(0);
+	});
+
 	test('generous scales threshold and target up with the same factor', () => {
 		expect.assertions(2);
 		// roundStockDefault(275 × 1.25) = 344, roundStockDefault(550 × 1.25) = 688.
