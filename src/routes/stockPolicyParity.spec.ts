@@ -246,11 +246,15 @@ describe('caller-owned shared stock contexts (fix round 1)', () => {
 			})) as unknown as GameState['reports']
 		};
 		const shared = buildStockStatusContextsByStore(riskGame);
-		const alert = { id: 'store-stock:store-1', kind: 'store-stock' as const, storeId: 'store-1' };
+		const alert = {
+			id: 'store-stock-risk:store-1',
+			kind: 'store-stock-risk' as const,
+			storeId: 'store-1'
+		};
 
 		// Selection fires for the risk-only store under the shared map.
 		expect(collectGameAlerts(riskGame, shared).map((candidate) => candidate.id)).toContain(
-			'store-stock:store-1'
+			'store-stock-risk:store-1'
 		);
 		// Navigation lands on the FIRST at-risk product in store order.
 		expect(resolveStockAlertDestination(alert, riskGame)?.productId).toBe('snacks');

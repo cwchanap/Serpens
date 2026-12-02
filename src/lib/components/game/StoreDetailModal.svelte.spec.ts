@@ -129,10 +129,9 @@ function pressureReport(): DailyStoreReport {
 }
 
 describe('StoreDetailModal', () => {
-	// Fix round 1: the policy-resolving OWNER mounts end-to-end — the modal
-	// resolves the store's scoped inventory policy, builds the recovery views
-	// itself, and the same At-risk tier reaches the stock table without
-	// injected views.
+	// The policy-resolving OWNER mounts end-to-end — the modal resolves the
+	// store's scoped inventory policy, builds the recovery views itself, and
+	// the shared At-risk tier reaches the stock table without injected views.
 	function scopedPolicyGame(inventory: 'lean' | null): GameState {
 		const riskyStore = {
 			...store(),
@@ -142,7 +141,7 @@ describe('StoreDetailModal', () => {
 					brandId: 'common-ground' as const,
 					lots: [{ receivedDay: 1, quantity: 20 }],
 					reorderThreshold: 10,
-					// Base 80 covers the 70 cap; Lean reads 60 and does not.
+					// Target sizing does not clear the acute risk; current stock does.
 					targetStock: 80,
 					sellingPrice: 5
 				}
@@ -182,7 +181,7 @@ describe('StoreDetailModal', () => {
 		const riskyGame = scopedPolicyGame('lean');
 		render(StoreDetailModal, { ...props(), game: riskyGame, store: riskyGame.stores[0]! });
 
-		// Lean override: effective target 60 < cap 70 → At risk in the table.
+		// Twenty on hand is below the 70-unit projection → At risk in the table.
 		await expect.element(page.getByText('At risk', { exact: true })).toBeVisible();
 		await expect.element(page.getByTestId('store-recovery-snacks')).toBeVisible();
 		await expect
@@ -192,12 +191,13 @@ describe('StoreDetailModal', () => {
 			);
 	});
 
-	it('shows the same game as Healthy under the balanced policy', async () => {
+	it('shows a shelf at the projected need as Healthy', async () => {
 		expect.assertions(2);
-		const balancedGame = scopedPolicyGame(null);
-		render(StoreDetailModal, { ...props(), game: balancedGame, store: balancedGame.stores[0]! });
+		const coveredGame = scopedPolicyGame(null);
+		coveredGame.stores[0]!.products[0]!.lots = [{ receivedDay: 1, quantity: 70 }];
+		render(StoreDetailModal, { ...props(), game: coveredGame, store: coveredGame.stores[0]! });
 
-		// Without the override the base target 80 covers the cap — no At risk.
+		// Strict comparison: exactly 70 on hand covers the 70-unit projection.
 		await expect.element(page.getByTestId('store-product-row-snacks')).toBeVisible();
 		await expect.element(page.getByText('At risk', { exact: true })).not.toBeInTheDocument();
 	});

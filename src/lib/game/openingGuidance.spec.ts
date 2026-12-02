@@ -148,7 +148,7 @@ describe('opening guidance selector — hand-built cases', () => {
 });
 
 describe('opening guidance — real sandbox walk', { timeout: 30_000 }, () => {
-	it('pins first-result, the real stock-recovery period, and result-evidence inside the window', () => {
+	it('pins first-result, risk-only alert separation, and result-evidence inside the window', () => {
 		let game = createNewGame('convenience', 1);
 		const walk: {
 			day: number;
@@ -174,20 +174,18 @@ describe('opening guidance — real sandbox walk', { timeout: 30_000 }, () => {
 			guidance: { kind: 'first-result' }
 		});
 
-		// Days 2-8 (Task 9 150 retune): the founding mix runs low within the
-		// first selling days, so the real stock-recovery period starts on day 2
-		// and lasts the whole window — the weekly check tops up to the smaller
-		// target, which sells down past its threshold again before the next
-		// check. stock-recovery guidance still wins over every coexisting alert
-		// (covenantRisk on day 2, the structural upcomingLoanPayment from day 5)
-		// while the store-stock alert is live.
-		for (const entry of walk.slice(1)) {
-			expect(entry.alertKinds).toContain('store-stock');
-			expect(entry.guidance?.kind).toBe('stock-recovery');
-			expect(entry.guidance?.kind === 'stock-recovery' && entry.guidance.alert.kind).toBe(
-				'store-stock'
-			);
-		}
+		// The seeded walk now proves the severity split exactly: day 2 and day
+		// 8 are risk-only, so guidance stays on result evidence; days 3-7 have a
+		// real empty/below-threshold shelf, so stock-recovery remains selected.
+		expect(walk.slice(1).map((entry) => [entry.alertKinds, entry.guidance?.kind])).toEqual([
+			[['store-stock-risk', 'covenantRisk'], 'result-evidence'],
+			[['store-stock', 'decision'], 'stock-recovery'],
+			[['store-stock', 'decision'], 'stock-recovery'],
+			[['store-stock', 'decision', 'decision', 'upcomingLoanPayment'], 'stock-recovery'],
+			[['store-stock', 'decision', 'upcomingLoanPayment'], 'stock-recovery'],
+			[['store-stock', 'decision', 'upcomingLoanPayment'], 'stock-recovery'],
+			[['store-stock-risk', 'upcomingLoanPayment'], 'result-evidence']
+		]);
 		for (const entry of walk.slice(4)) {
 			expect(entry.alertKinds).toContain('upcomingLoanPayment');
 		}
@@ -221,20 +219,19 @@ describe('opening guidance — First Profit walk', { timeout: 30_000 }, () => {
 		expect(run.game.reports).toHaveLength(0);
 		expect(selectOpeningGuidance(run.game, dayOneAlerts)).toEqual({ kind: 'first-result' });
 
-		// First advance: a real report exists. Under the Task 9 150 retune the
-		// founding mix runs low on the first selling day, so the live store-stock
-		// alert legitimately outranks report-backed guidance into stock-recovery
-		// (the structural covenantRisk still never hijacks it).
+		// First advance: a real report exists. The founding mix can run dry
+		// before the next check, but risk-only stock is not a shortage and must
+		// not command a restock; report-backed guidance remains selected.
 		const advanced = executeScenarioCommand(run, definition, { kind: 'advanceDay' });
 		if (!advanced.ok || !advanced.changed) throw new Error('first advance failed');
 		run = advanced.run;
 		expect(run.game.reports).toHaveLength(1);
 		expect(collectGameAlerts(run.game).map((alert) => alert.kind)).toEqual([
-			'store-stock',
+			'store-stock-risk',
 			'covenantRisk'
 		]);
 		expect(selectOpeningGuidance(run.game, collectGameAlerts(run.game))?.kind).toBe(
-			'stock-recovery'
+			'result-evidence'
 		);
 
 		// Continue the no-action trace: guidance stays legitimate — report- or

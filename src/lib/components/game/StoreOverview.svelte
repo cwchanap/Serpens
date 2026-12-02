@@ -23,6 +23,32 @@
 			) ?? []
 		);
 	}
+
+	function mergeCurrentStaffingWarnings(
+		report: DailyStoreReport | undefined,
+		staffing: ReturnType<typeof summarizeStoreStaffing>,
+		storeId: string
+	) {
+		const currentShortages = getStaffingShortageWarnings(staffing, storeId);
+		const merged = [];
+		let shortagePositionSeen = false;
+
+		for (const warning of report?.warnings ?? []) {
+			if (warning.code === 'shortManager' || warning.code === 'shortGeneral') {
+				if (!shortagePositionSeen) {
+					merged.push(...currentShortages);
+					shortagePositionSeen = true;
+				}
+				continue;
+			}
+			merged.push(warning);
+		}
+
+		if (!shortagePositionSeen) {
+			merged.push(...currentShortages);
+		}
+		return merged;
+	}
 </script>
 
 <section class="panel paper" aria-labelledby="stores-heading">
@@ -36,12 +62,7 @@
 			<!-- HPA-1199 task 11: the report's shortManager/shortGeneral rows may be a
 				day stale, so they are replaced by current values from the same pure
 				source the daily report uses; other historical warnings stay intact. -->
-			{@const warnings = [
-				...(report?.warnings.filter(
-					(warning) => warning.code !== 'shortManager' && warning.code !== 'shortGeneral'
-				) ?? []),
-				...getStaffingShortageWarnings(staffing, store.id)
-			]}
+			{@const warnings = mergeCurrentStaffingWarnings(report, staffing, store.id)}
 			<article class="store">
 				<header>
 					<div>

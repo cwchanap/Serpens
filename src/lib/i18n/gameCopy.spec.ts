@@ -3038,7 +3038,7 @@ describe('game copy builders', () => {
 	// SAME risk-aware contexts selection used — selection and copy agree.
 	it('localizeAlert names at-risk products when the shared contexts carry the risk flag', () => {
 		expect.assertions(3);
-		const game = createNewGame('grocery', 55);
+		const game = createNewGame('convenience', 55);
 		const riskyGame: GameState = {
 			...game,
 			stores: [
@@ -3062,8 +3062,8 @@ describe('game copy builders', () => {
 		};
 		const i18n = createI18n('en');
 		const alert: GameAlert = {
-			id: `store-stock:${riskyGame.stores[0]!.id}`,
-			kind: 'store-stock',
+			id: `store-stock-risk:${riskyGame.stores[0]!.id}`,
+			kind: 'store-stock-risk',
 			storeId: riskyGame.stores[0]!.id
 		};
 

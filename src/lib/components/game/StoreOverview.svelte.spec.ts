@@ -245,6 +245,39 @@ describe('StoreOverview', () => {
 			.toBeVisible();
 	});
 
+	it('keeps current shortage warnings in the daily-report warning order', async () => {
+		expect.assertions(1);
+
+		const reportInDailyOrder: DailyStoreReport = {
+			...staleReport,
+			warnings: [
+				{ code: 'stockPressure', storeId: 'store-1' },
+				{ code: 'shortManager', storeId: 'store-1', count: 1 },
+				{ code: 'shortGeneral', storeId: 'store-1', count: 3 },
+				{ code: 'missedProductDemand', storeId: 'store-1' }
+			]
+		};
+
+		render(StoreOverview, {
+			i18n: createI18n('en'),
+			stores: [store],
+			// Manager covered; generals remain short. The live replacement must
+			// stay before missedProductDemand exactly as the daily report orders it.
+			staff: [staffMember('staff-1', 'manager')],
+			latestReports: [reportInDailyOrder]
+		});
+
+		const warningsList = page
+			.getByRole('list', { name: 'Founding Store warnings' })
+			.element() as HTMLElement;
+		const items = [...warningsList.querySelectorAll('li')];
+		expect(items.map((item) => item.textContent)).toEqual([
+			'Founding Store has stock pressure',
+			'Founding Store is short 3 general staff',
+			'Founding Store missed product demand'
+		]);
+	});
+
 	it('drops the report shortage warnings once current staffing covers the requirement', async () => {
 		expect.assertions(4);
 

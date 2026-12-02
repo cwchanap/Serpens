@@ -360,8 +360,10 @@
 					{@const target = effective ? effective.targetStock : product.targetStock}
 					<div
 						class="product"
-						class:low-stock={quantity < threshold}
-						style:--meter-color={quantity < threshold ? 'var(--wax-red)' : 'var(--moss)'}
+						class:low-stock={quantity <= 0 || quantity < threshold}
+						style:--meter-color={quantity <= 0 || quantity < threshold
+							? 'var(--wax-red)'
+							: 'var(--moss)'}
 						title={`${i18n.labels.productCategory(product.productId)} · ${quantity} / ${target}${target !== product.targetStock ? ` (${product.targetStock})` : ''}`}
 					>
 						<img

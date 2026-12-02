@@ -498,8 +498,9 @@ describe('collectGameAlerts', () => {
 		expect(alerts[0]).toMatchObject({ kind: 'store-stock', storeId: 'store-1' });
 	});
 
-	// Fix round 1: a product above its threshold can still be cycle-risk —
-	// the risk-only store must fire the existing store-stock alert.
+	// A product above its threshold can still be cycle-risk, but a risk-only
+	// store uses a distinct alert kind so guidance never mistakes it for an
+	// empty/low shelf.
 	function riskOnlyGame(): GameState {
 		const game = baseGame({
 			stores: [store({ products: [product({ initialQuantity: 12 })] })]
@@ -527,7 +528,7 @@ describe('collectGameAlerts', () => {
 		const alerts = collectGameAlerts(riskOnlyGame());
 
 		expect(alerts).toHaveLength(1);
-		expect(alerts[0]).toMatchObject({ kind: 'store-stock', storeId: 'store-1' });
+		expect(alerts[0]).toMatchObject({ kind: 'store-stock-risk', storeId: 'store-1' });
 	});
 
 	it('selection and localization agree on risk-only stores under the shared context map', () => {
