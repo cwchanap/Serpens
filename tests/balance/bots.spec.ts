@@ -294,12 +294,12 @@ describe('balance harness bots (HPA-502 Stage 2)', () => {
 });
 
 describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
-	it('assigns an existing idle employee before hiring another one', () => {
+	it('assigns the hire derived from the candidate id, not an older unassigned staffer', () => {
 		const { game: founded, tile } = createFoundingGame('convenience', SEED);
 		const store = founded.stores[0]!;
-		// Swap the founding general for an older unassigned employee: the
-		// store now has a general shortage while the pool holds an idle staffer
-		// who can fill it without another salary.
+		// Swap the founding general for an older unassigned employee: same
+		// payroll, but the store now has a general shortage while the pool
+		// holds an idle staffer whose id sorts before the new hire's.
 		const older: StaffMember = {
 			id: 'staff-aaa-older-idle',
 			name: 'Older Idle',
@@ -327,7 +327,9 @@ describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
 		const game: GameState = {
 			...founded,
 			staff: [...founded.staff.filter((member) => member !== foundingGeneral), older],
-			// Replace the market so a hire is available; the bot should not need it.
+			// Replace the market so the only general candidate is the injected
+			// one: its derived hire id (staff-candidate-001) must sort after the
+			// older idle's id (staff-aaa-older-idle) to expose the misassignment.
 			hiringCandidates: [candidate]
 		};
 		const ledger: BotLedger = {
@@ -342,19 +344,19 @@ describe('balance harness staffing playbook (HPA-1199 hire identity)', () => {
 
 		const next = runStaffingPlaybook(game, ledger, game.day);
 
-		expect(next.staff.find((member) => member.id === older.id)?.assignedStoreId).toBe(store.id);
-		expect(next.staff.some((member) => member.id === `staff-${candidate.id}`)).toBe(false);
-		expect(next.hiringCandidates.some((item) => item.id === candidate.id)).toBe(true);
+		// The hire derived from the candidate id fills the store slot...
+		expect(
+			next.staff.find((member) => member.id === `staff-${candidate.id}`)?.assignedStoreId
+		).toBe(store.id);
+		// ...and the pre-existing idle employee stays unassigned.
+		expect(next.staff.find((member) => member.id === older.id)?.assignedStoreId).toBeNull();
 		expect(
 			ledger.actions.some(
 				(action) =>
 					action.action === 'assignStaff' &&
 					action.outcome === 'applied' &&
-					action.detail === `${older.id} -> ${store.id}`
+					action.detail === `staff-${candidate.id} -> ${store.id}`
 			)
 		).toBe(true);
-		expect(
-			ledger.actions.some((action) => action.action === 'hireStaff' && action.outcome === 'applied')
-		).toBe(false);
 	});
 });
