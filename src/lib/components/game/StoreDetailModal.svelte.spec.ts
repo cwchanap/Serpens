@@ -684,6 +684,7 @@ describe('StoreDetailModal', () => {
 				sellingPrice: 5
 			}))
 		};
+		const originalViewport = { width: window.innerWidth, height: window.innerHeight };
 		await page.viewport(1440, 600);
 		const view = render(StoreDetailModal, {
 			...props(),
@@ -717,7 +718,7 @@ describe('StoreDetailModal', () => {
 			expect(body!.scrollHeight).toBeGreaterThan(body!.clientHeight);
 		} finally {
 			await view.unmount();
-			await page.viewport(1280, 720);
+			await page.viewport(originalViewport.width, originalViewport.height);
 		}
 	});
 });

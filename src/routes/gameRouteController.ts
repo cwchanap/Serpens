@@ -416,6 +416,13 @@ export class GameRouteController {
 	private scenarioRunSyncEpoch = 0;
 	private lastScenarioSummary: ScenarioPersistenceSummary | null = null;
 	/**
+	 * Only the first automatic scenario initialization may win the view over an
+	 * auto-resumed sandbox. Once that boot attempt has started, later retries
+	 * reconcile the catalog/run state without pulling an established sandbox
+	 * session into a challenge.
+	 */
+	private scenarioBootstrapCanWinView = true;
+	/**
 	 * Non-persisted intent flag: true only after a user-initiated sandbox
 	 * decision (manual load, successful founding, return-to-sandbox, confirmed
 	 * New Game). Automatic startup adoption of the persisted autosave leaves it
@@ -525,6 +532,8 @@ export class GameRouteController {
 	}
 
 	async initializeScenarios(): Promise<void> {
+		const bootstrapCanWinView = this.scenarioBootstrapCanWinView;
+		this.scenarioBootstrapCanWinView = false;
 		try {
 			const repository = await this.options.createScenarioRepository();
 			this.scenarioRepository = repository;
@@ -589,24 +598,24 @@ export class GameRouteController {
 					// catalog). Automatic sandbox adoption does not set the flag,
 					// so a normal startup with both saves resumes the challenge
 					// regardless of which initializer won the boot race.
+					const adoptionWinsView = bootstrapCanWinView && !this.explicitSandboxSelection;
 					const stagedPatch = {
 						activeScenarioRun: stagedRun,
 						activeScenarioRevision: stagedRevision,
 						lastScenarioResult: null,
 						lastScenarioBestUpdated: false,
-						playMode: this.explicitSandboxSelection ? this.currentState.playMode : 'scenario',
-						// A view-visible adoption only when no explicit selection won
-						// the boot race (see the playMode expression above).
-						startupAdoptedGame: !this.explicitSandboxSelection,
+						playMode: adoptionWinsView ? 'scenario' : this.currentState.playMode,
+						// A view-visible adoption only when the first boot may win and no
+						// explicit selection won the race (see the playMode expression).
+						...(adoptionWinsView ? { startupAdoptedGame: true } : {}),
 						scenariosReady: true
 					};
-					if (this.explicitSandboxSelection && this.currentState.playMode === 'sandbox') {
-						// Catalog-only staging: an explicit sandbox selection still owns
-						// the view (playMode is sandbox at publish time), so this publish
-						// must not reset it — no sync-epoch bump, which is the route
-						// synchronizer's reset signal. A scenario-mode publish (e.g. a
-						// retry re-adopting a newer snapshot of the resumed run) is
-						// view-visible and bumps as any external adoption.
+					if (this.currentState.playMode === 'sandbox') {
+						// Catalog-only staging: the sandbox owns the view at publish time,
+						// so this publish must not reset it — no sync-epoch bump, which
+						// is the route synchronizer's reset signal. A scenario-mode
+						// publish (e.g. a retry re-adopting a newer snapshot of the
+						// resumed run) is view-visible and bumps as any external adoption.
 						this.patchState(stagedPatch);
 					} else {
 						this.adoptExternalScenarioRun(stagedPatch);
@@ -664,12 +673,11 @@ export class GameRouteController {
 		if (!this.saveRepository) return 'unavailable';
 		const loadGeneration = this.newGameGeneration;
 		const saved = await this.saveRepository.getAutoSave();
-		if (!saved) return 'missing';
-		// Loading the autosave is an explicit, successful read of the stored
-		// autosave itself: it vouches for the store the way startup adoption
-		// would, so founding and mutation autosaves unblock.
+		// A successful autosave read vouches for the store even when it is empty:
+		// there is no unseen autosave left for founding or mutation writes to clobber.
 		this.sandboxSaveReadStatus = 'resolved';
 		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+		if (!saved) return 'missing';
 		if (loadGeneration !== this.newGameGeneration) return 'dropped';
 		this.loadSandboxGame(saved.game, 'sfx.save.loaded');
 		return 'loaded';
@@ -713,6 +721,11 @@ export class GameRouteController {
 		const saved = await this.saveRepository.loadManualSlot(slotId);
 		if (!saved) return 'missing';
 		if (loadGeneration !== this.newGameGeneration) return 'dropped';
+		// A successful manual load is the player's explicit choice of the game
+		// autosave should follow. Keeping the startup gate closed here silently
+		// suppressed every later autosave, losing that chosen session's progress.
+		this.sandboxSaveReadStatus = 'resolved';
+		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 		this.loadSandboxGame(saved.game, 'sfx.save.loaded');
 		return 'loaded';
 	}
@@ -1802,7 +1815,14 @@ export class GameRouteController {
 		) {
 			this.scenarioRetryEpoch += 1;
 		}
-		this.currentState = { ...this.currentState, ...patch };
+		const nextState = { ...this.currentState, ...patch };
+		// Startup adoption is a property of a game that actually arrived through
+		// the initialize paths. Every path that leaves no game at all clears the
+		// flag here, so a later explicit game cannot inherit its paused/load reset.
+		if (nextState.sandboxGame === null && nextState.activeScenarioRun === null) {
+			nextState.startupAdoptedGame = false;
+		}
+		this.currentState = nextState;
 		this.options.onStateChange?.(this.currentState);
 	}
 
@@ -1861,12 +1881,7 @@ export class GameRouteController {
 			lastScenarioResult: outcome.terminalResult,
 			lastScenarioBestUpdated: outcome.bestUpdated,
 			scenarioOperationError: null,
-			retryScenarioOperation: null,
-			// A terminal outcome that cleared the active entry ends any startup
-			// adoption — with no visible game left, a stale flag would pause the
-			// next appearing game (e.g. a founding) that no initialization ever
-			// adopted.
-			...(outcome.activeRun === null ? { startupAdoptedGame: false } : {})
+			retryScenarioOperation: null
 		});
 	}
 

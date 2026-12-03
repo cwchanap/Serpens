@@ -36,7 +36,11 @@ export const ja = {
 		resume: '再開',
 		simulationSpeed: 'シミュレーション速度',
 		advanceDay: '次の日へ',
-		timeLockedHint: '店舗を開業すると時間が進み始めます。'
+		timeLockedHint: '店舗を開業すると時間が進み始めます。',
+		saveReadPendingHint: '創業前にセーブデータを確認しています…',
+		saveReadFailedHint:
+			'創業前にセーブデータを読む必要があります。再試行するか、セーブ画面から見つかったセーブを再開してください。',
+		retrySaveRead: 'セーブ読み込みを再試行'
 	},
 	audioSettings: {
 		group: '音声設定',

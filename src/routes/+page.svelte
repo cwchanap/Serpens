@@ -127,9 +127,21 @@
 			sandboxSaveRead
 		})
 	);
-	let mutationDisabledReason = $derived(
-		playMode === 'scenario' ? i18n.t('buildMenu.unavailable') : null
+	let foundingSaveReadBlocked = $derived(
+		playMode === 'sandbox' && game === null && sandboxSaveRead !== 'resolved'
 	);
+	let mutationDisabledReason = $derived(
+		playMode === 'scenario'
+			? i18n.t('buildMenu.unavailable')
+			: foundingSaveReadBlocked
+				? i18n.t(
+						sandboxSaveRead === 'failed'
+							? 'controlDesk.saveReadFailedHint'
+							: 'controlDesk.saveReadPendingHint'
+					)
+				: null
+	);
+	let saveReadRetryPending = $state(false);
 	let worldCitySelectionAvailable = $derived(
 		playMode === 'sandbox' ||
 			(!scenarioCommandPending &&
@@ -386,19 +398,25 @@
 	onMount(() => {
 		// Automatic sandbox resume lives in the controller's initializeSaves: a
 		// normal mount restores the persisted autosave (paused, like a manual
-		// load) without a URL parameter. `ui-comparison` keeps only its explicit
-		// test-selection behavior (read-only founding-tile highlight).
+		// load) without a URL parameter. `ui-comparison` additionally marks the
+		// restored sandbox as the comparison target so a concurrently persisted
+		// challenge does not take over UI fixture pages.
 		void saves.initialize().then(async () => {
 			// The startup view reset belongs to adoption time, not here: it runs
 			// synchronously in synchronizeControllerState when the adopted game
 			// first appears, so any explicit user action after adoption (Resume,
 			// a selection, an open panel) survives a stalled metadata read.
 			// What remains at initialization completion is metadata-only work plus
-			// this read-only `ui-comparison` founding-tile highlight.
-			if (
-				new URLSearchParams(window.location.search).get('ui-comparison') === '1' &&
-				saves.autoSave
-			) {
+			// the `ui-comparison` fixture's explicit sandbox choice and read-only
+			// founding-tile highlight.
+			const uiComparison = new URLSearchParams(window.location.search).get('ui-comparison') === '1';
+			if (uiComparison) {
+				// UI comparison fixtures inspect the sandbox autosave even when a
+				// persisted challenge also resumes; make the sandbox explicit before
+				// the scenario initializer can claim the view.
+				gameRouteController.returnToSandbox();
+			}
+			if (uiComparison && saves.autoSave) {
 				const tileId = game?.stores[0]?.tileId ?? null;
 				if (tileId !== null) session.acceptReadOnlySelection('retail', tileId);
 			}
@@ -438,6 +456,16 @@
 		audio.playSfx(cueId);
 	}
 
+	async function retrySaveRead(): Promise<void> {
+		if (saveReadRetryPending) return;
+		saveReadRetryPending = true;
+		try {
+			await gameRouteController.retrySandboxSaveRead();
+		} finally {
+			saveReadRetryPending = false;
+		}
+	}
+
 	let previousScenarioIdentity: ScenarioRouteIdentity | undefined = undefined;
 
 	function resetTransientViewState(): void {
@@ -460,7 +488,10 @@
 	}
 
 	function synchronizeControllerState(state: Readonly<GameRouteControllerState>): void {
-		const hadActiveGame = sandboxGame !== null || activeScenarioRun !== null;
+		const hadActiveGame =
+			playMode === 'sandbox' ? sandboxGame !== null : activeScenarioRun !== null;
+		const incomingHasActiveGame =
+			state.playMode === 'sandbox' ? state.sandboxGame !== null : state.activeScenarioRun !== null;
 		sandboxGame = state.sandboxGame;
 		activeScenarioRun = state.activeScenarioRun;
 		lastScenarioResult = state.lastScenarioResult;
@@ -500,11 +531,7 @@
 		// skipped (no previous identity), so this block provides the reset
 		// exactly once instead. Later adoptions with a game already active keep
 		// their own identity reset and do not double-reset here.
-		if (
-			!hadActiveGame &&
-			state.startupAdoptedGame &&
-			(state.sandboxGame !== null || state.activeScenarioRun !== null)
-		) {
+		if (!hadActiveGame && state.startupAdoptedGame && incomingHasActiveGame) {
 			resetViewStateAfterLoad();
 		}
 		previousScenarioIdentity = identity;
@@ -797,7 +824,11 @@
 			advanceDisabled={game === null || !mutationAvailability.advanceDay}
 			pauseDisabled={game === null}
 			railBuildDisabled={!mutationAvailability.buildRail}
-			disabledReason={game === null ? i18n.t('controlDesk.timeLockedHint') : mutationDisabledReason}
+			disabledReason={game === null && !foundingSaveReadBlocked
+				? i18n.t('controlDesk.timeLockedHint')
+				: mutationDisabledReason}
+			onRetrySaveRead={foundingSaveReadBlocked ? retrySaveRead : null}
+			{saveReadRetryPending}
 			{i18n}
 			onBuild={construction.openMenu}
 			onOpenManagement={openManagementEntry}
@@ -1024,6 +1055,15 @@
 
 		.opening-guidance {
 			margin: auto 0.5rem 8.6rem 0.5rem;
+		}
+
+		/* Without a guidance card the panel still ends above the mobile dock:
+		   the dock's outer top edge is 8.75rem from the bottom (4.5rem offset +
+		   3.65rem content height + padding/border), so top 5rem + this cap leaves
+		   a 0.5rem gutter instead of sliding the panel under the z-25 dock. World
+		   view hides the dock and keeps the ordinary cap. */
+		.app:not([data-active-map-view='world']) .scenario-progress {
+			max-height: calc(100dvh - 14.25rem);
 		}
 
 		/* Same cap as the desktop rule but against the mobile band: the card

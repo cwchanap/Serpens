@@ -36,7 +36,10 @@ export const zhHant = {
 		resume: '繼續',
 		simulationSpeed: '模擬速度',
 		advanceDay: '推進一天',
-		timeLockedHint: '開設一家店鋪後時間才會開始流動。'
+		timeLockedHint: '開設一家店鋪後時間才會開始流動。',
+		saveReadPendingHint: '創業前正在檢查存檔…',
+		saveReadFailedHint: '創業前必須讀取存檔。請重試，或從「存檔」恢復找到的存檔。',
+		retrySaveRead: '重試讀取存檔'
 	},
 	audioSettings: {
 		group: '音效設定',
