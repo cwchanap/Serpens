@@ -796,6 +796,20 @@ describe('GameRouteController', () => {
 			return { scenarioRepository, saveRepository, savedSandbox, run, revision };
 		}
 
+		async function createStartupAdoptedHarness() {
+			const persisted = await seedPersistedState();
+			const harness = createHarness({
+				saveRepository: persisted.saveRepository,
+				scenarioRepository: persisted.scenarioRepository
+			});
+			await harness.controller.initializeSaves();
+			await harness.controller.initializeScenarios();
+			if (!harness.controller.state.startupAdoptedGame) {
+				throw new Error('fixture did not produce a startup-adopted game');
+			}
+			return { ...persisted, harness };
+		}
+
 		function foundingInput(game: GameState) {
 			return {
 				archetypeId: 'convenience' as const,
@@ -834,10 +848,65 @@ describe('GameRouteController', () => {
 			expect(harness.controller.state.scenariosReady).toBe(true);
 			expect(harness.controller.state.activeScenarioRun).not.toBeNull();
 			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+			// A view-visible startup adoption is an external adoption: the route
+			// synchronizer needs the epoch bump as its reset signal even though
+			// the pre-adoption playMode was sandbox.
+			expect(harness.controller.state.scenarioRunSyncEpoch).toBe(1);
 			// The saved sandbox stays staged for a later return to sandbox.
 			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
 			// A successful startup never mutates the stored autosave.
 			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
+		it('clears startup adoption when an explicit scenario start commits', async () => {
+			const { harness } = await createStartupAdoptedHarness();
+			const definition = currentScenarioDefinition('two-city-supply-run');
+			if (!definition) throw new Error('two-city-supply-run definition missing from catalog');
+
+			const result = await harness.controller.startScenarioRun(definition, definition.officialSeed);
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+		});
+
+		it('clears startup adoption when an explicit scenario resume commits', async () => {
+			const { harness } = await createStartupAdoptedHarness();
+
+			const result = await harness.controller.resumeScenarioRun('first-profit');
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+		});
+
+		it('clears startup adoption when an explicit scenario restart commits', async () => {
+			const { harness } = await createStartupAdoptedHarness();
+
+			const result = await harness.controller.restartScenarioRun(FIRST_PROFIT_REF);
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+		});
+
+		it('clears startup adoption when an explicit scenario import commits', async () => {
+			const { harness } = await createStartupAdoptedHarness();
+			const definition = currentScenarioDefinition('two-city-supply-run');
+			if (!definition) throw new Error('two-city-supply-run definition missing from catalog');
+
+			const result = await harness.controller.importScenarioRun(
+				definition,
+				definition.officialSeed,
+				false
+			);
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+		});
+
+		it('clears startup adoption when abandoning a startup-adopted scenario returns to the staged sandbox', async () => {
+			const { harness } = await createStartupAdoptedHarness();
+			expect(harness.controller.state.sandboxGame).not.toBeNull();
+
+			const result = await harness.controller.abandonScenarioRun();
+			expect(result).toEqual({ status: 'committed' });
+			expect(harness.controller.state.activeScenarioRun).toBeNull();
+			expect(harness.controller.state.sandboxGame).not.toBeNull();
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
 		});
 
 		it('stages a retried scenario initialization without stealing the sandbox view', async () => {
@@ -1389,7 +1458,7 @@ describe('GameRouteController', () => {
 				// Storage heals and the store is EMPTY: a successful empty read is
 				// a resolved read — there is no unseen data left to protect.
 				driver.failReads = false;
-				await harness.controller.retrySandboxSaveRead();
+				await expect(harness.controller.retrySandboxSaveRead()).resolves.toBe('empty');
 				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
 				// The retry itself loads and writes nothing.
 				expect(harness.controller.state.sandboxGame).toBeNull();
@@ -1434,8 +1503,13 @@ describe('GameRouteController', () => {
 				// Storage heals but the store holds an unseen autosave: the retry
 				// must NOT treat the nonempty read as consent to overwrite.
 				driver.failReads = false;
-				await harness.controller.retrySandboxSaveRead();
+				await expect(harness.controller.retrySandboxSaveRead()).resolves.toBe('found');
 				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				expect(harness.onSaveSummary).toHaveBeenCalledWith(
+					expect.objectContaining({
+						autoSave: expect.objectContaining({ kind: 'auto', day: savedSandbox.day })
+					})
+				);
 				// No implicit load: nothing is staged, no mode changes, no writes.
 				expect(harness.controller.state.sandboxGame).toBeNull();
 				expect(harness.controller.state.playMode).toBe('sandbox');
@@ -1463,7 +1537,7 @@ describe('GameRouteController', () => {
 				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
 
 				// The store is still broken: the retry changes nothing.
-				await harness.controller.retrySandboxSaveRead();
+				await expect(harness.controller.retrySandboxSaveRead()).resolves.toBe('failed');
 				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
 				expect(harness.controller.state.sandboxGame).toBeNull();
 				expect(driver.writes).toHaveLength(0);
@@ -1490,16 +1564,35 @@ describe('GameRouteController', () => {
 				await expect(harness.controller.initializeSaves()).rejects.toThrow(
 					'repository creation failed'
 				);
-				// The read never ran, so the gate is still unresolved — blocked either way.
-				expect(harness.controller.state.sandboxSaveRead).toBe('unresolved');
+				// The read never ran because repository creation itself failed; that
+				// is a failed startup read, not an indefinitely pending one.
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
 
 				// Storage heals: the retry may attempt repository creation again.
-				await harness.controller.retrySandboxSaveRead();
+				await expect(harness.controller.retrySandboxSaveRead()).resolves.toBe('empty');
 				expect(factoryCalls).toBe(2);
 				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
 				const result = await harness.controller.foundStore(founding);
 				await flushMicrotasks();
 				expect(result.status).toBe('sandbox-committed');
+			}
+		);
+
+		it(
+			'retrySandboxSaveRead reports failure and publishes failed when repository creation fails before initialization',
+			{ timeout: 30_000 },
+			async () => {
+				let factoryCalls = 0;
+				const harness = createHarness({
+					createSaveRepository: async () => {
+						factoryCalls += 1;
+						throw new Error('repository creation failed');
+					}
+				});
+
+				await expect(harness.controller.retrySandboxSaveRead()).resolves.toBe('failed');
+				expect(factoryCalls).toBe(1);
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
 			}
 		);
 

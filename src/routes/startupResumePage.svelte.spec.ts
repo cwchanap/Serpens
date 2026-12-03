@@ -453,7 +453,7 @@ describe('startup autosave resume and New Game flow', () => {
 			await page.viewport(1280, 800);
 			const view = render(RetailSimulationPage);
 			try {
-				await expectFoundingScreen(false, SAVE_READ_PENDING_HINT);
+				await expectFoundingScreen(false, SAVE_READ_FAILED_HINT);
 
 				// Opening Saves must NOT erase the startup diagnostic: repository
 				// creation failed, so the refresh inside open is a silent no-op and
@@ -461,6 +461,35 @@ describe('startup autosave resume and New Game flow', () => {
 				await openSaves();
 				const panel = page.getByRole('dialog', { name: /saves/i });
 				await expect.element(panel.getByRole('alert')).toBeVisible();
+			} finally {
+				log.mockRestore();
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'hides Retry save read while repository creation is pending and shows it after creation fails',
+		{ timeout: 60_000 },
+		async () => {
+			const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const creationGate = deferred<SaveRepository>();
+			vi.mocked(createSaveRepository).mockImplementation(() => creationGate.promise);
+			vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				await expectFoundingScreen(false, SAVE_READ_PENDING_HINT);
+				await expect
+					.element(page.getByRole('button', { name: /^retry save read$/i }))
+					.not.toBeInTheDocument();
+
+				creationGate.reject(new Error('repository creation failed'));
+				await expectFoundingScreen(false, SAVE_READ_FAILED_HINT);
+				await expect
+					.element(page.getByRole('button', { name: /^retry save read$/i }))
+					.toBeVisible();
 			} finally {
 				log.mockRestore();
 				await view.unmount();
@@ -507,7 +536,7 @@ describe('startup autosave resume and New Game flow', () => {
 	);
 
 	it(
-		'a healed store holding data recovers only through the explicit panel Resume',
+		'a healed store holding data opens Saves from the retry and recovers through the explicit panel Resume',
 		{ timeout: 60_000 },
 		async () => {
 			const savedSandbox = createNewGame('convenience', 42);
@@ -523,8 +552,9 @@ describe('startup autosave resume and New Game flow', () => {
 				await expect.element(build).toBeDisabled();
 
 				healing.heal();
-				await openSaves();
+				await page.getByRole('button', { name: /^retry save read$/i }).click();
 				const panel = page.getByRole('dialog', { name: /saves/i });
+				await expect.element(panel).toBeVisible();
 				// A nonempty store is NOT consent to overwrite: the diagnostic and
 				// the founding gate stay closed while the summary lists the save.
 				const resume = panel.getByRole('button', { name: /^resume$/i });

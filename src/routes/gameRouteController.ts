@@ -159,10 +159,11 @@ export interface GameRouteControllerState {
 	 * True only while the session's games are startup adoptions (the initialize
 	 * paths' auto-resumed autosave/scenario run): the route pauses the auto-tick
 	 * exactly when such a game first appears. Any explicit user selection
-	 * (direct load, founding, New Game, return-to-sandbox) clears it so direct
-	 * publications keep the clock unpaused, and every publish that leaves no
-	 * game at all clears it too — a stale flag would pause the next game an
-	 * explicit action (e.g. founding after abandoning an adopted run) publishes.
+	 * (direct load, founding, New Game, return-to-sandbox, or a committed
+	 * scenario start/resume/restart/import) clears it so direct publications
+	 * keep the clock unpaused, and every publish that leaves the active visible
+	 * mode without a game clears it too — a stale flag would pause the next game
+	 * an explicit action (e.g. founding after abandoning an adopted run) publishes.
 	 */
 	startupAdoptedGame: boolean;
 }
@@ -272,6 +273,7 @@ import type { GameRouteCommitResult, LogisticsFailureCode } from '$lib/game/comm
 export type { GameRouteCommitResult } from '$lib/game/commandResult';
 
 export type SandboxLoadResult = 'loaded' | 'missing' | 'unavailable' | 'dropped';
+export type SandboxSaveReadRetryResult = 'empty' | 'found' | 'failed';
 
 export interface GameRouteControllerOptions {
 	createSaveRepository(): Promise<SaveRepository>;
@@ -489,7 +491,13 @@ export class GameRouteController {
 	}
 
 	private async runInitializeSaves(): Promise<void> {
-		this.saveRepository = await this.options.createSaveRepository();
+		try {
+			this.saveRepository = await this.options.createSaveRepository();
+		} catch (error) {
+			this.sandboxSaveReadStatus = 'failed';
+			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			throw error;
+		}
 
 		// Initialization is strictly read-only: read/adopt the persisted autosave
 		// BEFORE any autosave write so an existing save can never be overwritten
@@ -610,12 +618,13 @@ export class GameRouteController {
 						...(adoptionWinsView ? { startupAdoptedGame: true } : {}),
 						scenariosReady: true
 					};
-					if (this.currentState.playMode === 'sandbox') {
+					if (stagedPatch.playMode === 'sandbox') {
 						// Catalog-only staging: the sandbox owns the view at publish time,
 						// so this publish must not reset it — no sync-epoch bump, which
 						// is the route synchronizer's reset signal. A scenario-mode
-						// publish (e.g. a retry re-adopting a newer snapshot of the
-						// resumed run) is view-visible and bumps as any external adoption.
+						// publish (normal startup adoption, or a retry re-adopting a newer
+						// snapshot of the resumed run) is view-visible and bumps as any
+						// external adoption.
 						this.patchState(stagedPatch);
 					} else {
 						this.adoptExternalScenarioRun(stagedPatch);
@@ -690,10 +699,11 @@ export class GameRouteController {
 	 * left to protect. A successful NONEMPTY read is NOT consent to overwrite:
 	 * the gate stays closed and the panel's explicit autosave Resume (which
 	 * loads the stored game) remains the only recovery path for stored data.
-	 * A failed retry leaves the gate and any published diagnostic untouched.
-	 * The retry never loads a game implicitly and never writes.
+	 * A failed retry keeps the gate closed and publishes/keeps `failed` so the
+	 * diagnostic and retry stay available. The retry never loads a game
+	 * implicitly and never writes.
 	 */
-	async retrySandboxSaveRead(): Promise<void> {
+	async retrySandboxSaveRead(): Promise<SandboxSaveReadRetryResult> {
 		// Sequence behind the startup initialization: a retry racing a pending
 		// initialization must not create a second repository, and the initial
 		// read's verdict must land first so a late initial failure cannot
@@ -706,12 +716,21 @@ export class GameRouteController {
 				this.saveRepository = await this.options.createSaveRepository();
 			}
 			const record = await this.saveRepository.getAutoSave();
-			if (record !== null) return;
+			if (record !== null) {
+				// The record itself is not adopted (see above), but publishing its
+				// metadata lets the route open Saves with Resume available.
+				await this.refreshSaveSummary();
+				return 'found';
+			}
 			this.sandboxSaveReadStatus = 'resolved';
 			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			return 'empty';
 		} catch {
-			// Storage is still broken: the gate and diagnostics stay as they
-			// are; the next dialog open can retry again.
+			// Storage is still broken: the gate stays closed, and publishing the
+			// failed state keeps the retry/diagnostic available for the next try.
+			this.sandboxSaveReadStatus = 'failed';
+			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			return 'failed';
 		}
 	}
 
@@ -890,7 +909,8 @@ export class GameRouteController {
 				playMode: 'scenario',
 				scenarioCommandPending: false,
 				scenarioOperationError: null,
-				retryScenarioOperation: null
+				retryScenarioOperation: null,
+				startupAdoptedGame: false
 			});
 			// Refresh the catalog summary so previously-started active runs
 			// remain resumable after a new run is started in the same session.
@@ -949,7 +969,8 @@ export class GameRouteController {
 					playMode: 'scenario',
 					scenarioCommandPending: false,
 					scenarioOperationError: null,
-					retryScenarioOperation: null
+					retryScenarioOperation: null,
+					startupAdoptedGame: false
 				});
 				return { status: 'committed' };
 			}
@@ -1062,7 +1083,8 @@ export class GameRouteController {
 				playMode: 'scenario',
 				scenarioCommandPending: false,
 				scenarioOperationError: null,
-				retryScenarioOperation: null
+				retryScenarioOperation: null,
+				startupAdoptedGame: false
 			});
 			await this.refreshScenarioSummary();
 			return { status: 'committed' };
@@ -1170,7 +1192,8 @@ export class GameRouteController {
 				playMode: 'scenario',
 				scenarioCommandPending: false,
 				scenarioOperationError: null,
-				retryScenarioOperation: null
+				retryScenarioOperation: null,
+				startupAdoptedGame: false
 			});
 			await this.refreshScenarioSummary();
 			return { status: 'committed' };
@@ -1817,9 +1840,13 @@ export class GameRouteController {
 		}
 		const nextState = { ...this.currentState, ...patch };
 		// Startup adoption is a property of a game that actually arrived through
-		// the initialize paths. Every path that leaves no game at all clears the
-		// flag here, so a later explicit game cannot inherit its paused/load reset.
-		if (nextState.sandboxGame === null && nextState.activeScenarioRun === null) {
+		// the initialize paths. Every publish that leaves the ACTIVE VISIBLE mode
+		// without a game clears the flag here, so a later explicit game cannot
+		// inherit its paused/load reset. The inactive mode may still hold a staged
+		// game; it is not the game whose first appearance this flag describes.
+		const visibleGame =
+			nextState.playMode === 'scenario' ? nextState.activeScenarioRun : nextState.sandboxGame;
+		if (visibleGame === null) {
 			nextState.startupAdoptedGame = false;
 		}
 		this.currentState = nextState;
@@ -1835,14 +1862,21 @@ export class GameRouteController {
 	 * publishes (which preserve `runId`/`status` and must NOT reset transient
 	 * view state). Use this instead of `patchState` whenever the patch sets
 	 * `activeScenarioRun` to a snapshot not produced by this tab's own
-	 * `executeScenarioCommand`/lifecycle transition. Exception: catalog-only
-	 * startup staging while an explicit sandbox selection owns the view goes
-	 * through plain `patchState` (see `initializeScenarios`) — no reset is
-	 * wanted for a publish the view never sees.
+	 * `executeScenarioCommand`/lifecycle transition. The externally adopted run
+	 * is not itself a startup adoption, so the adoption flag clears unless the
+	 * caller explicitly passes `startupAdoptedGame` (the first automatic
+	 * bootstrap does). Exception: catalog-only startup staging while an
+	 * explicit sandbox selection owns the view goes through plain `patchState`
+	 * (see `initializeScenarios`) — no reset is wanted for a publish the view
+	 * never sees.
 	 */
 	private adoptExternalScenarioRun(patch: Partial<GameRouteControllerState>): void {
 		this.scenarioRunSyncEpoch += 1;
-		this.patchState({ ...patch, scenarioRunSyncEpoch: this.scenarioRunSyncEpoch });
+		this.patchState({
+			...patch,
+			startupAdoptedGame: patch.startupAdoptedGame ?? false,
+			scenarioRunSyncEpoch: this.scenarioRunSyncEpoch
+		});
 	}
 
 	private async saveAuto(game: GameState): Promise<void> {

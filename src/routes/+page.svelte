@@ -460,7 +460,8 @@
 		if (saveReadRetryPending) return;
 		saveReadRetryPending = true;
 		try {
-			await gameRouteController.retrySandboxSaveRead();
+			const outcome = await gameRouteController.retrySandboxSaveRead();
+			if (outcome === 'found') saves.open();
 		} finally {
 			saveReadRetryPending = false;
 		}
@@ -827,7 +828,9 @@
 			disabledReason={game === null && !foundingSaveReadBlocked
 				? i18n.t('controlDesk.timeLockedHint')
 				: mutationDisabledReason}
-			onRetrySaveRead={foundingSaveReadBlocked ? retrySaveRead : null}
+			onRetrySaveRead={foundingSaveReadBlocked && sandboxSaveRead === 'failed'
+				? retrySaveRead
+				: null}
 			{saveReadRetryPending}
 			{i18n}
 			onBuild={construction.openMenu}
