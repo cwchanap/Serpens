@@ -301,7 +301,10 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 test('startup autosave resumes without ui-comparison and New Game keeps the stored save until founding', async ({
 	page
 }) => {
-	test.slow();
+	// The installer, startup navigation, and repeated reloads can boot the map
+	// five to six times at a measured 13-40s each on this VM; 360s covers
+	// those boots plus the panel interactions.
+	test.setTimeout(360_000);
 	// A progressed save (day 3, distinctive cash) so the reload proves exact
 	// snapshot restoration — not a fresh game.
 	let game = createNewGame('convenience', 42);
@@ -394,10 +397,20 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 		storeTypeName: /build grocery market/i,
 		expectedStoreCount: 1
 	});
-	await expect.poll(async () => (await readAutoSaveGame(page)).stores.length).toBe(1);
+	const refoundedTileId = `harbor-city-${anchorParts[2]}-${anchorParts[3]}`;
+	await expect
+		.poll(async () => {
+			const autoSave = await readAutoSaveGame(page);
+			const store = autoSave.stores[0];
+			return {
+				day: autoSave.day,
+				storeCount: autoSave.stores.length,
+				archetypeId: store?.archetypeId,
+				tileId: store?.tileId
+			};
+		})
+		.toEqual({ day: 1, storeCount: 1, archetypeId: 'grocery', tileId: refoundedTileId });
 	const refounded = await readAutoSaveGame(page);
-	expect(refounded.stores[0]!.archetypeId).toBe('grocery');
-	expect(refounded.day).toBe(1);
 	expect(refounded).not.toEqual(saved);
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
@@ -431,7 +444,9 @@ async function expectRestoredGameUi(
 		stock?: { productId: string; amount: number };
 	}
 ): Promise<void> {
-	const canvas = await expectRetailMapReady(page);
+	const canvas = await expectRetailMapSceneReady(page);
+	// The restored startup game must already be paused; checking before any
+	// state-changing helper runs keeps a running clock from being hidden.
 	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
 	await expect(
 		page.locator('.top-bar').getByLabel(`Day ${input.day}`, { exact: true })
@@ -497,12 +512,17 @@ async function pauseActiveSimulation(page: Page): Promise<void> {
 // walk spends its whole budget. advanceSimulationDay therefore holds the
 // rAF chain across EVERY fast-forward: the day advance is driven by the
 // sim timers alone, and the held callbacks re-arm the render loop on
-// release. The hold is installed after the clock arm so it sits on top of
-// the clock's fake rAF instead of being replaced by the clock install, and
-// the captured request/cancel pair is restored together so ids stay
-// consistent with the active cancel.
+// release. The shim is installed after the clock arm so it captures the
+// clock's fake rAF. It then mediates ids for the rest of the page lifetime:
+// cancellation of pre-shim frames forwards to the clock/native cancel, while
+// cancellation of a shim id still reaches the real frame rescheduled on
+// release.
 interface MapFrameHold {
-	requests: FrameRequestCallback[];
+	depth: number;
+	nextRequestId: number;
+	ownedRequestIds: Set<number>;
+	heldRequests: Map<number, FrameRequestCallback>;
+	rescheduledRequestIds: Map<number, number>;
 	originalRequest: typeof window.requestAnimationFrame;
 	originalCancel: typeof window.cancelAnimationFrame;
 }
@@ -510,20 +530,52 @@ interface MapFrameHold {
 async function holdMapRenderFrames(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		const w = window as typeof window & { __mapFrameHold?: MapFrameHold };
-		if (w.__mapFrameHold) return;
-		const hold: MapFrameHold = {
-			requests: [],
-			originalRequest: w.requestAnimationFrame,
-			originalCancel: w.cancelAnimationFrame
-		};
-		w.__mapFrameHold = hold;
-		w.requestAnimationFrame = (frameCallback) => {
-			hold.requests.push(frameCallback);
-			return hold.requests.length;
-		};
-		// Held ids are synthetic (not clock ids); dropping cancels keeps the
-		// request/cancel pair consistent while the hold is installed.
-		w.cancelAnimationFrame = () => {};
+		if (!w.__mapFrameHold) {
+			const originalRequest = w.requestAnimationFrame;
+			const originalCancel = w.cancelAnimationFrame;
+			const rescheduledRequestIds = new Map<number, number>();
+			const scheduleRequest = (id: number, frameCallback: FrameRequestCallback) => {
+				const rescheduledId = originalRequest.call(w, (time) => {
+					rescheduledRequestIds.delete(id);
+					frameCallback(time);
+				});
+				rescheduledRequestIds.set(id, rescheduledId);
+			};
+			const hold: MapFrameHold = {
+				depth: 0,
+				// Opaque shim ids start far above clock/native ids so ownership never collides.
+				nextRequestId: Number.MAX_SAFE_INTEGER,
+				ownedRequestIds: new Set(),
+				heldRequests: new Map(),
+				rescheduledRequestIds,
+				originalRequest,
+				originalCancel
+			};
+			w.__mapFrameHold = hold;
+			w.requestAnimationFrame = (frameCallback) => {
+				const id = hold.nextRequestId;
+				hold.nextRequestId -= 1;
+				hold.ownedRequestIds.add(id);
+				if (hold.depth > 0) {
+					hold.heldRequests.set(id, frameCallback);
+				} else {
+					scheduleRequest(id, frameCallback);
+				}
+				return id;
+			};
+			w.cancelAnimationFrame = (id) => {
+				if (!hold.ownedRequestIds.has(id)) {
+					hold.originalCancel.call(w, id);
+					return;
+				}
+				if (hold.heldRequests.delete(id)) return;
+				const rescheduledId = hold.rescheduledRequestIds.get(id);
+				if (rescheduledId === undefined) return;
+				hold.rescheduledRequestIds.delete(id);
+				hold.originalCancel.call(w, rescheduledId);
+			};
+		}
+		w.__mapFrameHold.depth += 1;
 	});
 }
 
@@ -531,17 +583,21 @@ async function releaseMapRenderFrames(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		const w = window as typeof window & { __mapFrameHold?: MapFrameHold };
 		const hold = w.__mapFrameHold;
-		if (!hold) return;
-		delete w.__mapFrameHold;
-		w.requestAnimationFrame = hold.originalRequest;
-		w.cancelAnimationFrame = hold.originalCancel;
+		if (!hold || hold.depth === 0) return;
+		hold.depth -= 1;
+		if (hold.depth !== 0) return;
 		// Phaser re-reads window.requestAnimationFrame on every frame, so
 		// re-requesting the held step callback restores the render loop under
 		// the still-installed clock's fake rAF — clock.resume() only restarts
 		// the fake timers in real time, it does NOT restore the native APIs.
-		for (const frameCallback of hold.requests) {
-			w.requestAnimationFrame(frameCallback);
+		for (const [id, frameCallback] of hold.heldRequests) {
+			const rescheduledId = hold.originalRequest.call(w, (time) => {
+				hold.rescheduledRequestIds.delete(id);
+				frameCallback(time);
+			});
+			hold.rescheduledRequestIds.set(id, rescheduledId);
 		}
+		hold.heldRequests.clear();
 	});
 }
 
@@ -1739,7 +1795,7 @@ function activeMapCanvas(page: Page): Locator {
 // this first wait carries the boot budget; the default 5s stays for the rest.
 const MAP_BOOT_BUDGET = 60_000;
 
-async function expectRetailMapReady(page: Page): Promise<Locator> {
+async function expectRetailMapSceneReady(page: Page): Promise<Locator> {
 	const canvas = activeMapCanvas(page);
 	// The map surface mounts with the scene boot (measured 13-40s from page
 	// load on this VM, task-15 boot probe), so visibility carries the same
@@ -1750,6 +1806,12 @@ async function expectRetailMapReady(page: Page): Promise<Locator> {
 	});
 	await expect(canvas).toHaveAttribute('data-terrain-asset-mode', 'image');
 	await expectMapCameraReady(canvas);
+
+	return canvas;
+}
+
+async function expectRetailMapReady(page: Page): Promise<Locator> {
+	const canvas = await expectRetailMapSceneReady(page);
 	await pauseSimulation(page);
 
 	return canvas;

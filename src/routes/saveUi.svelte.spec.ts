@@ -271,6 +271,42 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 	expect(ui.status).toBe(i18n.t('route.save.loadedManualSlot', { name: 'ghost-slot' }));
 });
 
+it('dropped auto and manual loads stay silent and do not reset the route', async () => {
+	const i18n = createI18n('en');
+	const commands: SaveUiCommands = {
+		initializeSaves: vi.fn(async () => {}),
+		refreshSaveSummary: vi.fn(async () => {}),
+		resumeAutoSave: vi.fn(async () => 'dropped' as const),
+		saveManualSlot: vi.fn(async () => null),
+		loadManualSave: vi.fn(async () => 'dropped' as const),
+		deleteManualSlot: vi.fn(async () => true),
+		startNewSandboxGame: vi.fn(() => {}),
+		retrySandboxSaveRead: vi.fn(async () => {}),
+		sandboxSaveRead: 'resolved' as const
+	};
+	const onLoaded = vi.fn();
+	const ui = createSaveUi({
+		getGame: () => null,
+		getI18n: () => i18n,
+		commands,
+		getPlayMode: () => 'sandbox',
+		playSfx: () => {},
+		onOpen: () => {},
+		onLoaded,
+		onNewGame: () => {}
+	});
+
+	await ui.resumeAutoSave();
+	expect(onLoaded).not.toHaveBeenCalled();
+	expect(ui.status).toBe('');
+	expect(ui.error).toBeNull();
+
+	await ui.loadManualSlot('slot-1');
+	expect(onLoaded).not.toHaveBeenCalled();
+	expect(ui.status).toBe('');
+	expect(ui.error).toBeNull();
+});
+
 it('save panel buttons reach the session', async () => {
 	const i18n = createI18n('en');
 	const commands: SaveUiCommands = {

@@ -144,6 +144,7 @@ export function createSaveUi(options: SaveUiOptions) {
 		async resumeAutoSave(): Promise<void> {
 			try {
 				const result = await options.commands.resumeAutoSave();
+				if (result === 'dropped') return;
 				if (result !== 'loaded') {
 					feedback = { kind: 'status', messageKey: 'route.save.noAutoSaveFound' };
 					return;
@@ -175,6 +176,7 @@ export function createSaveUi(options: SaveUiOptions) {
 			try {
 				const name = manualSlots.find((slot) => slot.id === slotId)?.name ?? slotId;
 				const result = await options.commands.loadManualSave(slotId);
+				if (result === 'dropped') return;
 				if (result !== 'loaded') {
 					feedback = { kind: 'status', messageKey: 'route.save.manualSlotNotFound' };
 					return;
