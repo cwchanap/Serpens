@@ -67,9 +67,9 @@ const FIRST_PROFIT_REF: ScenarioDefinitionRef = { scenarioId: 'first-profit', ve
  * writes). The run is started from the catalog definition so its persisted
  * evaluation matches what the page's definition resolver decodes.
  */
-function seedActiveScenarioRun(): ScenarioRepository {
-	const definition = resolveScenarioDefinition(FIRST_PROFIT_REF);
-	if (!definition) throw new Error('first-profit definition missing from catalog');
+function seedActiveScenarioRun(ref: ScenarioDefinitionRef = FIRST_PROFIT_REF): ScenarioRepository {
+	const definition = resolveScenarioDefinition(ref);
+	if (!definition) throw new Error(`${ref.scenarioId} definition missing from catalog`);
 	const started = startScenario(definition, definition.officialSeed);
 	if (!started.ok) throw new Error('fixture scenario start failed');
 	const run = started.value;
@@ -110,19 +110,23 @@ async function openSaves() {
 	await page.getByRole('button', { name: /^saves$/i }).click();
 }
 
-function foundingHint() {
-	return page.getByText('Found a store to start time.', { exact: true });
+function foundingHint(text = 'Found a store to start time.') {
+	return page.getByText(text, { exact: true });
 }
+
+const SAVE_READ_FAILED_HINT =
+	'Saved data must be read before founding. Retry the read, or resume a found save from Saves.';
+const SAVE_READ_PENDING_HINT = 'Checking saved data before founding…';
 
 /**
  * The founding screen: sandbox mode, time locked. `expectPaused` is false for
  * a fresh mount where nothing ever ran — pausing only happens on the
  * automatic-restore/load/New Game view-state resets.
  */
-async function expectFoundingScreen(expectPaused = true) {
+async function expectFoundingScreen(expectPaused = true, hint?: string) {
 	const main = page.getByRole('main');
 	await expect.element(main).toHaveAttribute('data-play-mode', 'sandbox');
-	await expect.element(foundingHint()).toBeVisible();
+	await expect.element(foundingHint(hint)).toBeVisible();
 	if (expectPaused) {
 		await expect.element(main).toHaveAttribute('data-simulation-paused', 'true');
 	}
@@ -215,6 +219,61 @@ describe('startup autosave resume and New Game flow', () => {
 				await expectRestoredSandbox();
 			} finally {
 				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'caps the expanded mobile challenge panel above the control dock',
+		{ timeout: 60_000 },
+		async () => {
+			// Two-City Supply Run has no opening-guidance card, so this measures the
+			// no-card cap rather than the stricter guidance-card cap.
+			vi.mocked(createSaveRepository).mockResolvedValue(await sandboxSaveRepository());
+			vi.mocked(createScenarioRepository).mockResolvedValue(
+				seedActiveScenarioRun({ scenarioId: 'two-city-supply-run', version: 1 })
+			);
+
+			await page.viewport(390, 844);
+			const view = render(RetailSimulationPage);
+			try {
+				await expect.element(page.getByRole('main')).toHaveAttribute('data-play-mode', 'scenario');
+				await page.getByRole('button', { name: 'Show objective details' }).click();
+				await expect.element(page.getByText('Avoid negative cash', { exact: true })).toBeVisible();
+
+				const strip = document.querySelector('.scenario-progress');
+				const dock = document.querySelector('.control-desk .dock');
+				expect(strip).not.toBeNull();
+				expect(dock).not.toBeNull();
+				const stripBox = strip!.getBoundingClientRect();
+				const dockBox = dock!.getBoundingClientRect();
+				const maxHeight = Number.parseFloat(getComputedStyle(strip!).maxHeight);
+				expect(stripBox.top + maxHeight).toBeLessThanOrEqual(dockBox.top + 1);
+			} finally {
+				await view.unmount();
+			}
+		}
+	);
+
+	it(
+		'ui-comparison keeps the sandbox view even when a challenge is persisted',
+		{ timeout: 60_000 },
+		async () => {
+			const saveRepository = await sandboxSaveRepository(createNewGame('convenience', 42));
+			const scenarioRepository = seedActiveScenarioRun();
+			vi.mocked(createSaveRepository).mockResolvedValue(saveRepository);
+			vi.mocked(createScenarioRepository).mockResolvedValue(scenarioRepository);
+
+			const originalUrl = window.location.href;
+			window.history.replaceState(null, '', '/?ui-comparison=1');
+			await page.viewport(1280, 800);
+			const view = render(RetailSimulationPage);
+			try {
+				await expectRestoredSandbox();
+				await expect.element(page.getByRole('main')).toHaveAttribute('data-play-mode', 'sandbox');
+			} finally {
+				await view.unmount();
+				window.history.replaceState(null, '', originalUrl);
 			}
 		}
 	);
@@ -350,7 +409,7 @@ describe('startup autosave resume and New Game flow', () => {
 			const view = render(RetailSimulationPage);
 			try {
 				// The founding screen survives the failed read; no game is invented.
-				await expectFoundingScreen(false);
+				await expectFoundingScreen(false, SAVE_READ_FAILED_HINT);
 
 				await openSaves();
 				const panel = page.getByRole('dialog', { name: /saves/i });
@@ -362,9 +421,20 @@ describe('startup autosave resume and New Game flow', () => {
 				// No write attempted: stored data is preserved untouched.
 				expect(writes).toHaveLength(0);
 
-				// Founding looks unavailable: the founding controls are gated while
-				// the save read failed, so stored data can never be clobbered.
+				// Founding looks unavailable where the player tries to found: the
+				// control desk explains the save-read gate and offers its retry.
 				await expect.element(page.getByRole('button', { name: /^build$/i })).toBeDisabled();
+				await expect
+					.element(
+						page.getByText(
+							'Saved data must be read before founding. Retry the read, or resume a found save from Saves.',
+							{ exact: true }
+						)
+					)
+					.toBeVisible();
+				await expect
+					.element(page.getByRole('button', { name: /^retry save read$/i }))
+					.toBeVisible();
 			} finally {
 				log.mockRestore();
 				await view.unmount();
@@ -383,7 +453,7 @@ describe('startup autosave resume and New Game flow', () => {
 			await page.viewport(1280, 800);
 			const view = render(RetailSimulationPage);
 			try {
-				await expectFoundingScreen(false);
+				await expectFoundingScreen(false, SAVE_READ_PENDING_HINT);
 
 				// Opening Saves must NOT erase the startup diagnostic: repository
 				// creation failed, so the refresh inside open is a silent no-op and
@@ -409,12 +479,14 @@ describe('startup autosave resume and New Game flow', () => {
 			await page.viewport(1280, 800);
 			const view = render(RetailSimulationPage);
 			try {
-				await expectFoundingScreen(false);
+				await expectFoundingScreen(false, SAVE_READ_FAILED_HINT);
 				const build = page.getByRole('button', { name: /^build$/i });
 				await expect.element(build).toBeDisabled();
 
-				// Storage heals to an EMPTY store; opening Saves retries the read.
+				// Storage heals to an EMPTY store; the retry beside the disabled
+				// founding control performs the read without opening Saves first.
 				healing.heal();
+				await page.getByRole('button', { name: /^retry save read$/i }).click();
 				await openSaves();
 				const panel = page.getByRole('dialog', { name: /saves/i });
 				// The successful empty read resolved the gate, so the startup
@@ -446,7 +518,7 @@ describe('startup autosave resume and New Game flow', () => {
 			await page.viewport(1280, 800);
 			const view = render(RetailSimulationPage);
 			try {
-				await expectFoundingScreen(false);
+				await expectFoundingScreen(false, SAVE_READ_FAILED_HINT);
 				const build = page.getByRole('button', { name: /^build$/i });
 				await expect.element(build).toBeDisabled();
 

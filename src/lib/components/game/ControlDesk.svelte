@@ -19,6 +19,9 @@
 		pauseDisabled?: boolean;
 		railBuildDisabled?: boolean;
 		disabledReason?: string | null;
+		/** Retries the startup save read when that read gates the founding Build action. */
+		onRetrySaveRead?: (() => void) | null;
+		saveReadRetryPending?: boolean;
 		i18n: I18nBundle;
 		onBuild: () => void;
 		onOpenManagement: (id: ManagementPanelId) => void;
@@ -42,6 +45,8 @@
 		pauseDisabled = advanceDisabled,
 		railBuildDisabled = false,
 		disabledReason = null,
+		onRetrySaveRead = null,
+		saveReadRetryPending = false,
 		i18n,
 		onBuild,
 		onOpenManagement,
@@ -74,6 +79,18 @@
 		</div>
 		{#if disabledReason && (buildDisabled || advanceDisabled || railBuildDisabled)}
 			<p class="disabled-copy" role="status">{disabledReason}</p>
+		{/if}
+		{#if onRetrySaveRead && buildDisabled}
+			<button
+				type="button"
+				class="save-read-retry"
+				aria-label={i18n.t('controlDesk.retrySaveRead')}
+				title={i18n.t('controlDesk.retrySaveRead')}
+				disabled={saveReadRetryPending}
+				onclick={onRetrySaveRead}
+			>
+				{i18n.t('controlDesk.retrySaveRead')}
+			</button>
 		{/if}
 
 		<div class="cluster manage" role="group" aria-label={i18n.t('controlDesk.management')}>
@@ -290,6 +307,12 @@
 		font-size: 0.65rem;
 		overflow-wrap: anywhere;
 	}
+	.save-read-retry {
+		width: 3.75rem;
+		min-height: 2rem;
+		font-size: 0.62rem;
+		line-height: 1.1;
+	}
 	@media (max-width: 600px) {
 		.dock {
 			top: auto;
@@ -329,6 +352,11 @@
 		}
 		/* Compact slot in the scrolling mobile dock so reasons (e.g. the
 		   pre-founding time lock) stay visible next to Build. */
+		.save-read-retry {
+			flex: 0 0 auto;
+			width: 4.25rem;
+			min-height: 2.4rem;
+		}
 		.disabled-copy {
 			display: -webkit-box;
 			flex: 0 0 7.5rem;

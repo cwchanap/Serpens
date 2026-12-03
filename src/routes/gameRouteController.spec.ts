@@ -840,6 +840,46 @@ describe('GameRouteController', () => {
 			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
 		});
 
+		it('stages a retried scenario initialization without stealing the sandbox view', async () => {
+			const { scenarioRepository, saveRepository, savedSandbox, run, revision } =
+				await seedPersistedState();
+			let summaryCalls = 0;
+			const flakyScenarioRepository = failingScenarioRepository({
+				getSummary: async () => {
+					summaryCalls += 1;
+					if (summaryCalls === 1) throw new Error('scenario store read failed');
+					return scenarioRepository.getSummary();
+				},
+				loadActiveRunWithRevision: (scenarioId) =>
+					scenarioRepository.loadActiveRunWithRevision(scenarioId)
+			});
+			const harness = createHarness({
+				saveRepository,
+				createScenarioRepository: async () => flakyScenarioRepository
+			});
+
+			// The first boot attempt fails before the sandbox autosave adopts; the
+			// player is then already in the restored sandbox when they retry.
+			await harness.controller.initializeScenarios();
+			expect(harness.controller.state.scenarioOperationError?.code).toBe('persistence-read-failed');
+			await harness.controller.initializeSaves();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			const retry = harness.controller.state.retryScenarioOperation;
+			expect(retry).not.toBeNull();
+			const syncEpoch = harness.controller.state.scenarioRunSyncEpoch;
+
+			await retry!();
+
+			// The catalog/run reconcile in the background: no mode theft and no
+			// external-adoption epoch bump that would reset the sandbox view.
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			expect(harness.controller.state.activeScenarioRun).toEqual(run);
+			expect(harness.controller.state.activeScenarioRevision).toBe(revision);
+			expect(harness.controller.state.scenarioRunSyncEpoch).toBe(syncEpoch);
+		});
+
 		it('stages the sandbox autosave without leaving scenario mode when scenario initialization resolves first', async () => {
 			const { scenarioRepository, saveRepository, savedSandbox, revision } =
 				await seedPersistedState();
@@ -1203,8 +1243,26 @@ describe('GameRouteController', () => {
 			expect(driver.writes).toHaveLength(1);
 		});
 
+		it('resumeAutoSave resolves the read gate when it successfully reads an empty autosave slot', async () => {
+			const driver = new TransientReadFailureSaveStoreDriver(createEmptySaveStore());
+			const saveRepository = new SaveRepositoryFromDriver(driver);
+			const harness = createHarness({ saveRepository });
+			const founding = foundingInput(createNewGame('convenience', 42));
+
+			await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+			expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+			expect(await harness.controller.foundStore(founding)).toEqual({ status: 'unavailable' });
+
+			driver.failReads = false;
+			expect(await harness.controller.resumeAutoSave()).toBe('missing');
+			expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+			expect(await harness.controller.foundStore(founding)).toEqual(
+				expect.objectContaining({ status: 'sandbox-committed' })
+			);
+		});
+
 		it(
-			'after a transient startup read failure, a manual load plus mutations never replace the unseen autosave',
+			'after a transient startup read failure, a manual load resolves the gate and mutations autosave',
 			{ timeout: 30_000 },
 			async () => {
 				const savedSandbox = createNewGame('convenience', 42);
@@ -1249,28 +1307,22 @@ describe('GameRouteController', () => {
 				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
 				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
 
-				// The store heals, but only a manual slot is read explicitly.
+				// The store heals and the player explicitly loads a manual slot: the
+				// loaded game becomes the session autosave follows.
 				driver.failReads = false;
 				expect(await harness.controller.loadManualSave('manual-1')).toBe('loaded');
 				expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
-				// A manual-slot read does not vouch for the unseen autosave.
-				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
 
-				// Ordinary sandbox mutations commit in memory...
+				// Ordinary sandbox mutations commit in memory and autosave instead of
+				// silently dropping the session's progress.
 				const advanced = await harness.controller.advanceDay();
 				expect(advanced.status).toBe('sandbox-committed');
 				await flushMicrotasks();
-				// ...but the autosave write is suppressed: the unseen autosave and
-				// the pristine manual slot survive untouched.
-				expect(driver.writes).toHaveLength(0);
+				expect(driver.writes.length).toBeGreaterThan(0);
 				const stored = decodeSaveStoreSnapshot(driver.snapshot);
-				expect(stored.snapshot.autoSave?.game).toEqual(savedSandbox);
+				expect(stored.snapshot.autoSave?.game.day).toBe(2);
 				expect(stored.snapshot.manualSlots.map((slot) => slot.metadata.id)).toEqual(['manual-1']);
-
-				// Founding stays gated for the same reason.
-				expect(await harness.controller.foundStore(foundingInput(savedSandbox))).toEqual({
-					status: 'unavailable'
-				});
 			}
 		);
 

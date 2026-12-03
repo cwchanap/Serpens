@@ -38,7 +38,11 @@ export const en = {
 		resume: 'Resume',
 		simulationSpeed: 'Simulation speed',
 		advanceDay: 'Advance day',
-		timeLockedHint: 'Found a store to start time.'
+		timeLockedHint: 'Found a store to start time.',
+		saveReadPendingHint: 'Checking saved data before founding…',
+		saveReadFailedHint:
+			'Saved data must be read before founding. Retry the read, or resume a found save from Saves.',
+		retrySaveRead: 'Retry save read'
 	},
 	audioSettings: {
 		group: 'Audio settings',
