@@ -1,63 +1,69 @@
 # HPA-1199 Electronics UAT — Evidence (base vs head)
 
 Status: evidence document for the HPA-1199 electronics-UAT bug-fix branch. Every number below is quoted from the measured artifacts under
-`.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/` (and the cited Task 9 / Task 10 / Task 15 / Task 16 artifacts); nothing
-is projected or invented, and the few aggregates computed with read-only scripts from the recorded JSON state exactly what was computed. This branch is scoped as a UAT fix; Section 6 discloses that the measured economy moved materially beyond that footprint.
+`.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/` (plus the cited Task 9 / Task 10 / Task 15 artifacts for historical checkpoints and screenshots); nothing
+is projected or invented, and aggregates computed with read-only scripts from the recorded JSON state exactly what was computed. This branch is scoped as a UAT fix; Section 6 discloses that the measured economy moved materially beyond that footprint.
 
 ## 1. Scope and identities
 
+This document was regenerated after the final review found pre-rebase, non-ancestor SHAs in the previous version. Every commit cited below is
+an ancestor of the branch head (`final-review-artifacts/identity-verification.txt`); no measured number is carried forward merely by relabelling
+an old SHA.
+
 | Identity | Value | Verified |
 | --- | --- | --- |
-| Pinned base commit | `0c7f81507398ffe829878956fcae30f8fdfb0fb8` | `git rev-parse` |
-| Head measurement runtime | `777169480b614c3484004d7ec67f48395b35f169` | `git rev-parse` |
-| Acceptance/verification runtime (HEAD) | `2bba58350f0246897fd3fac7e38ec42420a8a3bb` | `git rev-parse` |
-| Final-review fix waves (route state-machine + UI; no simulation, scenario, persistence or balance module changed — `git diff --name-only 2bba5835..6f2d24f8 -- src/lib/game src/lib/scenarios src/lib/persistence src/lib/assets tests/balance` is empty — so all measurements above remain valid) | `70240615` (startup adoption reset at publish time — route state-machine logic, not UI-only), `6f2d24f8` (stock modal tab row), final-review round 2 `fe074f59` (late-autosave adoption guard in `gameRouteController.ts`; rerun coverage in §8) | `git rev-parse` |
-| Rejected stock interim 550/275/550 (Task 9) | `69336f6e0c6121b8102c35baf771af4eebc25ca2` — historical/harness-mismatched: measured with the older harness (`tests/balance/bots.ts` sha256 `9b66ecf8…`); not a final result (Gate A 2/5, idle tier-1 bound failed) | `git rev-parse` |
-| Retuned stock checkpoint 150/75/150 (Task 9) | `da4b4a19f2d041e8efcdedb8cdf2e4af2f15a580` — historical/harness-mismatched: same older harness (`tests/balance/bots.ts` sha256 `9b66ecf8…`); not a final result (Gate A 5/5, pacing FAIL) | `git rev-parse` |
-| Measurement harness (8 files) | byte-identical between the base and head runs, e.g. `51afb98b42a59d36ba7370462cbfbd1adf20118dd88578bf6211b14666f75b36  tests/balance/bots.ts` (identical in `base-final/harness.sha256` and `head-final/harness.sha256`, and in the current worktree) | `sha256sum` |
+| Pinned base commit | `0c7f81507398ffe829878956fcae30f8fdfb0fb8` | ancestor of HEAD |
+| Corrected bot-harness commit | `a710ea817d4491d11184e52b51114909eb38c27e` | ancestor of HEAD |
+| Rejected interim stock checkpoint 550/275/550 | `fb6221d7930003bd1d9d82c1fe1db4c2d6252d44` — historical only; superseded because its Gate A/economy result failed | ancestor of HEAD |
+| Shipped stock retune 150/75/150 | `18dbfd21cf505bf11fa0498a1b4584187168b802` | ancestor of HEAD |
+| Game/balance input boundary | `aa3bd06a452b8aac5d0398b15db5e000ca7deba0`; `git diff --name-only aa3bd06a..b0ddde0f -- src/lib/game tests/balance src/lib/scenarios src/lib/persistence src/lib/assets` is empty | `final-review-artifacts/identity-verification.txt` |
+| Final measurement runtime | `b0ddde0f71fa181d0ee54d157379f03ae5fa4341` (`fix(route): close startup save-read and scenario adoption edge cases`) | ancestor of HEAD; HEAD when measured |
+| Route fix waves after the measured game-input boundary | `16a52e98bc046fb88cfac180bd6196872f93af80`, `f2a24be9ec875d3f33c8b5b1a1ad14911b8fed20`, `b0ddde0f71fa181d0ee54d157379f03ae5fa4341`; these touch route/UI/i18n/persistence-facing tests only, not `src/lib/game` or `tests/balance` | `git show --name-only` |
+| Earlier final-review fix waves | `600da75e56c0d26f0bebec5b048f660ab542ef8e` (startup adoption reset), `773dac35d23d9f73ab273cb5075fe951b7dcf9a0` (stock modal tab row), `3e6441a3faa0cf66ade7cfe2a88916044cb0e280` (late-autosave adoption guard) | ancestors of HEAD |
+| Measurement harness (8 files) | byte-identical between the reconstructed base and head runs; `tests/balance/bots.ts` sha256 is `f74db3a10ad9221ab283487b96b68a40066a89ade371436fb75f31adcb4e4d51` | `final-review-artifacts/base/harness.sha256`, `final-review-artifacts/head/harness.sha256`, `diff` exit 0 |
 
-**Harness-correction disclosure.** The base side was not measured from a checkout of the raw base commit: the runtime is `git archive 0c7f815`
-plus HEAD's `tests/balance/bots.ts` and `progressionBots.spec.ts` (the corrected harness; `svelte-kit sync` is required for the `$lib` path alias
-— the un-synced attempt is preserved as `base-final/balance.failed-alias.log`). With this corrected harness the base reproduces the ticket's
-historical reference **exactly**: T3 158/200, T4 42/200, T5 41/200, 189/200 negative runs, electronics median cash −$51,464. The base and head
-sweeps are therefore directly comparable, and both sides use the same harness.
+The evidence/comment refresh that lands after `b0ddde0f` is expected to touch only this document and comments in `stock.ts` /
+`stockDefaults.spec.ts`; it does not change simulation or harness behavior, so `b0ddde0f` remains the measured runtime identity.
 
-**Source identity of the head numbers.** `git diff --stat 77716948..2bba5835 -- src/lib tests/balance` is empty (verified for this document), so
-the balance/progression numbers measured at `77716948` describe the same `src/lib` + harness code as the `2bba5835` acceptance run below.
+**Harness-correction disclosure.** The base side is not a raw checkout execution: it is `git archive 0c7f815` plus HEAD's corrected
+`tests/balance/bots.ts` and `tests/balance/progressionBots.spec.ts`. The other six harness files are already byte-identical between base and
+HEAD. No `src/lib/game` file is copied into the base tree. This makes the before/after comparison use the same corrected harness while keeping
+the pinned base simulation runtime.
 
-**Intermediate Task 9 stock checkpoints — neither is a final result.** Both were measured mid-branch with the pre-correction harness
-(`task-9-artifacts/base-harness.sha256` / `head-harness.sha256` record `9b66ecf8…  bots.ts`) and are kept only to document the retune decision;
-their numbers are not comparable to the final Sections 2–3 tables:
+The eight byte-identical harness hashes are:
 
-- Rejected 550/275/550 interim (`69336f6e0c6121b8102c35baf771af4eebc25ca2`, artifacts under `task-9-artifacts/stock-head/`): Gate A
-  **FAIL 2/5** — viability (convenience 1/50, grocery 39/50), managed-vs-idle (convenience 0/50, electronics 0/50, grocery 6/50) and forecast
-  (share 42.6%) failed; boundedness and advisor passed (`stock-head/balance.md:28–34`). The idle book-value bound also failed:
-  `tier1 non-decorative: false` (idle peak book value max 696,174 ≥ the 70,000 tier-1 target), pacing ratio 40.57 FAIL
-  (`stock-head/progression.log:15–17`).
-- Retuned 150/75/150 checkpoint (`da4b4a19f2d041e8efcdedb8cdf2e4af2f15a580`, artifacts under `task-9-artifacts/retuned-head/`): Gate A
-  **PASS 5/5** (`retuned-head/balance.md:28–34`) but progression pacing failed at peak book-value median ratio **19.78** (FAIL;
-  `retuned-head/progression.log:17`). The 150/75/150 defaults are what this branch ships; the final-head remeasurement in Sections 2–3 is the
-  authoritative verdict.
-
-Measurement commands (50 seeds `20260501`–`20260550`, 365 days per run):
-
-```sh
-bun tests/balance/run.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --bots idle,retail-steady,advisor --output <dir>/balance.json
-bun tests/balance/progressionRun.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/seeds.txt)" --days 365 --output <dir>/progression.json
-bun tests/balance/progressionDiff.ts --base <base>/progression.json.json --head <head>/progression.json.json
-bun run test:unit -- src/lib/scenarios/{runtime,capabilities,commandGate,scoring}.spec.ts --run --project server
+```text
+baa8f43abb796d64d0531f0407fb2ed220fa4fd838437a273a6749f7b7a81036  tests/balance/run.ts
+e28259d65be9ca07988fd7081edfa20f9f334a7e33518fe045aa4709afc67fd9  tests/balance/measure.ts
+f74db3a10ad9221ab283487b96b68a40066a89ade371436fb75f31adcb4e4d51  tests/balance/bots.ts
+9a154de0b48cc93e56cc4360f2883e25407fb7388f8596cb93075b1d4b7b666a  tests/balance/progressionRun.ts
+ead8c827198c14fbe2cbad0eabf12b02e07b2124508480f98787027e2f838127  tests/balance/progressionCalibration.ts
+43e7d5ae4a80d6a87a3b9aca130fe8b46fd38039695c13049adb3fd1c5dc32c7  tests/balance/progressionClaimTrace.ts
+505549a74f5a38d0caa4bf69455ed556f75ee77da5a1c6370486030656b7ba03  tests/balance/progressionDiff.ts
+b5875cfe2ee6506cf34b616376f704d8cdde3423f92d36cce84b33f0fdd5e63f  tests/balance/progressionBots.spec.ts
 ```
 
-The seed argument is the exact comma list (`20260501` through `20260550`) stored in `task-16-artifacts/seeds.txt`, passed as
-`--seeds "$(cat seeds.txt)"` — the CLI accepts no range/ellipsis shorthand. The tool appends `.json` to `--output`, so the commands pass
-`--output <dir>/balance.json` / `--output <dir>/progression.json` to produce the recorded `balance.json.json` / `progression.json.json` filenames
-(as recorded in `head-final/balance.json.md:6` and `head-final/progression.log:1`).
+**Measurement artifacts.** New artifacts live under
+`.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/` (`base/` and `head/`). Older task directories remain useful for
+screenshots and task notes, but their pre-rebase measurement SHAs are not cited as source identities here.
+
+Measurement commands (50 seeds `20260501`–`20260550`, comma list stored in `final-review-artifacts/seeds.txt`; 365 days per run):
+
+```sh
+bun run balance --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/seeds.txt)" --days 365 --bots idle,retail-steady,advisor --output .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/head/balance
+bun tests/balance/run.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/seeds.txt)" --days 365 --bots idle,retail-steady,advisor --output <workspace>/final-review-artifacts/base/balance   # from the reconstructed base tree
+bun tests/balance/progressionRun.ts --seeds "$(cat .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/seeds.txt)" --days 365 --output <side>/progression   # once in each tree
+bun tests/balance/progressionDiff.ts --base .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/base/progression.json --head .superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/head/progression.json
+```
+
+The sweep CLIs append `.json`/`.md` themselves, so the outputs above are exactly `balance.json`, `balance.md` and `progression.json` — unlike
+the previous document's accidental `.json.json` names.
 
 ## 2. Gate A — base and head, side by side (50 seeds × 365 days × 450 runs)
 
-Both verdicts from `base-final/balance.json.md` / `head-final/balance.json.md` (`retail-steady` unless noted):
+Both verdicts from `base/balance.md` / `head/balance.md` (`retail-steady` unless noted):
 
-| Gate A item | Base `0c7f815` (corrected harness) | Head `77716948` |
+| Gate A item | Base `0c7f815` (corrected harness) | Head `b0ddde0f` |
 | --- | --- | --- |
 | viability (30d window by day 90) | PASS — convenience 42/50 (84.0%), boutique 50/50 (100.0%), electronics 41/50 (82.0%), grocery 50/50 (100.0%) | PASS — convenience 42/50 (84.0%), boutique 50/50 (100.0%), electronics 40/50 (80.0%), grocery 50/50 (100.0%) |
 | boundedness | PASS — max \|cash\| 678,780; max principal 14,000; max cumulative import spend 1,582,909; max waste 5,336u over 450 runs; ceiling 1,000,000,000 | PASS — max \|cash\| 712,757; max principal 14,000; max cumulative import spend 1,595,702; max waste 0u/0 over 450 runs; ceiling 1,000,000,000 |
@@ -81,7 +87,7 @@ every measured run. Note the boundedness import figure is cumulative import **sp
 
 ## 3. Progression base → head (200 progression runs + 200 idle controls)
 
-Tier reach and claim-day percentiles (`calibrateTier`, days; from `summary-base-vs-head.md`, quoting p10/median/p90):
+Tier reach and claim-day percentiles (`calibrateTier`, days; from `summary-final-review.md`, quoting p10/median/p90):
 
 | Tier | Base reach | Base claim day p10/med/p90 | Head reach | Head claim day p10/med/p90 |
 | --- | --- | --- | --- | --- |
@@ -91,8 +97,8 @@ Tier reach and claim-day percentiles (`calibrateTier`, days; from `summary-base-
 | multi-city-operator | 42/200 | 197 / 211 / 253 | 94/200 | 162 / 232 / 288 |
 | market-leader | 41/200 | 227 / 241 / 283 | 93/200 | 192 / 262 / 318 |
 
-Per-archetype tier reach and median claim day, base → head (T3 reach/median and T5 reach verbatim from `base-final/progression.log:8–17` /
-`head-final/progression.log:8–17`; the remaining cells are computed read-only from the same artifacts' `progression.json.json` `runs[].claims` —
+Per-archetype tier reach and median claim day, base → head (T3 reach/median and T5 reach verbatim from `base/progression.log:8–17` /
+`head/progression.log:8–17`; the remaining cells are computed read-only from the same artifacts' `progression.json` `runs[].claims` —
 per archetype, the count and interpolated median of the 50 runs' claim days for that tier, since the calibration log prints per-archetype rows
 only for T3/T5; computed cells reproduce the log's T3 values exactly):
 
@@ -105,49 +111,47 @@ only for T3/T5; computed cells reproduce the log's T3 values exactly):
 | T5 market-leader | 0/50 → 0/50 | 41/50 @ 241d → 50/50 @ 192d | 0/50 → 32/50 @ 269d | 0/50 → 11/50 @ 318d |
 
 The pooled table above hides a per-archetype regression: **electronics T3 fell 50/50 → 45/50 with median claim day 169 → 239** (the 5 misses
-are all `regional-supplier-local-units` blockers, `head-final/progression.log:13`) even though pooled T3 improved (158/200 → 187/200). Head T5
+are all `regional-supplier-local-units` blockers, `head/progression.log:13`) even though pooled T3 improved (158/200 → 187/200). Head T5
 reach is boutique 50/50, electronics 32/50, grocery 11/50, convenience 0/50; base had only boutique 41/50.
 
 Per-archetype claim-day p10 / median / p90 with reach (n/50), base → head — every cell derived read-only with the project's own
-`quantile` helper (`tests/balance/progressionCalibration.ts`; script and raw output: `task-16-artifacts/per-archetype-percentiles.{ts,md}`):
+`quantile` helper (`tests/balance/progressionCalibration.ts`; extraction script and raw output: `final-review-artifacts/summarize.py` and `final-review-artifacts/summary-final-review.md`):
 
 | Archetype | Side | T1 local-shop | T2 neighborhood | T3 regional | T4 multi-city | T5 market-leader |
 | --- | --- | --- | --- | --- | --- | --- |
-| convenience | base | 177/239/327 (34/50) | 202/274/358 (18/50) | 202/274/358 (18/50) | — (0/50) | — (0/50) |
-| convenience | head | 108/111/112 (42/50) | 108/120/145 (42/50) | 108/120/145 (42/50) | — (0/50) | — (0/50) |
+| convenience | base | 176.9/239/326.7 (34/50) | 201.9/274/358 (18/50) | 201.9/274/358 (18/50) | — (0/50) | — (0/50) |
+| convenience | head | 108.1/111/112 (42/50) | 108.1/120/145.2 (42/50) | 108.1/120/145.2 (42/50) | — (0/50) | — (0/50) |
 | boutique | base | 30/30/45 (50/50) | 43/43/50 (50/50) | 197/211/253 (42/50) | 197/211/253 (42/50) | 227/241/283 (41/50) |
-| boutique | head | 17/17/18 (50/50) | 17/17/18 (50/50) | 162/162/226 (50/50) | 162/162/226 (50/50) | 192/192/256 (50/50) |
-| electronics | base | 48/49/60 (50/50) | 57/57/270 (50/50) | 140/169/295 (50/50) | — (0/50) | — (0/50) |
-| electronics | head | 19/19/23 (50/50) | 22/22/29 (50/50) | **165/239/341 (45/50)** | 232/239/246 (32/50) | 262/269/276 (32/50) |
-| grocery | base | 79/86/150 (50/50) | 85/145/267 (48/50) | 85/145/267 (48/50) | — (0/50) | — (0/50) |
-| grocery | head | 45/46/56 (50/50) | 50/50/56 (50/50) | 50/50/56 (50/50) | 288/288/329 (12/50) | 318/318/353 (11/50) |
+| boutique | head | 17/17/18 (50/50) | 17/17/18 (50/50) | 162/162/226.4 (50/50) | 162/162/226.4 (50/50) | 192/192/256.4 (50/50) |
+| electronics | base | 48/49/60 (50/50) | 57/57/269.8 (50/50) | 140.3/169/295 (50/50) | — (0/50) | — (0/50) |
+| electronics | head | 19/19/23 (50/50) | 22/22/29 (50/50) | 164.8/239/341.2 (45/50) | 232/239/246 (32/50) | 262/269/276 (32/50) |
+| grocery | base | 78.9/86/150 (50/50) | 85/144.5/267 (48/50) | 85/144.5/267 (48/50) | — (0/50) | — (0/50) |
+| grocery | head | 44.9/46/56 (50/50) | 50/50/56 (50/50) | 50/50/56 (50/50) | 288/288/329.3 (12/50) | 318/318/353 (11/50) |
 
 Reading the tails: electronics T3 is the one regression (p90 295 → 341, reach 50 → 45); boutique T1/T2 compress to a 1-day p10–p90 band
 (17–18d) on head, i.e. the early ladder is effectively deterministic for that archetype; convenience's T1–T3 p10/p90 collapse to a
 ~37-day band (108–145d); **16 of the 42** head convenience runs that reached T3 claimed all three tiers on the same day, while the other 26
-took at least eight days from T1 to T3 (computed read-only from `head-final/progression.json.json` `runs[].claims`).
+took at least eight days from T1 to T3 (computed read-only from `head/progression.json` `runs[].claims`).
 
-Final cash per archetype (p10 / median / p90; negative count; peak book value median; store count median) from `summary-base-vs-head.md`:
+Final cash per archetype (p10 / median / p90; negative count; peak book value median; store count median) from `summary-final-review.md`:
 
 | Archetype | Base cash p10/med/p90 | Head cash p10/med/p90 | Base neg | Head neg | Base peak BV med | Head peak BV med | Base stores med | Head stores med |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| convenience | −40,098 / −17,773 / −14,816 | −46,094 / −38,286 / −33,282 | 50/50 | 50/50 | 78,418 | 126,799 | 2 | 4 |
-| boutique | −98,119 / −26,040 / +5,371 | +276,623 / +1,179,147 / +1,343,376 | 39/50 | 0/50 | 802,017 | 2,213,431 | 11 | 11 |
-| electronics | −96,927 / −51,464 / −29,813 | −54,021 / +199,504 / +403,313 | 50/50 | 20/50 | 233,658 | 1,048,241 | 5 | 11 |
-| grocery | −66,936 / −39,320 / −34,124 | −107,827 / −86,773 / −66,589 | 50/50 | 50/50 | 106,868 | 261,581 | 3 | 9 |
+| convenience | -40,098 / -17,773 / -14,816.4 | -46,094.1 / -38,286 / -33,281.6 | 50/50 | 50/50 | 78,418 | 126,799 | 2 | 4 |
+| boutique | -98,119.4 / -26,040.5 / 5,370.6 | 276,622.8 / 1,179,146.5 / 1,343,375.5 | 39/50 | 0/50 | 802,016.5 | 2,213,430.5 | 11 | 11 |
+| electronics | -96,927 / -51,464 / -29,813.5 | -54,020.7 / 199,503.5 / 403,312.5 | 50/50 | 20/50 | 233,657.5 | 1,048,240.5 | 5 | 11 |
+| grocery | -66,936.2 / -39,320 / -34,123.8 | -107,826.9 / -86,773 / -66,588.8 | 50/50 | 50/50 | 106,867.5 | 261,581 | 3 | 9 |
 
 Negative-run total: **189/200 → 120/200** (improvement concentrated in boutique 39→0 and electronics 50→20; convenience and grocery stay at
 50/50 with deeper median losses).
 
-The summary's `maxLevel` column is a **max across the 50 runs per archetype, not a median** (`summarize.ts` prints
-`Math.max(...maxStoreLevel)`). Computed from `progression.json.json` `runs[].maxStoreLevel` with this read-only command:
+Computed from `progression.json` `runs[].maxStoreLevel` with this read-only command:
 
 ```sh
-bun -e 'for (const s of ["base-final","head-final"]) { const j = JSON.parse(require("fs").readFileSync(`.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/task-16-artifacts/${s}/progression.json.json`)); for (const a of ["convenience","boutique","electronics","grocery"]) { const v = j.runs.filter(r => r.archetypeId === a).map(r => r.maxStoreLevel).sort((x,y) => x-y); console.log(s, a, "median", (v[24]+v[25])/2, "max", v[49]); } }'
+bun -e 'for (const s of ["base","head"]) { const j = JSON.parse(require("fs").readFileSync(`.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/final-review-artifacts/${s}/progression.json`)); for (const a of ["convenience","boutique","electronics","grocery"]) { const v = j.runs.filter(r => r.archetypeId === a).map(r => r.maxStoreLevel).sort((x,y) => x-y); console.log(s, a, "median", (v[24]+v[25])/2, "max", v[49]); } }'
 ```
 
-the median max store level moved convenience **2→2**, boutique **4→4**, electronics **2→4**, grocery **2→3** (the summary's max-of-runs column
-reads 2/4/3/2 → 2/4/4/4).
+the median max store level moved convenience **2→2**, boutique **4→4**, electronics **2→4**, grocery **2→3** (the max across the 50 runs in each archetype reads 2/4/3/2 → 2/4/4/4).
 
 Credit (verbatim from the summary extraction):
 
@@ -159,7 +163,7 @@ head is further from target.
 
 ## 4. Idle negative control — verdict holds
 
-From `summary-base-vs-head.md`: BASE zeroClaim 200/200; peak report BV min/median/max 24,697/36,056/42,218; `tier1NonDecorative=true (max 42218
+From `summary-final-review.md`: BASE zeroClaim 200/200; peak report BV min/median/max 24,697/36,056/42,218; `tier1NonDecorative=true (max 42218
 < 70000)`. HEAD zeroClaim 200/200; peak report BV min/median/max 27,166/45,326/57,807; `tier1NonDecorative=true (max 57807 < 70000)`. The
 tier-1 non-decorative bound (max < 70,000) holds on both sides, so none of the 200 measured idle runs on either side reached progression within the 365-day measurement window.
 
@@ -180,14 +184,14 @@ reorder = 75 in `src/lib/game/stock.ts`), which raises the opening inventory boo
 zero-claim and tier-1 verdicts stand (zeroClaim 200/200 on both sides), but zero claims do **not** by themselves prove the drift is only
 opening-inventory valuation: idle runs also gained positive 30-day operating-income windows by day 365 — electronics idle **0/50 → 26/50** and
 boutique idle **0/50 → 50/50** (the `positive 30d window by day 365` column of the per-archetype × bot table in
-`base-final`/`head-final/balance.json.md`) — i.e. the idle bots' cash generation changed too, not just their inventory valuation input. The second
+`base`/`head/balance.md`) — i.e. the idle bots' cash generation changed too, not just their inventory valuation input. The second
 idle lever is the bounded morale pull (see §6): base-side store morale decays to 0 ⇒ the staff-limit morale factor in `resolveStaffLimit` reads
 ×(0.72 + 0/220) = ×0.72, head-side morale converges to ≈73 (the task-10 fixed point) ⇒ ×1.05 — ≈ +46% sales capacity per store
 (`src/lib/game/simulateDay.ts:552`, morale factor at `:570`), so idle stores clear the positive-window bar more often even without hiring.
 
 ## 5. Unit economics, scenario guard, and the stock anchor
 
-- Unit economics: `Test Files  4 passed (4)` / `Tests  63 passed (63)` (`unit-economics.log`, exit 0). This run re-verifies the `< 20` anchor pin at final head via `stockDefaults.spec.ts`; it does **not** print the trace values below.
+- Unit economics: `stockDefaults`/`retailSupply`/`placement` passed 95/95 in 3 files and `tests/balance/stockRetune.spec.ts` passed 2/2 (`unit-economics.log`, `stock-retune.log`, exits 0). This final-head run re-verifies the `< 20` anchor pin via `stockDefaults.spec.ts`; the exact trace values below come from `anchor-trace.ts`.
 - Scenario guard: `Test Files  4 passed (4)` / `Tests  168 passed (168)` (`scenario-guard.log`, exit 0).
 - Morale (Task 10, `task-10-report.md`, numeric morale trace, seed 424242, convenience, default policy; final values after Task 10's fix round
   widened the pull bound ±2 → ±4): the fully-staffed 60-day path starts at 58, converges to the fixed point **73** by day 8 and holds; minimum
@@ -198,21 +202,20 @@ idle lever is the bounded morale pull (see §6): base-side store morale decays t
   (`task-10-report.md:56–58`); short staffed holds flat 59 (`task-10-report.md:59`); day-60 policy/clamp endpoints: minimal 58, efficient 73,
   staffing-service 100 (clamp), speed 69, highTouch **77**, mq10 68, mq90 **76** (`task-10-report.md:60,129` — the fix round moved
   highTouch/mq90 off their clamps).
-- Whole-run unmet demand (computed read-only from `base-final`/`head-final/balance.json.json` — per archetype, the median across its 50
+- Whole-run unmet demand (computed read-only from `base`/`head/balance.json` — per archetype, the median across its 50
   `retail-steady` runs of the whole-run `missedDemandShare` / `stockoutShare` columns; the md's aggregate table has no missed/stockout columns):
-  missed demand convenience **17% → 6%**, boutique **5% → 3%**, electronics **4% → 2%**, grocery **38% → 10%**; stockout share convenience
-  **7% → 3%**, boutique **4% → 2%**, electronics **3% → 1%**, grocery **10% → 2%** — the medians fell from base to final head in every archetype.
-- Stock anchor — **Task 9 retune-phase measurement** (Harbor City electronics, seed 20260503, tile `harbor-city-32-20`, 28 days, measured at the
-  `da4b4a19` retune checkpoint; source `task-9-retune-report.md` §5; `stockDefaults.spec.ts` trace, pinned `< 20` zero-revenue days):
-  `revenue=43952.00 zero-revenue-days=16 imported-units=1232 import-spend=27160.00 stockout-lost-units=2369
-  debt-adjusted-cash=44613.00`. Per-archetype anchor zero days at 150: convenience 16, boutique 17, electronics 16, grocery 8 — all under the
-  20-day pin.
+  missed demand convenience **17.5% → 5.5%**, boutique **5.3% → 3.3%**, electronics **3.9% → 1.7%**, grocery **38.4% → 9.7%**; stockout share convenience
+  **7.4% → 3.3%**, boutique **4.0% → 2.2%**, electronics **2.9% → 0.9%**, grocery **10.2% → 1.8%** — the medians fell from base to final head in every archetype.
+- Stock anchor — **remeasured on the pinned base and final head** with `final-review-artifacts/anchor-trace.ts` (Harbor City electronics,
+  seed 20260503, tile `harbor-city-32-20`, 28 days). Base `0c7f815`: `revenue=24854 zero-revenue-days=20 imported-units=736
+  import-spend=16244 stockout-lost-units=2994 final-cash=45431` (`base/anchor-trace.json`). Head `b0ddde0f`: `revenue=43952
+  zero-revenue-days=16 imported-units=1232 import-spend=27160 stockout-lost-units=2388 final-cash=53613` (`head/anchor-trace.json`).
+  The final-head `stockDefaults.spec.ts` trace also passes the pinned `< 20` zero-revenue-day bound.
 
 **Plainly: the shelf is NOT fully fixed.** The retuned store still posts 16 zero-revenue days out of 28 (57% of the pinned window) where the
 pre-fix base left 20 and the reverted 550 interim left none. The `< 20` pin is a regression bound, not a fix claim; the residual is inherited by
-this branch (no further stock retuning is in scope here — see Section 6). **UAT #1 is therefore only partly fixed**, and the 16/28 figure is the
-`da4b4a19` checkpoint measurement — it was **not** re-measured at the final head (the final-head rerun re-verified the `< 20` pin as a pass/fail
-gate only; see the unit-economics bullet above).
+this branch (no further stock retuning is in scope here — see Section 6). **UAT #1 is therefore only partly fixed.** The 16/28 and 2,388-unit
+figures are fresh final-head measurements, not carried-forward checkpoint numbers.
 
 ## 6. Honest assessment
 
@@ -236,8 +239,8 @@ The three levers jointly (decomposition caveat below):
 3. `hireCandidate` auto-assignment to the first store short in the hired role (this branch's UAT staffing fix; `src/lib/game/staffing.ts`,
    pinned in `staffing.spec.ts:252`).
 
-These effects are **not separated on a matched harness**: the stock-only checkpoint `da4b4a19` measured pacing 19.78 on the *older* harness
-(`task-9-artifacts/retuned-head/progression.log:17`) vs the final 17.46 on the corrected harness (`head-final/progression.log:17`), so that gap
+These effects are **not separated on a matched harness**: the stock-only checkpoint `18dbfd21` measured pacing 19.78 on the *older* harness
+(`task-9-artifacts/retuned-head/progression.log:17`) vs the final 17.46 on the corrected harness (`head/progression.log:17`), so that gap
 is not a clean stock-only attribution — the joint shift is what Sections 2–5 record.
 
 Gate A passed 5/5 on both sides and the idle-control verdict holds, but progression pacing failed on both sides (peak book-value median ratio
@@ -260,50 +263,39 @@ References live under `.superpowers/sdd/2026-11-21-hpa-1199-electronics-uat/uat/
 | 7 | Logistics untranslated in JA / zh-Hant | `bug9-logistics-zh-hant.png` | `logistics-zhhant-1440.png` / `-800.png`, `logistics-ja-1440.png` / `-800.png` (+ menu/control-desk/industry-header JA/zhhant captures) — fully translated | PASS |
 | 8 | Neutral Saves | (no dedicated reference) | `saves-1440.png` / `-800.png` — plain neutral panel, nothing clipped | PASS |
 | 9 | Challenge-results hierarchy; terminal results separated from founding | `bug13-results-dialog.png` | `challenge-results-1440.png` / `-800.png` — eyebrow → subtitle → headline → medal/points → objective cards, uniform dark scrim | PASS |
-| — | Finding-5 fix-round-1 re-check: stock table in populated state | (same Finding-5 references) | `stock-populated-1440.png`, `stock-populated-800-scrolled.png` | receipt checks PASS; the tab/heading overlap seen here is CLOSED by fix B (`6f2d24f8`) — see next row |
+| — | Finding-5 fix-round-1 re-check: stock table in populated state | (same Finding-5 references) | `stock-populated-1440.png`, `stock-populated-800-scrolled.png` | receipt checks PASS; the tab/heading overlap seen here is CLOSED by fix B (`773dac35`) — see next row |
 | — | Populated stock modal after fix B (final-review item) | `stock-populated-1440-tab-overlap-crop.png` (pre-fix) | `task-16-artifacts/visual/stock-populated-1440-after-fixB.png`, `stock-populated-800-scrolled-after-fixB.png` | PASS — tab row full height above a fully legible heading; STATUS/LATEST receipts readable |
 
 ## 8. Acceptance status
 
-Server suite (full `--project server` run at `2bba5835`, `acceptance-server.log`):
+Focused/static verification at `b0ddde0f` (`final-review-artifacts/focused-route-verification.txt`): `bun run check` passed with 0 errors
+and 0 warnings; `bun run lint` (Prettier + ESLint) exited 0; `git diff --check main...HEAD` exited 0; the focused controller suite passed
+186/186, and the focused mounted startup-resume suite passed 14/14.
+
+Server suite (full `--project server` run at `b0ddde0f`, `acceptance-server.log`):
 
 ```text
  Test Files  144 passed (144)
-      Tests  4425 passed (4425)
+      Tests  4447 passed (4447)
 ```
 
-Client unit suite (`--project client`) at runtime head `2bba5835`: **4 files failed / 75 passed; 11 tests failed / 1151 passed** (779 s at load ≈ 10;
-`task-16-artifacts/acceptance-client.log`). All 11 failures are time-budget failures (10 × the repo's 10 s default `testTimeout`, 1 × 120 s) with **zero
-assertion failures**. Classification by isolated rerun of the 4 failing files (`client-failures-isolated.log`: **12 failed / 47 passed (59)** at load 12)
-against a **pinned-base control with the identical 4 files** (`client-failures-isolated-BASE-CONTROL.log`: **12 failed / 37 passed (49)** at load 15–19):
-**11 of the 12 failing cases overlap** (the `saveUi` ×8 "preserves the mounted route" family, `mapSession` :715/:750 and `RouteHeaderPage` :86); the
-head-only case is the 120 s `simulationClock` timeout, the base-only case a second `RouteHeaderPage` timeout (:55 focus restore) — the two trees fail
-at a similar **count** (12 vs 12; rates 20.3% of 59 vs 24.5% of 49 — not identical) with the same dominant 10-second-timeout family of heavy
-mounted-route specs on this shared 4-core VM, though not an identical case list. The one
-assertion regression this branch did introduce (the Task 16a startup adoption pause) is closed — `simulationClock.svelte.spec.ts` passes 17/17 in
-quiet runs. A fully green client run requires a quiet runner or CI; it is **not** claimed here.
+Client unit suite (`--project client`) at runtime head `b0ddde0f`: **7 files failed / 72 passed; 21 tests failed / 1157 passed of 1178**
+(`final-review-artifacts/acceptance-client.log`, exit 1 after 1,366 s under shared-vm load). The failing files were `mapSession` (2),
+`simulationClock` (1), `saveUi` (8), `RouteHeaderPage` (2), `manualSaveFeedbackPage` (6), `managementPanelEntry` (1) and
+`retailSupplySourcePage` (1). Every failure is timeout/locator-wait style rather than a behavioral mismatch (nineteen test-timeouts, including the one 120 s
+`simulationClock` case, plus two `locator.click` waits); the log contains no `AssertionError`. A fully green client run requires a quieter runner or CI and is **not** claimed here.
 
-Full E2E suite (`bun run test:e2e`, standard config) at runtime head `6be2161a` (= `2bba5835`
-runtime; the later commits `70240615` and `fe074f59` are route state-machine logic — rerun coverage below): raw full run **85 passed / 18 failed of
-103** in 1.2 h at load 15–22 (`task-16-artifacts/acceptance-e2e.clean.log`), including **3 passing probe cases from 2 untracked files**
-(`.strip-geometry.e2e.ts` ×2, `.visual-stock-fix5.e2e.ts` ×1) — the tracked suite is **82 passed / 18 failed of 100**, up from
-47/52 before the Task 15 clock/selector/strip fixes. **All 18 are time-budget failures (45/60/90/120 s); no behavioral assertion failed in any run.**
-Classification (`e2e-rerun-batch{1,2,3}.log`, load 7–12): **14 of 18 pass in isolation.** The 4 that persist were then run alone with per-step
-timing on head AND on a pinned-base copy at matched load (`fixD-*.log`), and **fail identically on base**:
+Full E2E suite at runtime head `b0ddde0f`: **76 passed / 24 failed of 100** in 1.7 h, exit 1
+(`final-review-artifacts/acceptance-e2e.log`). The standard suite and test configuration were used, with one infrastructure-only deviation:
+port 4173 was occupied by another workspace on this shared VM, so a temporary config pointed the same `build && preview` web server at port
+48231. The failures are dominated by browser-launch, test/locator/expect polling timeouts under load; the log also contains several rendered-state
+expect mismatches (notably empty canvas attributes), so they are **not** represented as timeout-only. No fully green E2E run is claimed here.
 
-| Test (budget) | head | pinned base 0c7f815 | Verdict |
-| --- | --- | --- | --- |
-| `sandbox opening guidance … re-arms on load` (60 s) | timedOut 63.98 s / 63.79 s | timedOut 63.80 s / 63.92 s | pre-existing budget edge |
-| `player can switch to the industry city map and back to retail` (60 s) | failed 63.3 s / 63.3 s | timedOut 62.9 s / failed 62.0 s | pre-existing budget edge |
-| `player upgrades a store from the tile inspector` (45 s) | timedOut 48.4 s (46.5 s prior) | timedOut 47.1 s | pre-existing budget edge |
-| `rail-fed production connects two industrial buildings` (90 s) | timedOut 93.6 s | timedOut 93.4 s | pre-existing budget edge |
-
-Step profiles match head ↔ base: no single stalled step — dozens of 1–5 s browser round-trips under software rendering that sum past the budget
-(the base guidance run contains a 19.7 s clock step). The full run's "Upgrade click waiting for stable" was budget expiry, not a layout
-oscillation (trace step list shows ordinary click durations). **14 of the 18 pass in isolation; the 4 that persist reproduce on the pinned base at
-matched durations; no behavioral assertion failed in any run.** No global timeout was
-raised and no `test.slow()` was applied to these four: they fail on the pinned base too, so re-budgeting them is outside this PR's scope; a fully
-green E2E run needs a quiet runner or CI and is **not** claimed here.
+Browser-install disclosure: Playwright's own downloader repeatedly stalled while extracting the ARM64 browser zips on this shared VM. The
+downloaded zips were extracted with the system `unzip` into the expected cache directories and the browser binaries were smoke-tested
+(`chromium --version` → Chromium 147.0.7727.0; `firefox --version` → Mozilla Firefox 148.0.2). The final command above then completed its
+`playwright install` step without downloading before starting the test run. The host still reports missing optional Linux browser dependencies;
+Chromium headless-shell is what this suite uses.
 
 Plan deviation (disclosed, controller ruling): the E2E browser walk ("sandbox live walk") does not exercise a Lean/Deep refill quantity change, the
 forecast/planner readout under policy switch, filling the post-upgrade staffing gap, or morale. That agreement is instead pinned as a pure-function
@@ -311,36 +303,6 @@ property at identical quantities (19/25/31 = Lean/Par/Deep effective refill targ
 (`retailSupply.spec.ts:1145–1146`, `placement.spec.ts:955`, `supplyPlanner.spec.ts:359–374`); `src/routes/stockPolicyParity.spec.ts` separately pins
 threshold parity across alerts, navigation and refill (Lean 30/75, Par 40/100, Deep 50/125).
 
-Re-verification at the final head after the route-logic commits (`70240615`, round-2 `fe074f59`): the startup client subset
-(startupResumePage, routeLocale, saveUi, simulationClock, page; `--no-file-parallelism`, load 17–20) passed **83 / 93** with 10 load-driven timeout
-failures and zero assertion failures (startupResumePage, routeLocale and page passed fully), and the 4-case E2E subset `startup autosave resumes|UI
-comparison restores|sandbox live walk|scenario hire dispatches` recorded **3 passed / 1 failed** (`r2-e2e-subset.log`; the one failure is a 60 s
-load-timeout in "UI comparison restores", zero assertion failures); that case then passed on an immediate unlogged retry — so 4/4 only with that
-retry counted, and the retry log was not retained.
-
-Task 16a regression, found and fixed: Task 14 had added a "a game appearing while none was active starts PAUSED" rule to the page's
-`synchronizeControllerState`, which also fired on the very first publication of a direct sandbox load or scenario start — freezing the simulation
-clock at startup (`simulationClock.svelte.spec.ts` failed 5/11 in isolation on HEAD — **3 assertion failures + 2 timeouts** (one 120,000 ms test
-timeout, one `locator.click` timeout), not five pause assertions (`task-16-artifacts/simclock-isolated.log`) — and 11/11 on pinned base). The fix
-(commits `ab235a7d`, then `2bba5835`) scopes the pause to startup adoption only, via a new `GameRouteControllerState.startupAdoptedGame` flag set
-by the two initialize adoption paths and cleared by explicit user selection. Retained coverage splits by pause path: `startupResumePage` asserts
-the startup-adoption pause/resume path, while `routeLocale` checks day stability after an explicit pause (its specs pause via the Space shortcut;
-task-16-report Finding 4).
-
-Final-review fix wave (after the whole-branch review): two further must-fix items were closed. **A** — a late save-summary read could still
-re-pause the clock, clear selections and cancel construction on the *same* adopted game after the player had already pressed Resume
-(`+page.svelte` `.then` callback ran `resetViewStateAfterLoad()` when the flag had not been cleared). Fixed in `70240615`: the startup view
-reset now runs synchronously at adoption time inside `synchronizeControllerState`, and the initialization callback is metadata-only plus the
-read-only `ui-comparison` highlight; the page's `startupAdoptedGame` mirror was deleted (net simplification). Covered by a mounted
-deferred-summary test (adopt → pending summary → Resume → summary resolves → clock still armed, view intact); `simulationClock` 17/17.
-**B** — the populated stock modal overlapped at 1440 px: under the modal's `max-height` deficit the tablist grid row collapsed to 1 px and the
-tab buttons painted over the "Store #1 stock" heading (measured: buttons to y≈266 vs heading glyphs y 251–261). Root cause: the grid declared
-two fixed tracks and one flexible track for four children, so the tablist landed in the flexible track. Fixed in `6f2d24f8` with one declaration —
-`grid-template-rows: auto auto auto minmax(0, 1fr)` — so only the panels body absorbs the height deficit; mounted layout test RED→GREEN
-(`StoreDetailModal` 21/21). Re-captured after the fix at 1440 px populated: the tab row is a full-height band above a fully legible heading
-(`task-16-artifacts/visual/stock-populated-1440-after-fixB.png`; pre-fix overlap crop retained at
-`task-15-artifacts/visual/stock-populated-1440-tab-overlap-crop.png`). The earlier caveat below is therefore superseded for the populated modal.
-
-Superseded caveat (kept for traceability): the fix-round-1 populated stock-table capture passed its receipt checks (STATUS chip agrees with the
-stockout stamp, LATEST receipts readable) but showed the populated-modal tab/heading overlap that fix B above closes — measured in
-task-15-report's Finding-5 re-check and left out of scope there (task-15-report, Finding-5 section and residual note 4).
+Route-review regression coverage for the final state-machine fixes is in the focused suites above: normal startup scenario adoption increments
+`scenarioRunSyncEpoch`, repository-creation failure publishes `sandboxSaveRead: 'failed'`, a healed retry distinguishes `empty`/`found`/`failed`
+without auto-loading a found autosave, and scenario lifecycle transitions clear stale `startupAdoptedGame` state.
