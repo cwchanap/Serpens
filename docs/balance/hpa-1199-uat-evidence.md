@@ -161,7 +161,7 @@ head is further from target.
 
 From `summary-base-vs-head.md`: BASE zeroClaim 200/200; peak report BV min/median/max 24,697/36,056/42,218; `tier1NonDecorative=true (max 42218
 < 70000)`. HEAD zeroClaim 200/200; peak report BV min/median/max 27,166/45,326/57,807; `tier1NonDecorative=true (max 57807 < 70000)`. The
-tier-1 non-decorative bound (max < 70,000) holds on both sides, so no idle bot can reach progression by inaction.
+tier-1 non-decorative bound (max < 70,000) holds on both sides, so none of the 200 measured idle runs on either side reached progression within the 365-day measurement window.
 
 The head's idle peak book value is nevertheless ~37% higher (42,218 → 57,807 max), and `progression-diff-base-vs-head.txt` flags it explicitly:
 

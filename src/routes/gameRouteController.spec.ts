@@ -754,6 +754,27 @@ describe('GameRouteController', () => {
 			}
 		}
 
+		/** A save-store driver that can park explicit reads until the test releases them. */
+		class GatedReadSaveStoreDriver implements SaveStoreDriver {
+			readonly readStarted = deferred<void>();
+			readonly releaseRead = deferred<void>();
+			gateReads = false;
+
+			constructor(private snapshot: SaveStoreSnapshot) {}
+
+			async read(): Promise<DecodeSaveStoreResult> {
+				if (this.gateReads) {
+					this.readStarted.resolve(undefined);
+					await this.releaseRead.promise;
+				}
+				return decodeSaveStoreSnapshot(this.snapshot);
+			}
+
+			async write(snapshot: SaveStoreSnapshot): Promise<void> {
+				this.snapshot = structuredClone(snapshot);
+			}
+		}
+
 		/**
 		 * Seeds a memory scenario repository with an active first-profit run at a
 		 * non-zero revision (so CAS preservation is observable) plus a sandbox
@@ -923,6 +944,51 @@ describe('GameRouteController', () => {
 			expect(harness.controller.state.startupAdoptedGame).toBe(false);
 			expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
 			expect((await saveRepository.getAutoSave())?.game).toEqual(savedSandbox);
+		});
+
+		it('drops a pending autosave resume when New Game is confirmed before the read resolves', async () => {
+			const storedGame = createNewGame('convenience', 42);
+			const driver = new GatedReadSaveStoreDriver(createEmptySaveStore());
+			const saveRepository = new SaveRepositoryFromDriver(driver);
+			await saveRepository.saveAuto(storedGame);
+			const harness = createHarness({ saveRepository });
+			await harness.controller.initializeSaves();
+			expect(harness.controller.state.sandboxGame).toEqual(storedGame);
+
+			driver.gateReads = true;
+			const resume = harness.controller.resumeAutoSave();
+			await driver.readStarted.promise;
+			harness.controller.startNewSandboxGame();
+			driver.releaseRead.resolve(undefined);
+
+			await expect(resume).resolves.toBe('dropped');
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+			expect((await saveRepository.getAutoSave())?.game).toEqual(storedGame);
+			expect(harness.sfx).not.toHaveBeenCalledWith('sfx.save.loaded');
+		});
+
+		it('drops a pending manual load when New Game is confirmed before the read resolves', async () => {
+			const manualGame = createNewGame('grocery', 99);
+			const driver = new GatedReadSaveStoreDriver(createEmptySaveStore());
+			const saveRepository = new SaveRepositoryFromDriver(driver);
+			const slot = await saveRepository.createManualSlot('Manual', manualGame);
+			const harness = createHarness({ saveRepository });
+			await harness.controller.initializeSaves();
+			harness.controller.loadSandboxGame(createNewGame('convenience', 42));
+
+			driver.gateReads = true;
+			const load = harness.controller.loadManualSave(slot.id);
+			await driver.readStarted.promise;
+			harness.controller.startNewSandboxGame();
+			driver.releaseRead.resolve(undefined);
+
+			await expect(load).resolves.toBe('dropped');
+			expect(harness.controller.state.sandboxGame).toBeNull();
+			expect(harness.controller.state.playMode).toBe('sandbox');
+			expect(harness.controller.state.startupAdoptedGame).toBe(false);
+			expect(harness.sfx).not.toHaveBeenCalledWith('sfx.save.loaded');
 		});
 
 		it('keeps an explicit sandbox load made while the scenario revision re-read is awaiting', async () => {
@@ -1394,15 +1460,19 @@ describe('GameRouteController', () => {
 				// initial load() and its immediate reconnect both reject (the
 				// repository wraps the rejected connection promise), then storage
 				// heals.
+				const stagedValues = new Map<string, unknown>();
 				const store: StoreLike & { values: Map<string, unknown> } = {
 					values: new Map<string, unknown>(),
 					async get<T>(key: string) {
 						return this.values.get(key) as T | null | undefined;
 					},
 					async set(key: string, value: unknown) {
-						this.values.set(key, value);
+						stagedValues.set(key, value);
 					},
-					async save() {}
+					async save() {
+						for (const [key, value] of stagedValues) this.values.set(key, value);
+						stagedValues.clear();
+					}
 				};
 				tauriLoadMock
 					.mockRejectedValueOnce(new Error('store load failed'))
@@ -1429,8 +1499,8 @@ describe('GameRouteController', () => {
 				const result = await harness.controller.foundStore(founding);
 				await flushMicrotasks();
 				expect(result.status).toBe('sandbox-committed');
-				const storedSnapshot = store.values.get(SAVE_STORE_KEY) as { autoSave?: unknown };
-				expect(storedSnapshot).toHaveProperty('autoSave');
+				const storedSnapshot = validateSaveStoreSnapshot(store.values.get(SAVE_STORE_KEY));
+				expect(storedSnapshot.autoSave?.game.stores[0]?.tileId).toBe(founding.tileId);
 			}
 		);
 

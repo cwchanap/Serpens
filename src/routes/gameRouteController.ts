@@ -271,7 +271,7 @@ export function createMutationAvailability(input: {
 import type { GameRouteCommitResult, LogisticsFailureCode } from '$lib/game/commandResult';
 export type { GameRouteCommitResult } from '$lib/game/commandResult';
 
-export type SandboxLoadResult = 'loaded' | 'missing' | 'unavailable';
+export type SandboxLoadResult = 'loaded' | 'missing' | 'unavailable' | 'dropped';
 
 export interface GameRouteControllerOptions {
 	createSaveRepository(): Promise<SaveRepository>;
@@ -433,6 +433,12 @@ export class GameRouteController {
 	 * `explicitSandboxSelection`, it dies with this controller instance.
 	 */
 	private newGameConfirmed = false;
+	/**
+	 * Incremented by every confirmed New Game. Explicit save loads capture it
+	 * before awaiting storage so a completion from before the user's decision
+	 * cannot resurrect the game they just discarded.
+	 */
+	private newGameGeneration = 0;
 	/**
 	 * Startup sandbox save-read status, published so the route can gate the
 	 * founding UI on it. Founding discards the in-memory game and replaces the
@@ -656,6 +662,7 @@ export class GameRouteController {
 
 	async resumeAutoSave(): Promise<SandboxLoadResult> {
 		if (!this.saveRepository) return 'unavailable';
+		const loadGeneration = this.newGameGeneration;
 		const saved = await this.saveRepository.getAutoSave();
 		if (!saved) return 'missing';
 		// Loading the autosave is an explicit, successful read of the stored
@@ -663,6 +670,7 @@ export class GameRouteController {
 		// would, so founding and mutation autosaves unblock.
 		this.sandboxSaveReadStatus = 'resolved';
 		this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+		if (loadGeneration !== this.newGameGeneration) return 'dropped';
 		this.loadSandboxGame(saved.game, 'sfx.save.loaded');
 		return 'loaded';
 	}
@@ -701,8 +709,10 @@ export class GameRouteController {
 
 	async loadManualSave(slotId: string): Promise<SandboxLoadResult> {
 		if (!this.saveRepository) return 'unavailable';
+		const loadGeneration = this.newGameGeneration;
 		const saved = await this.saveRepository.loadManualSlot(slotId);
 		if (!saved) return 'missing';
+		if (loadGeneration !== this.newGameGeneration) return 'dropped';
 		this.loadSandboxGame(saved.game, 'sfx.save.loaded');
 		return 'loaded';
 	}
@@ -1194,6 +1204,7 @@ export class GameRouteController {
 		if (this.currentState.playMode !== 'sandbox' || !this.currentState.sandboxGame) return;
 		this.explicitSandboxSelection = true;
 		this.newGameConfirmed = true;
+		this.newGameGeneration += 1;
 		this.patchState({ sandboxGame: null, playMode: 'sandbox', startupAdoptedGame: false });
 	}
 
