@@ -4,11 +4,11 @@
  * Refills only run when day % 7 === 0 and only while stock is below the
  * reorder threshold (retailSupply.ts). The Harbor City electronics anchor
  * (seed 20260503, tile 32-20, 28 days) is the pinned UAT reproduction: under
- * the pre-fix defaults it produced 20 zero-revenue days and ~3,000 units of
+ * the pre-fix defaults it produced 20 zero-revenue days and 2,994 units of
  * stockout-lost demand; the interim 550 defaults fixed that (0/0) but broke
  * Gate A viability/managed-vs-idle/forecast and the tier-1 idle bound, so
  * Task 9 retuned the defaults to 150/75/150 (stock.ts) — measured 16
- * zero-revenue days and 2,369 stockout-lost units on this anchor. The
+ * zero-revenue days and 2,388 stockout-lost units on this anchor. The
  * founding lot is still sized to the target, but it can run dry before a
  * check-day on high-demand tiles: that residual empty-shelf window is the
  * accepted, disclosed retune tradeoff, not a regression.
@@ -151,13 +151,13 @@ describe('HPA-1199 default stock sizing (Harbor City anchor trace)', () => {
 
 		expect(zeroRevenueDays, 'UAT #1: zero-revenue days must drop below 20').toBeLessThan(20);
 		// Task 9 retune (150): the founding lot can run dry before a check-day on
-		// this high-demand anchor — measured 2,369 stockout-lost units (vs ~3,000
+		// this high-demand anchor — measured 2,388 stockout-lost units (vs 2,994
 		// under the pre-fix base; the interim 550 default pinned this at 0 and
 		// was reverted for Gate A compliance). The pin stays an upper bound, not
 		// a zero-stockout guarantee.
 		expect(
 			stockoutLostUnits,
-			'must not lose more stockout demand than the pre-fix base (~3,000 units)'
+			'must not lose more stockout demand than the pre-fix base (2,994 units)'
 		).toBeLessThan(3000);
 	});
 
