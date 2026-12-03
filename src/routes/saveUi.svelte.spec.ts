@@ -247,7 +247,7 @@ it('initialize surfaces errors and unknown manual slots fall back to the slot id
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -281,7 +281,7 @@ it('dropped auto and manual loads stay silent and do not reset the route', async
 		loadManualSave: vi.fn(async () => 'dropped' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -317,7 +317,7 @@ it('save panel buttons reach the session', async () => {
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -377,7 +377,7 @@ it('opening Saves keeps the startup diagnostic until the save read resolves', as
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		get sandboxSaveRead() {
 			return saveRead;
 		}
@@ -429,7 +429,7 @@ it('new game confirm reaches the session once, cancel never does, and an active 
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const onLoaded = vi.fn();
@@ -503,6 +503,7 @@ it('opening Saves retries an unresolved startup read and clears healed diagnosti
 	// The safe retry heals the gate (successful EMPTY read) while open runs.
 	const retrySandboxSaveRead = vi.fn(async () => {
 		saveRead = 'resolved';
+		return 'empty' as const;
 	});
 	const commands: SaveUiCommands = {
 		initializeSaves: vi.fn(async () => {
@@ -556,7 +557,7 @@ it('a retry that stays failed keeps the startup diagnostic visible', async () =>
 	const i18n = createI18n('en');
 	const saveRead = $state<'unresolved' | 'resolved' | 'failed'>('failed');
 	// Storage is still broken: the retry cannot resolve the gate.
-	const retrySandboxSaveRead = vi.fn(async () => {});
+	const retrySandboxSaveRead = vi.fn(async () => 'failed' as const);
 	const commands: SaveUiCommands = {
 		initializeSaves: vi.fn(async () => {
 			throw new Error('storage read failed');
@@ -615,7 +616,7 @@ it('feedback recorded while the open summary refresh is pending survives the lat
 		loadManualSave: vi.fn(async () => 'loaded' as const),
 		deleteManualSlot: vi.fn(async () => true),
 		startNewSandboxGame: vi.fn(() => {}),
-		retrySandboxSaveRead: vi.fn(async () => {}),
+		retrySandboxSaveRead: vi.fn(async () => 'empty' as const),
 		sandboxSaveRead: 'resolved' as const
 	};
 	const ui = createSaveUi({
