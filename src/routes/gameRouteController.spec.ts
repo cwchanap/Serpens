@@ -1526,6 +1526,70 @@ describe('GameRouteController', () => {
 		);
 
 		it(
+			'a stale retry failure preserves an explicit autosave resume that resolved the gate',
+			{ timeout: 30_000 },
+			async () => {
+				const savedSandbox = createNewGame('convenience', 42);
+				const seededSnapshot = validateSaveStoreSnapshot({
+					...createEmptySaveStore(),
+					autoSave: {
+						schemaVersion: SAVE_SCHEMA_VERSION,
+						metadata: {
+							id: 'autosave',
+							name: 'autosave',
+							kind: 'auto' as const,
+							updatedAt: '2026-08-01T12:00:00.000Z',
+							day: savedSandbox.day,
+							cash: savedSandbox.cash,
+							storeCount: savedSandbox.stores.length,
+							activeCityId: savedSandbox.activeCityId
+						},
+						game: savedSandbox
+					}
+				});
+				class StaleRetryFailureSaveStoreDriver implements SaveStoreDriver {
+					readCalls = 0;
+					readonly retryReadStarted = deferred<void>();
+					readonly releaseRetryRead = deferred<void>();
+
+					constructor(private snapshot: SaveStoreSnapshot) {}
+
+					async read(): Promise<DecodeSaveStoreResult> {
+						this.readCalls += 1;
+						if (this.readCalls === 1) throw new Error('storage read failed');
+						if (this.readCalls === 2) {
+							this.retryReadStarted.resolve(undefined);
+							await this.releaseRetryRead.promise;
+							throw new Error('retry read failed');
+						}
+						return decodeSaveStoreSnapshot(this.snapshot);
+					}
+
+					async write(snapshot: SaveStoreSnapshot): Promise<void> {
+						this.snapshot = structuredClone(snapshot);
+					}
+				}
+
+				const driver = new StaleRetryFailureSaveStoreDriver(seededSnapshot);
+				const harness = createHarness({
+					createSaveRepository: async () => new SaveRepositoryFromDriver(driver)
+				});
+				await expect(harness.controller.initializeSaves()).rejects.toThrow('storage read failed');
+				expect(harness.controller.state.sandboxSaveRead).toBe('failed');
+
+				const retry = harness.controller.retrySandboxSaveRead();
+				await driver.retryReadStarted.promise;
+				const resume = harness.controller.resumeAutoSave();
+
+				driver.releaseRetryRead.resolve(undefined);
+				expect(await retry).toBe('failed');
+				expect(await resume).toBe('loaded');
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				expect(harness.controller.state.sandboxGame).toEqual(savedSandbox);
+			}
+		);
+
+		it(
 			'retrySandboxSaveRead leaves the gate failed and stored data untouched when the read still fails',
 			{ timeout: 30_000 },
 			async () => {
