@@ -1396,6 +1396,66 @@ describe('GameRouteController', () => {
 		);
 
 		it(
+			'a stale initial read failure preserves an explicit manual load whose mutations autosave',
+			{ timeout: 30_000 },
+			async () => {
+				const savedSandbox = createNewGame('convenience', 42);
+				const seedDriver = new MemorySaveStoreDriver();
+				const manualSlot = await new SaveRepositoryFromDriver(seedDriver).createManualSlot(
+					'Loaded',
+					savedSandbox
+				);
+				const seededSnapshot = (await seedDriver.read()).snapshot;
+
+				class DeferredInitialReadFailureSaveStoreDriver implements SaveStoreDriver {
+					writes: SaveStoreSnapshot[] = [];
+					readCalls = 0;
+					readonly initialReadStarted = deferred<void>();
+					readonly releaseInitialRead = deferred<void>();
+
+					constructor(public snapshot: SaveStoreSnapshot) {}
+
+					async read(): Promise<DecodeSaveStoreResult> {
+						this.readCalls += 1;
+						if (this.readCalls === 1) {
+							this.initialReadStarted.resolve(undefined);
+							await this.releaseInitialRead.promise;
+							throw new Error('initial storage read failed');
+						}
+						return decodeSaveStoreSnapshot(this.snapshot);
+					}
+
+					async write(snapshot: SaveStoreSnapshot): Promise<void> {
+						this.writes.push(snapshot);
+						this.snapshot = structuredClone(snapshot);
+					}
+				}
+
+				const driver = new DeferredInitialReadFailureSaveStoreDriver(seededSnapshot);
+				const harness = createHarness({
+					createSaveRepository: async () => new SaveRepositoryFromDriver(driver)
+				});
+				const initialization = harness.controller.initializeSaves();
+				await driver.initialReadStarted.promise;
+
+				// Manual loads do not wait for the parked startup read; a successful
+				// explicit load is the player's chosen session and resolves the gate.
+				expect(await harness.controller.loadManualSave(manualSlot.id)).toBe('loaded');
+
+				driver.releaseInitialRead.resolve(undefined);
+				await expect(initialization).rejects.toThrow('initial storage read failed');
+
+				const advanced = await harness.controller.advanceDay();
+				expect(advanced.status).toBe('sandbox-committed');
+				await flushMicrotasks();
+				expect(driver.writes.length).toBeGreaterThan(0);
+				expect(harness.controller.state.sandboxSaveRead).toBe('resolved');
+				const stored = decodeSaveStoreSnapshot(driver.snapshot);
+				expect(stored.snapshot.autoSave?.game.day).toBe(savedSandbox.day + 1);
+			}
+		);
+
+		it(
 			'heals the gate through the panel autosave Resume: the read autosave may be replaced again',
 			{ timeout: 30_000 },
 			async () => {
