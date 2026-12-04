@@ -520,7 +520,8 @@ export class GameRouteController {
 	 * sandbox is not one, so a late-resolving read still stages the save it
 	 * would otherwise silently discard. Absent and invalid (salvaged) saves
 	 * stage nothing; a failed read propagates so callers surface the existing
-	 * diagnostic and founding stays blocked until a successful read.
+	 * diagnostic. While no newer read has resolved the gate, founding stays
+	 * blocked until a successful read.
 	 */
 	private async adoptPersistedSandboxAutoSave(): Promise<void> {
 		const repository = this.saveRepository;
@@ -529,8 +530,10 @@ export class GameRouteController {
 		try {
 			record = await repository.getAutoSave();
 		} catch (error) {
-			this.sandboxSaveReadStatus = 'failed';
-			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			if (this.sandboxSaveReadStatus !== 'resolved') {
+				this.sandboxSaveReadStatus = 'failed';
+				this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			}
 			throw error;
 		}
 		this.sandboxSaveReadStatus = 'resolved';
