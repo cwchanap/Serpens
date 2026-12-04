@@ -699,9 +699,10 @@ export class GameRouteController {
 	 * left to protect. A successful NONEMPTY read is NOT consent to overwrite:
 	 * the gate stays closed and the panel's explicit autosave Resume (which
 	 * loads the stored game) remains the only recovery path for stored data.
-	 * A failed retry keeps the gate closed and publishes/keeps `failed` so the
-	 * diagnostic and retry stay available. The retry never loads a game
-	 * implicitly and never writes.
+	 * A failed retry publishes/keeps `failed` while no read has resolved, so the
+	 * diagnostic and retry stay available; it does not re-close a gate already
+	 * resolved by a newer read. The retry never loads a game implicitly and
+	 * never writes.
 	 */
 	async retrySandboxSaveRead(): Promise<SandboxSaveReadRetryResult> {
 		// Sequence behind the startup initialization: a retry racing a pending
@@ -726,10 +727,12 @@ export class GameRouteController {
 			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
 			return 'empty';
 		} catch {
-			// Storage is still broken: the gate stays closed, and publishing the
-			// failed state keeps the retry/diagnostic available for the next try.
-			this.sandboxSaveReadStatus = 'failed';
-			this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			// A newer successful read may have resolved the gate while this retry
+			// was in flight; this older failure must not re-close it.
+			if (this.sandboxSaveReadStatus !== 'resolved') {
+				this.sandboxSaveReadStatus = 'failed';
+				this.patchState({ sandboxSaveRead: this.sandboxSaveReadStatus });
+			}
 			return 'failed';
 		}
 	}
