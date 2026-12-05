@@ -8,10 +8,16 @@
  *
  * Arms share an identical matched start: `control` keeps the founding
  * inventory targets, `treatment` raises bottled-water and snacks to 450/400
- * in both stores. A later task layers the pure verdict and the Node CLI on
- * top of these exports; nothing here prints or decides pass/fail.
+ * in both stores. On top of these exports sits the pre-registered design §5
+ * verdict layer (Task 2): `summarizeHarborArm` reads one completed arm's
+ * native reports and receipts, `harborSelfFundingVerdict`/`judgeHarborSelfFunding`
+ * decide PASS/NO-GO/INVALID against the matched control, and
+ * `formatHarborSelfFundingTable` renders the deterministic Markdown table.
+ * Importing the module runs nothing and prints nothing; only direct
+ * execution (`bun tests/balance/harborSelfFunding.ts`) runs the fixed matrix.
  */
 
+import { pathToFileURL } from 'node:url';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
 import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
@@ -738,4 +744,563 @@ function parentPath(path: string): string {
 
 function stringifyLeaf(value: unknown): string {
 	return JSON.stringify(value) ?? String(value);
+}
+
+/**
+ * A matrix arm that completed its run and carries its native receipts.
+ */
+export type HarborCompleteArm = Extract<ArmResult, { status: 'complete' }>;
+
+/** Earliest observed import receipt in a run's reports. */
+export interface HarborFirstPaidOrder {
+	day: number;
+	storeId: string;
+	productId: ProductId;
+	units: number;
+	spend: number;
+}
+
+/**
+ * Per-(store, SKU) paid-provenance accounting for one of the four treatment
+ * pairs: paid native import receipts vs free units (opening lots and any
+ * other non-paid receipt), and the conservative paid-stock sales lower bound
+ * `max(0, cumulativeSold − openingFreeUnits − otherFreeUnits)`.
+ */
+export interface HarborPaidStockSalesBound {
+	storeId: string;
+	productId: ProductId;
+	paidImportUnits: number;
+	paidImportSpend: number;
+	openingFreeUnits: number;
+	otherFreeUnits: number;
+	cumulativeSold: number;
+	lowerBound: number;
+}
+
+/**
+ * One completed arm read in a single pass over `game.reports` plus the
+ * setup/upgrade receipts. Cash checkpoints are report `cashAfter` (null when
+ * that day's report is missing); the minimum observable cash also folds in
+ * every report's `cashBefore` and pre-finance close (`cashBefore +
+ * operatingCashFlow`) plus the setup and upgrade command boundaries.
+ */
+export interface ArmEvidence {
+	reportsComplete: boolean;
+	cashAt: {
+		7: number | null;
+		30: number | null;
+		60: number | null;
+		62: number | null;
+		63: number | null;
+	};
+	minObservableCash: number;
+	payrollAt: { 30: number | null; 60: number | null };
+	expectedPayroll: number;
+	missedPayments: number;
+	scheduledPayments: number;
+	onTimePayments: number;
+	terminalArrears: boolean;
+	newPrincipalBorrowed: number;
+	refinancedPrincipal: number;
+	operatingIncomeDays31To60: number;
+	totalImportSpend: number;
+	firstPaidOrder: HarborFirstPaidOrder | null;
+	paidStockSalesBounds: HarborPaidStockSalesBound[];
+	productCatalogUnchanged: boolean;
+	unexpectedFreeReceipts: number;
+	upgrade: UpgradeReceipt;
+	debtAdjustedCashAt63: number | null;
+}
+
+/** Secondary attribution used only when the matched control did not upgrade. */
+export interface HarborAttributionExcludingUpgradeDebit {
+	treatmentDebtAdjustedCashPlusDebit: number;
+	controlDebtAdjustedCash: number;
+	delta: number;
+}
+
+/** Paired design §5 verdict for one seed's control/treatment arms. */
+export interface PairVerdict {
+	seed: number;
+	pass: boolean;
+	failures: string[];
+	control: ArmEvidence;
+	treatment: ArmEvidence;
+	/**
+	 * Present only when the control did not actually upgrade: treatment's
+	 * debt-adjusted close-63 cash with its actual 8,000 upgrade debit added
+	 * back, against the control. Secondary attribution, not part of the
+	 * predicate.
+	 */
+	attributionExcludingUpgradeDebit?: HarborAttributionExcludingUpgradeDebit;
+}
+
+/** An arm that cannot participate in a paired verdict. */
+export interface HarborInvalidArm {
+	seed: number;
+	arm: HarborArm;
+	reason: string;
+}
+
+export type HarborJudgmentVerdict = 'PASS' | 'NO-GO' | 'INVALID';
+
+export interface HarborJudgment {
+	verdict: HarborJudgmentVerdict;
+	pairs: PairVerdict[];
+	invalid: HarborInvalidArm[];
+}
+
+/** Pre-registered day-62 upgrade cost (level 1→2, pinned by the spec). */
+const HARBOR_UPGRADE_COST = 8_000;
+const INCOMPLETE_REPORTS_REASON = 'reports are not the complete ordered days 1..63';
+
+function boundKey(storeId: string, productId: ProductId): string {
+	return `${storeId}|${productId}`;
+}
+
+/** Same productIds per store, in order, from the day-1 snapshot to the final state. */
+function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean {
+	const beforeById = new Map(before.stores.map((store) => [store.id, store]));
+	return after.stores.every((store) => {
+		const previous = beforeById.get(store.id);
+		return (
+			previous !== undefined &&
+			previous.products.length === store.products.length &&
+			previous.products.every(
+				(product, index) => product.productId === store.products[index]?.productId
+			)
+		);
+	});
+}
+
+/**
+ * Read one completed arm in a single pass over its native reports (plus the
+ * setup/upgrade receipts): checkpoints, cash boundaries, payroll, repayment
+ * deltas, borrow/refinance sums, import receipts, per-pair paid-stock bounds
+ * and the upgrade receipt. No `measureRun`, no second ledger, no per-debit
+ * ordering — report fields and native finance helpers only.
+ */
+export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
+	const reports = result.game.reports;
+	const reportByDay = new Map(reports.map((report) => [report.day, report]));
+	const reportsComplete =
+		reports.length === HARBOR_RUN_DAYS &&
+		reports.every((report, index) => report.day === index + 1);
+
+	let minObservableCash = Math.min(
+		result.setup.cashAfter,
+		result.upgrade.cashBefore,
+		result.upgrade.cashAfter
+	);
+	let newPrincipalBorrowed = 0;
+	let refinancedPrincipal = 0;
+	let operatingIncomeDays31To60 = 0;
+	let totalImportSpend = 0;
+	let firstPaidOrder: HarborFirstPaidOrder | null = null;
+	let unexpectedFreeReceipts = 0;
+	const bounds = new Map<string, Omit<HarborPaidStockSalesBound, 'lowerBound'>>();
+	for (const storeReceipt of result.setup.stores) {
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			bounds.set(boundKey(storeReceipt.id, productId), {
+				storeId: storeReceipt.id,
+				productId,
+				paidImportUnits: 0,
+				paidImportSpend: 0,
+				openingFreeUnits:
+					storeReceipt.openingLots.find((lot) => lot.productId === productId)?.quantity ?? 0,
+				otherFreeUnits: 0,
+				cumulativeSold: 0
+			});
+		}
+	}
+	for (const report of reports) {
+		minObservableCash = Math.min(
+			minObservableCash,
+			report.cashBefore,
+			report.cashBefore + report.operatingCashFlow,
+			report.cashAfter
+		);
+		if (report.day > 1) newPrincipalBorrowed += report.principalBorrowed;
+		refinancedPrincipal += report.refinancedPrincipal;
+		if (report.day >= 31 && report.day <= 60) {
+			operatingIncomeDays31To60 += report.operatingIncome;
+		}
+		totalImportSpend += report.importSpend;
+		for (const storeReport of report.storeReports) {
+			for (const productReport of storeReport.productReports) {
+				// Native semantics: `importedUnits` arrive paid (`importSpend` is
+				// computed on them); `warehouseUnits` arrive free from the city
+				// warehouse. Any non-paid receipt unit blocks paid provenance.
+				const paid = productReport.importSpend > 0;
+				unexpectedFreeReceipts +=
+					productReport.warehouseUnits + (paid ? 0 : productReport.importedUnits);
+				if (!firstPaidOrder && productReport.importedUnits > 0) {
+					firstPaidOrder = {
+						day: report.day,
+						storeId: storeReport.storeId,
+						productId: productReport.productId,
+						units: productReport.importedUnits,
+						spend: productReport.importSpend
+					};
+				}
+				const bound = bounds.get(boundKey(storeReport.storeId, productReport.productId));
+				if (!bound) continue;
+				bound.cumulativeSold += productReport.unitsSold;
+				if (paid) {
+					bound.paidImportUnits += productReport.importedUnits;
+					bound.paidImportSpend += productReport.importSpend;
+				} else {
+					bound.otherFreeUnits += productReport.importedUnits + productReport.warehouseUnits;
+				}
+			}
+		}
+	}
+	const paidStockSalesBounds = [...bounds.values()].map((bound) => ({
+		...bound,
+		lowerBound: Math.max(0, bound.cumulativeSold - bound.openingFreeUnits - bound.otherFreeUnits)
+	}));
+	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
+	const report63 = reportByDay.get(HARBOR_RUN_DAYS);
+	return {
+		reportsComplete,
+		cashAt: {
+			7: reportByDay.get(7)?.cashAfter ?? null,
+			30: reportByDay.get(30)?.cashAfter ?? null,
+			60: reportByDay.get(60)?.cashAfter ?? null,
+			62: reportByDay.get(62)?.cashAfter ?? null,
+			63: report63?.cashAfter ?? null
+		},
+		minObservableCash,
+		payrollAt: {
+			30: reportByDay.get(30)?.payrollCost ?? null,
+			60: reportByDay.get(60)?.payrollCost ?? null
+		},
+		expectedPayroll: result.setup.monthlyPayroll,
+		missedPayments:
+			endHistory.missedPaymentCount - result.setup.repaymentHistory.missedPaymentCount,
+		scheduledPayments:
+			endHistory.scheduledPaymentCount - result.setup.repaymentHistory.scheduledPaymentCount,
+		onTimePayments:
+			endHistory.onTimePaymentCount - result.setup.repaymentHistory.onTimePaymentCount,
+		terminalArrears: result.game.finance.loans.some(hasLoanArrears),
+		newPrincipalBorrowed,
+		refinancedPrincipal,
+		operatingIncomeDays31To60,
+		totalImportSpend,
+		firstPaidOrder,
+		paidStockSalesBounds,
+		productCatalogUnchanged: catalogUnchangedAcrossRun(result.day1, result.game),
+		unexpectedFreeReceipts,
+		upgrade: result.upgrade,
+		debtAdjustedCashAt63:
+			report63 === undefined ? null : report63.cashAfter - getTotalAmountDue(result.game)
+	};
+}
+
+/**
+ * Pre-registered design §5 verdict for one seed's matched pair, judged on the
+ * treatment arm against the control. Control-side economic failure is valid
+ * evidence, never an invalid result; never tuned from observed outcomes.
+ */
+export function harborSelfFundingVerdict(
+	controlArm: HarborCompleteArm,
+	treatmentArm: HarborCompleteArm
+): PairVerdict {
+	if (controlArm.seed !== treatmentArm.seed) {
+		throw new Error(`verdict pair seeds differ: ${controlArm.seed} vs ${treatmentArm.seed}`);
+	}
+	const control = summarizeHarborArm(controlArm);
+	const treatment = summarizeHarborArm(treatmentArm);
+	const failures: string[] = [];
+
+	// §5 preamble + criterion 1: inventory lever, payroll, cash, debt service.
+	if (!treatment.reportsComplete) failures.push(INCOMPLETE_REPORTS_REASON);
+	for (const bound of treatment.paidStockSalesBounds) {
+		if (bound.paidImportUnits <= 0) {
+			failures.push(
+				`store ${bound.storeId} ${bound.productId} has no paid import receipts (paidImportUnits ${bound.paidImportUnits})`
+			);
+		}
+		if (bound.lowerBound <= 0) {
+			failures.push(
+				`store ${bound.storeId} ${bound.productId} paid-stock sales lower bound is ${bound.lowerBound}`
+			);
+		}
+	}
+	for (const day of [30, 60] as const) {
+		const actual = treatment.payrollAt[day];
+		if (actual !== treatment.expectedPayroll) {
+			failures.push(
+				`payroll at close ${day} was ${formatMoneyOrNull(actual)}, expected full ${formatMoney(treatment.expectedPayroll)}`
+			);
+		}
+	}
+	if (treatment.minObservableCash < 0) {
+		failures.push(`negative observable cash: minimum ${formatMoney(treatment.minObservableCash)}`);
+	}
+	if (treatment.missedPayments !== 0) {
+		failures.push(`${treatment.missedPayments} missed scheduled installment(s) since setup`);
+	}
+	if (treatment.terminalArrears) failures.push('terminal loan arrears');
+	if (treatment.newPrincipalBorrowed !== 0) {
+		failures.push(`new principal borrowed: ${formatMoney(treatment.newPrincipalBorrowed)}`);
+	}
+	if (treatment.refinancedPrincipal !== 0) {
+		failures.push(`refinanced principal: ${formatMoney(treatment.refinancedPrincipal)}`);
+	}
+	if (treatment.unexpectedFreeReceipts !== 0) {
+		failures.push(
+			`${formatMoney(treatment.unexpectedFreeReceipts)} unexpected free receipt unit(s) (warehouse or non-paid)`
+		);
+	}
+	if (!treatment.productCatalogUnchanged) {
+		failures.push('store product catalog changed across the upgrade');
+	}
+
+	// §5 criterion 2: the real day-62 upgrade, and non-negative cash at close 63.
+	const upgrade = treatment.upgrade;
+	if (!upgrade.ok) {
+		failures.push('day-62 upgrade was rejected');
+	} else if (!upgrade.changed) {
+		failures.push('day-62 upgrade was an accepted no-op');
+	} else {
+		if (upgrade.levelBefore !== 1 || upgrade.levelAfter !== 2) {
+			failures.push(
+				`day-62 upgrade moved level ${upgrade.levelBefore}→${upgrade.levelAfter}, expected 1→2`
+			);
+		}
+		const debit = upgrade.cashBefore - upgrade.cashAfter;
+		if (debit !== HARBOR_UPGRADE_COST) {
+			failures.push(
+				`day-62 upgrade debit was ${formatMoney(debit)}, expected exactly ${formatMoney(HARBOR_UPGRADE_COST)}`
+			);
+		}
+	}
+	if (treatment.cashAt[63] === null || treatment.cashAt[63] < 0) {
+		failures.push(`cash at close 63 must be ≥ 0, got ${formatMoneyOrNull(treatment.cashAt[63])}`);
+	}
+
+	// §5 criterion 3: positive contribution, strictly above the matched control.
+	if (!(treatment.operatingIncomeDays31To60 > 0)) {
+		failures.push(
+			`days 31-60 operating income ${formatMoney(treatment.operatingIncomeDays31To60)} is not positive`
+		);
+	}
+	if (!(treatment.operatingIncomeDays31To60 > control.operatingIncomeDays31To60)) {
+		failures.push(
+			`days 31-60 operating income ${formatMoney(treatment.operatingIncomeDays31To60)} is not above control ${formatMoney(control.operatingIncomeDays31To60)}`
+		);
+	}
+	if (
+		treatment.debtAdjustedCashAt63 === null ||
+		control.debtAdjustedCashAt63 === null ||
+		!(treatment.debtAdjustedCashAt63 > control.debtAdjustedCashAt63)
+	) {
+		failures.push(
+			`debt-adjusted cash at 63 (${formatMoneyOrNull(treatment.debtAdjustedCashAt63)}) is not above control (${formatMoneyOrNull(control.debtAdjustedCashAt63)})`
+		);
+	}
+
+	const pair: PairVerdict = {
+		seed: controlArm.seed,
+		pass: failures.length === 0,
+		failures,
+		control,
+		treatment
+	};
+	if (
+		!control.upgrade.changed &&
+		treatment.debtAdjustedCashAt63 !== null &&
+		control.debtAdjustedCashAt63 !== null
+	) {
+		const treatmentAdjusted = treatment.debtAdjustedCashAt63 + HARBOR_UPGRADE_COST;
+		pair.attributionExcludingUpgradeDebit = {
+			treatmentDebtAdjustedCashPlusDebit: treatmentAdjusted,
+			controlDebtAdjustedCash: control.debtAdjustedCashAt63,
+			delta: treatmentAdjusted - control.debtAdjustedCashAt63
+		};
+	}
+	return pair;
+}
+
+/**
+ * Judge the fixed matrix: PASS only if BOTH seeds' pairs pass; NO-GO when
+ * every arm completed with complete reports and any treatment predicate
+ * fails; INVALID if any arm is invalid or its reports are incomplete (never
+ * PASS). A complete but economically failing control is valid evidence.
+ */
+export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
+	const invalid: HarborInvalidArm[] = [];
+	const completeBySeed = new Map<number, Map<HarborArm, HarborCompleteArm>>();
+	for (const result of arms) {
+		if (result.status === 'invalid') {
+			invalid.push({ seed: result.seed, arm: result.arm, reason: result.reason });
+			continue;
+		}
+		if (!summarizeHarborArm(result).reportsComplete) {
+			invalid.push({
+				seed: result.seed,
+				arm: result.arm,
+				reason: INCOMPLETE_REPORTS_REASON
+			});
+			continue;
+		}
+		const byArm = completeBySeed.get(result.seed) ?? new Map<HarborArm, HarborCompleteArm>();
+		byArm.set(result.arm, result);
+		completeBySeed.set(result.seed, byArm);
+	}
+	const pairs: PairVerdict[] = [];
+	for (const seed of HARBOR_SEEDS) {
+		const byArm = completeBySeed.get(seed);
+		const control = byArm?.get('control');
+		const treatment = byArm?.get('treatment');
+		if (control && treatment) pairs.push(harborSelfFundingVerdict(control, treatment));
+	}
+	const allSeedsPass = HARBOR_SEEDS.every((seed) =>
+		pairs.some((pair) => pair.seed === seed && pair.pass)
+	);
+	return {
+		verdict: invalid.length > 0 ? 'INVALID' : allSeedsPass ? 'PASS' : 'NO-GO',
+		pairs,
+		invalid
+	};
+}
+
+/** Deterministic money rendering (integers; the engine reports whole units). */
+function formatMoney(value: number): string {
+	return Math.round(value).toLocaleString('en-US');
+}
+
+function formatMoneyOrNull(value: number | null): string {
+	return value === null ? '—' : formatMoney(value);
+}
+
+function formatSignedDelta(value: number): string {
+	const rounded = Math.round(value);
+	return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}`;
+}
+
+function formatDeltaOrMissing(value: number | null, baseline: number | null): string {
+	return value === null || baseline === null ? '—' : formatSignedDelta(value - baseline);
+}
+
+function invalidRow(cells: string[], columns: number, reason: string): string[] {
+	return [...cells, ...Array<string>(columns - cells.length - 1).fill('—'), reason];
+}
+
+function evidenceRow(
+	seed: number,
+	arm: HarborArm,
+	pair: PairVerdict,
+	evidence: ArmEvidence
+): string[] {
+	const isControl = arm === 'control';
+	const firstPaid = evidence.firstPaidOrder
+		? `d${evidence.firstPaidOrder.day} ${evidence.firstPaidOrder.storeId}×${evidence.firstPaidOrder.productId} ${evidence.firstPaidOrder.units}u ${formatMoney(evidence.firstPaidOrder.spend)}`
+		: 'none';
+	const upgrade = evidence.upgrade;
+	const upgradeCell = `${upgrade.ok ? 'ok' : 'REJECTED'} · ${upgrade.changed ? 'changed' : 'no-op'} · L${upgrade.levelBefore}→L${upgrade.levelAfter} · cash ${formatMoney(upgrade.cashBefore)}→${formatMoney(upgrade.cashAfter)} · debit ${formatMoney(upgrade.cashBefore - upgrade.cashAfter)}`;
+	return [
+		String(seed),
+		arm,
+		pair.pass ? 'pass' : 'FAIL',
+		formatMoneyOrNull(evidence.cashAt[7]),
+		formatMoneyOrNull(evidence.cashAt[30]),
+		formatMoneyOrNull(evidence.cashAt[60]),
+		formatMoneyOrNull(evidence.cashAt[62]),
+		formatMoneyOrNull(evidence.cashAt[63]),
+		formatMoney(evidence.minObservableCash),
+		firstPaid,
+		formatMoney(evidence.totalImportSpend),
+		...evidence.paidStockSalesBounds.map(
+			(bound) => `${bound.storeId}×${bound.productId}: ${bound.lowerBound}`
+		),
+		formatMoneyOrNull(evidence.payrollAt[30]),
+		formatMoneyOrNull(evidence.payrollAt[60]),
+		formatMoney(evidence.expectedPayroll),
+		String(evidence.missedPayments),
+		evidence.terminalArrears ? 'YES' : 'no',
+		`${formatMoney(evidence.newPrincipalBorrowed)}/${formatMoney(evidence.refinancedPrincipal)}`,
+		`${formatMoney(evidence.operatingIncomeDays31To60)} (${isControl ? 'control' : formatSignedDelta(evidence.operatingIncomeDays31To60 - pair.control.operatingIncomeDays31To60)})`,
+		upgradeCell,
+		`${formatMoneyOrNull(evidence.debtAdjustedCashAt63)} (${isControl ? 'control' : formatDeltaOrMissing(evidence.debtAdjustedCashAt63, pair.control.debtAdjustedCashAt63)})`,
+		''
+	];
+}
+
+/**
+ * Deterministic Markdown verdict table: one row per arm in the fixed matrix
+ * order, invalid arms as a row carrying their reason. No timings, no host
+ * paths.
+ */
+export function formatHarborSelfFundingTable(judged: HarborJudgment): string {
+	const header = [
+		'seed',
+		'arm',
+		'pair verdict',
+		'cash 7',
+		'cash 30',
+		'cash 60',
+		'cash 62',
+		'cash 63',
+		'min cash',
+		'first paid order',
+		'total import spend',
+		'paid bound s1×water',
+		'paid bound s1×snacks',
+		'paid bound s2×water',
+		'paid bound s2×snacks',
+		'payroll 30',
+		'payroll 60',
+		'payroll expected',
+		'missed payments',
+		'terminal arrears',
+		'new borrow/refi',
+		'op income 31-60 (Δ control)',
+		'upgrade ok·changed·level·cash·debit',
+		'debt-adj cash 63 (Δ control)',
+		'reason'
+	];
+	const rows: string[][] = [header, header.map(() => '---')];
+	for (const seed of HARBOR_SEEDS) {
+		for (const arm of ['control', 'treatment'] as const) {
+			const invalidEntry = judged.invalid.find((entry) => entry.seed === seed && entry.arm === arm);
+			const pair = judged.pairs.find((candidate) => candidate.seed === seed);
+			const evidence = pair && (arm === 'control' ? pair.control : pair.treatment);
+			rows.push(
+				invalidEntry
+					? invalidRow([String(seed), arm, 'INVALID'], header.length, invalidEntry.reason)
+					: pair && evidence
+						? evidenceRow(seed, arm, pair, evidence)
+						: invalidRow([String(seed), arm, '(unjudged)'], header.length, '—')
+			);
+		}
+	}
+	return rows.map((row) => `| ${row.join(' | ')} |`).join('\n');
+}
+
+/**
+ * CLI entrypoint: run the fixed four-arm matrix, judge it, print the
+ * deterministic verdict table. Exit 0 for PASS or NO-GO (complete, valid
+ * evidence — an economic NO-GO is a valid result); exit 1 with explicit
+ * reasons for incomplete/invalid evidence.
+ */
+export function main(argv: readonly string[]): number {
+	// No flags: the matrix, predicate and table are fully pre-registered.
+	void argv;
+	const judged = judgeHarborSelfFunding(runHarborSelfFundingMatrix());
+	console.log(formatHarborSelfFundingTable(judged));
+	if (judged.verdict === 'INVALID') {
+		for (const entry of judged.invalid) {
+			console.error(
+				`harbor-self-funding INVALID: seed ${entry.seed} arm ${entry.arm}: ${entry.reason}`
+			);
+		}
+		return 1;
+	}
+	return 0;
+}
+
+if (import.meta.url === (process.argv[1] ? pathToFileURL(process.argv[1]).href : '')) {
+	process.exit(main(process.argv.slice(2)));
 }
