@@ -1,0 +1,494 @@
+/**
+ * HPA-1147 Harbor self-funding diagnostic harness (Task 1). Reusable day-1
+ * setup — open a second Harbor City store through the native open command and
+ * the existing staffing playbook — plus one fixed 63-day `idle` run per
+ * (seed, arm) that records native receipts. The engine stays the sole
+ * authority: every state change goes through `applyGameCommand`; this harness
+ * only records what the natives did.
+ *
+ * Arms share an identical matched start: `control` keeps the founding
+ * inventory targets, `treatment` raises bottled-water and snacks to 450/400
+ * in both stores. A later task layers the pure verdict and the Node CLI on
+ * top of these exports; nothing here prints or decides pass/fail.
+ */
+
+import { getStoreProductStock } from '$lib/game/stock';
+import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
+import type { GameState, ProductId, Store } from '$lib/game/types';
+import { applyGameCommand } from '$lib/scenarios/runtime';
+import {
+	bestExpansionCandidate,
+	createFoundingGame,
+	runBot,
+	runStaffingPlaybook,
+	type BotLedger
+} from './bots';
+
+export type HarborArm = 'control' | 'treatment';
+
+export const HARBOR_SEEDS = [20260503, 20260515] as const;
+
+/** Fixed diagnostic window: native ticks close reports 1..63. */
+const HARBOR_RUN_DAYS = 63;
+/** Both arms unconditionally attempt the founding-store upgrade on this day. */
+const HARBOR_UPGRADE_DAY = 62;
+
+const HARBOR_CITY_ID = 'harbor-city';
+const HARBOR_ARCHETYPE_ID = 'convenience' as const;
+/** Convenience level-1 catalog prefix order: bottled-water, then snacks. */
+const HARBOR_WATER_PRODUCT_ID = 'bottled-water';
+const HARBOR_SNACKS_PRODUCT_ID = 'snacks';
+const HARBOR_TARGET_PRODUCT_IDS = [HARBOR_WATER_PRODUCT_ID, HARBOR_SNACKS_PRODUCT_ID] as const;
+const HARBOR_WATER_TARGET = 450;
+const HARBOR_SNACKS_TARGET = 400;
+
+/** One day-1 opened store's post-setup state, read back through native helpers. */
+export interface HarborStoreSetupReceipt {
+	id: string;
+	tileId: string;
+	level: number;
+	coverage: number;
+	shortage: { manager: number; general: number };
+	openingLots: { productId: ProductId; quantity: number }[];
+}
+
+export interface SetupReceipt {
+	day: number;
+	/** Cash the whole setup moved out (open-command debit plus any other native cash change). */
+	debit: number;
+	cashAfter: number;
+	stores: HarborStoreSetupReceipt[];
+	monthlyPayroll: number;
+	loans: { id: string; purpose: string; remainingPrincipal: number }[];
+	reportsLength: number;
+	industrialBuildings: number;
+	recurringRoutes: number;
+	managerDelegations: number;
+	progressionClaims: number;
+}
+
+export interface UpgradeReceipt {
+	day: number;
+	ok: boolean;
+	changed: boolean;
+	levelBefore: number;
+	levelAfter: number;
+	cashBefore: number;
+	cashAfter: number;
+}
+
+export interface InventoryTargetCommandReceipt {
+	storeId: string;
+	productId: ProductId;
+	reorderThreshold: number;
+	targetStock: number;
+}
+
+export interface TargetsReceipt {
+	commands: InventoryTargetCommandReceipt[];
+}
+
+export type ArmResult =
+	| {
+			status: 'complete';
+			seed: number;
+			arm: HarborArm;
+			game: GameState;
+			setup: SetupReceipt;
+			targets?: TargetsReceipt;
+			upgrade: UpgradeReceipt;
+	  }
+	| { status: 'invalid'; seed: number; arm: HarborArm; reason: string };
+
+export interface GameStateLeafDiff {
+	path: string;
+	control: unknown;
+	treatment: unknown;
+}
+
+function sortStoresById(stores: Store[]): Store[] {
+	return [...stores].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+}
+
+function harborTargetFor(productId: ProductId): number {
+	return productId === HARBOR_WATER_PRODUCT_ID ? HARBOR_WATER_TARGET : HARBOR_SNACKS_TARGET;
+}
+
+/**
+ * Consume a native founded game at day 1: open the best legal Harbor City
+ * expansion tile cash-only, then run the existing staffing playbook over both
+ * stores with a local typed action ledger. Throws a precise reason on any
+ * invalid setup (wrong city, illegal candidate, not fully staffed, unexpected
+ * state) — no fallback tile, no waiting, no day advanced.
+ */
+export function openSecondHarborStore(
+	game: GameState,
+	seed: number
+): { game: GameState; receipt: SetupReceipt } {
+	if (game.day !== 1) {
+		throw new Error(`setup expects a day-1 founded game, got day ${game.day}`);
+	}
+	if (game.stores.length !== 1) {
+		throw new Error(`setup expects the single founding store, got ${game.stores.length} stores`);
+	}
+	const candidate = bestExpansionCandidate(game);
+	if (!candidate) {
+		throw new Error('no legal expansion candidate in any opened retail city');
+	}
+	if (candidate.city.id !== HARBOR_CITY_ID) {
+		throw new Error(
+			`best expansion candidate resolved to city ${candidate.city.id}, not ${HARBOR_CITY_ID}`
+		);
+	}
+	const cashBefore = game.cash;
+	const opened = applyGameCommand(game, {
+		kind: 'openStore',
+		tileId: candidate.tile.id,
+		archetypeId: HARBOR_ARCHETYPE_ID
+	});
+	if (!opened.ok || !opened.changed) {
+		throw new Error(
+			`openStore on tile ${candidate.tile.id} was not applied (ok ${opened.ok}, changed ${opened.changed})`
+		);
+	}
+	// Local typed action ledger: the staffing playbook only records into it;
+	// full coverage is verified against the resulting state below.
+	const ledger: BotLedger = {
+		seed,
+		archetypeId: HARBOR_ARCHETYPE_ID,
+		bot: 'idle',
+		foundingTileId: game.stores[0]!.tileId,
+		foundingCash: game.cash,
+		openings: [],
+		actions: []
+	};
+	const staffed = runStaffingPlaybook(opened.game, ledger, game.day);
+	for (const store of sortStoresById(staffed.stores)) {
+		const summary = summarizeStoreStaffing(staffed, store);
+		if (summary.shortage.manager > 0 || summary.shortage.general > 0) {
+			throw new Error(
+				`store ${store.id} not fully staffed after playbook (manager shortage ${summary.shortage.manager}, general shortage ${summary.shortage.general})`
+			);
+		}
+	}
+	assertPostSetupInvariants(staffed);
+	return { game: staffed, receipt: buildSetupReceipt(cashBefore, staffed) };
+}
+
+function assertPostSetupInvariants(game: GameState): void {
+	if (game.day !== 1) {
+		throw new Error(`setup advanced the day to ${game.day}`);
+	}
+	if (game.reports.length !== 0) {
+		throw new Error(`setup produced ${game.reports.length} reports`);
+	}
+	if (game.stores.length !== 2) {
+		throw new Error(`setup expected exactly 2 stores, got ${game.stores.length}`);
+	}
+	const tileIds = new Set<string>();
+	for (const store of game.stores) {
+		if (store.cityId !== HARBOR_CITY_ID) {
+			throw new Error(`store ${store.id} is in city ${store.cityId}, not ${HARBOR_CITY_ID}`);
+		}
+		if (store.level !== 1) {
+			throw new Error(`store ${store.id} is level ${store.level}, expected 1`);
+		}
+		if (tileIds.has(store.tileId)) {
+			throw new Error(`two stores share tile ${store.tileId}`);
+		}
+		tileIds.add(store.tileId);
+	}
+	if (game.finance.loans.length !== 1) {
+		throw new Error(
+			`expected exactly the one founding loan, got ${game.finance.loans.length} loans`
+		);
+	}
+	if (game.finance.loans[0]!.purpose !== 'founding') {
+		throw new Error(
+			`loan ${game.finance.loans[0]!.id} has purpose ${game.finance.loans[0]!.purpose}, expected founding`
+		);
+	}
+	if (game.industrialBuildings.length !== 0) {
+		throw new Error(`setup built ${game.industrialBuildings.length} industrial buildings`);
+	}
+	if (game.logistics.recurringRoutes.length !== 0) {
+		throw new Error(`setup created ${game.logistics.recurringRoutes.length} recurring routes`);
+	}
+	if (game.managerDelegations.length !== 0) {
+		throw new Error(`setup enabled ${game.managerDelegations.length} manager delegations`);
+	}
+	if (game.progression.claims.length !== 0) {
+		throw new Error(`setup claimed ${game.progression.claims.length} progression tiers`);
+	}
+}
+
+function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
+	return {
+		day: game.day,
+		debit: cashBefore - game.cash,
+		cashAfter: game.cash,
+		stores: sortStoresById(game.stores).map((store) => {
+			const summary = summarizeStoreStaffing(game, store);
+			return {
+				id: store.id,
+				tileId: store.tileId,
+				level: store.level,
+				coverage: summary.coverage,
+				shortage: { ...summary.shortage },
+				openingLots: store.products.map((product) => ({
+					productId: product.productId,
+					quantity: getStoreProductStock(product)
+				}))
+			};
+		}),
+		monthlyPayroll: calculateMonthlyPayroll(game.staff),
+		loans: game.finance.loans.map((loan) => ({
+			id: loan.id,
+			purpose: loan.purpose,
+			remainingPrincipal: loan.remainingPrincipal
+		})),
+		reportsLength: game.reports.length,
+		industrialBuildings: game.industrialBuildings.length,
+		recurringRoutes: game.logistics.recurringRoutes.length,
+		managerDelegations: game.managerDelegations.length,
+		progressionClaims: game.progression.claims.length
+	};
+}
+
+/**
+ * Treatment-only inventory protocol: raise bottled-water and snacks to
+ * 450/400 (reorder threshold = target) in both Harbor stores, preserving all
+ * other state. Throws if any native command is not applied and effective.
+ */
+export function applyHarborStockTargets(game: GameState): GameState {
+	if (game.stores.length !== 2) {
+		throw new Error(`stock targets expect the two Harbor stores, got ${game.stores.length}`);
+	}
+	let next = game;
+	for (const store of sortStoresById(next.stores)) {
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const target = harborTargetFor(productId);
+			const result = applyGameCommand(next, {
+				kind: 'updateStoreInventoryTargets',
+				storeId: store.id,
+				productId,
+				reorderThreshold: target,
+				targetStock: target
+			});
+			if (!result.ok || !result.changed) {
+				throw new Error(
+					`inventory-target command for ${store.id}/${productId} was not applied (ok ${result.ok}, changed ${result.changed})`
+				);
+			}
+			next = result.game;
+		}
+	}
+	return next;
+}
+
+function buildTargetsReceipt(game: GameState): TargetsReceipt {
+	return {
+		commands: sortStoresById(game.stores).flatMap((store) =>
+			HARBOR_TARGET_PRODUCT_IDS.map((productId) => {
+				const target = harborTargetFor(productId);
+				return {
+					storeId: store.id,
+					productId,
+					reorderThreshold: target,
+					targetStock: target
+				};
+			})
+		)
+	};
+}
+
+/** Unconditional day-62 founding-store upgrade attempt, recorded as a receipt. */
+function upgradeFoundingStore(state: GameState): { game: GameState; receipt: UpgradeReceipt } {
+	const foundingStore = sortStoresById(state.stores)[0]!;
+	const result = applyGameCommand(state, { kind: 'upgradeStore', storeId: foundingStore.id });
+	const storeAfter = result.game.stores.find((store) => store.id === foundingStore.id)!;
+	return {
+		game: result.game,
+		receipt: {
+			day: HARBOR_UPGRADE_DAY,
+			ok: result.ok,
+			changed: result.changed,
+			levelBefore: foundingStore.level,
+			levelAfter: storeAfter.level,
+			cashBefore: state.cash,
+			cashAfter: result.game.cash
+		}
+	};
+}
+
+/**
+ * One fixed native run: `runBot('idle', 'convenience', seed, 63, onDay)` —
+ * day 1 runs the setup helper (plus the treatment targets), day 62 issues the
+ * founding-store upgrade unconditionally. A thrown setup/integrity failure is
+ * caught and returned as `{ status: 'invalid', reason }` without ticking.
+ */
+export function runHarborSelfFundingArm(seed: number, arm: HarborArm): ArmResult {
+	try {
+		let setup: SetupReceipt | undefined;
+		let targets: TargetsReceipt | undefined;
+		let upgrade: UpgradeReceipt | undefined;
+		const { game } = runBot('idle', HARBOR_ARCHETYPE_ID, seed, HARBOR_RUN_DAYS, (state, day) => {
+			if (day === 1) {
+				const opened = openSecondHarborStore(state, seed);
+				setup = opened.receipt;
+				let staged = opened.game;
+				if (arm === 'treatment') {
+					staged = applyHarborStockTargets(staged);
+					targets = buildTargetsReceipt(staged);
+				}
+				return staged;
+			}
+			if (day === HARBOR_UPGRADE_DAY) {
+				const attempt = upgradeFoundingStore(state);
+				upgrade = attempt.receipt;
+				return attempt.game;
+			}
+			return state;
+		});
+		if (!setup || !upgrade) {
+			throw new Error('day-1 setup or day-62 upgrade hook did not run');
+		}
+		return {
+			status: 'complete',
+			seed,
+			arm,
+			game,
+			setup,
+			...(targets ? { targets } : {}),
+			upgrade
+		};
+	} catch (error) {
+		return {
+			status: 'invalid',
+			seed,
+			arm,
+			reason: error instanceof Error ? error.message : String(error)
+		};
+	}
+}
+
+/** Both arms of every declared seed, in fixed order, gated by the matched-start check. */
+export function runHarborSelfFundingMatrix(): ArmResult[] {
+	const results: ArmResult[] = [];
+	for (const seed of HARBOR_SEEDS) {
+		const mismatch = findMatchedStartMismatch(seed);
+		if (mismatch) {
+			results.push(
+				{ status: 'invalid', seed, arm: 'control', reason: mismatch },
+				{ status: 'invalid', seed, arm: 'treatment', reason: mismatch }
+			);
+			continue;
+		}
+		results.push(
+			runHarborSelfFundingArm(seed, 'control'),
+			runHarborSelfFundingArm(seed, 'treatment')
+		);
+	}
+	return results;
+}
+
+/**
+ * Deep leaf diff of two game states: walks plain objects/arrays by path and
+ * reports every leaf pair that is not `Object.is`-equal. Paths are
+ * dot-separated keys/indices (`stores.0.products.1.targetStock`).
+ */
+export function diffGameStateLeaves(control: GameState, treatment: GameState): GameStateLeafDiff[] {
+	const diffs: GameStateLeafDiff[] = [];
+	walkLeaves(control, treatment, '', diffs);
+	return diffs;
+}
+
+function walkLeaves(
+	control: unknown,
+	treatment: unknown,
+	path: string,
+	diffs: GameStateLeafDiff[]
+): void {
+	if (isBranch(control) && isBranch(treatment)) {
+		const keys = new Set([...Object.keys(control), ...Object.keys(treatment)]);
+		for (const key of [...keys].sort()) {
+			walkLeaves(
+				(control as Record<string, unknown>)[key],
+				(treatment as Record<string, unknown>)[key],
+				path ? `${path}.${key}` : key,
+				diffs
+			);
+		}
+		return;
+	}
+	if (!Object.is(control, treatment)) {
+		diffs.push({ path, control, treatment });
+	}
+}
+
+function isBranch(value: unknown): value is Record<string, unknown> {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(Array.isArray(value) || value.constructor === Object)
+	);
+}
+
+function resolvePath(root: unknown, path: string): unknown {
+	return path.split('.').reduce<unknown>((node, key) => {
+		if (node === null || typeof node !== 'object') return undefined;
+		return (node as Record<string, unknown>)[key];
+	}, root);
+}
+
+/**
+ * Matched-start gate for the matrix: the only leaves control and treatment
+ * may differ on are the pinned water/snacks threshold/target pairs and the
+ * two stores' derived `stockHealth`. Any other leaf difference fails both of
+ * the seed's arms.
+ */
+function findMatchedStartMismatch(seed: number): string | null {
+	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
+	const control = openSecondHarborStore(founded, seed).game;
+	const treatment = applyHarborStockTargets(openSecondHarborStore(founded, seed).game);
+	for (const diff of diffGameStateLeaves(control, treatment)) {
+		if (!isAllowedMatchedDiff(diff.path, control)) {
+			return `matched-start mismatch at ${diff.path} (control ${stringifyLeaf(
+				diff.control
+			)}, treatment ${stringifyLeaf(diff.treatment)})`;
+		}
+	}
+	return null;
+}
+
+function isAllowedMatchedDiff(path: string, control: GameState): boolean {
+	if (path.endsWith('.stockHealth')) {
+		return isStoreLike(resolvePath(control, parentPath(path)));
+	}
+	if (path.endsWith('.reorderThreshold') || path.endsWith('.targetStock')) {
+		const product = resolvePath(control, parentPath(path));
+		if (typeof product !== 'object' || product === null) return false;
+		const productId = (product as { productId?: unknown }).productId;
+		return (
+			typeof productId === 'string' &&
+			(HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(productId)
+		);
+	}
+	return false;
+}
+
+function parentPath(path: string): string {
+	return path.slice(0, path.lastIndexOf('.'));
+}
+
+function isStoreLike(value: unknown): boolean {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		typeof (value as { products?: unknown }).products !== 'undefined'
+	);
+}
+
+function stringifyLeaf(value: unknown): string {
+	return JSON.stringify(value) ?? String(value);
+}
