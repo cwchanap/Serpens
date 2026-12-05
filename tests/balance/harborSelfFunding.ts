@@ -843,12 +843,16 @@ export interface ArmEvidence {
 	paidStockSalesBounds: HarborPaidStockSalesBound[];
 	productCatalogUnchanged: boolean;
 	unexpectedFreeReceipts: number;
-	/** Report SKUs (formatted `store×product`) for setup stores outside the pinned four pairs. */
+	/**
+	 * Report rows outside the pinned four pairs: `store/product` for an
+	 * unexpected SKU on a setup store, `store/*` for a whole store row that is
+	 * not a setup store.
+	 */
 	unexpectedSkus: string[];
 	/**
-	 * Evidence-level defects (missing setup store receipts or opening lots)
-	 * that make the arm uninterpretable — invalid evidence, never a substituted
-	 * zero.
+	 * Evidence-level defects (missing setup/upgrade receipts, wrong store
+	 * count, duplicate store ids, missing opening lots) that make the arm
+	 * uninterpretable — invalid evidence, never a throw or a substituted zero.
 	 */
 	invalidReasons: string[];
 	upgrade: UpgradeReceipt;
@@ -934,15 +938,33 @@ function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean
 export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	const reports = result.game.reports;
 	const invalidReasons: string[] = [];
-	// The pinned four: each setup store × {water, snacks}, keyed by the store
-	// ids and opening lots recorded in the setup receipt. A missing store
-	// receipt or opening lot is invalid evidence — never a substituted zero
-	// that would inflate the paid-sales bound.
-	if (result.setup.stores.length !== 2) {
-		invalidReasons.push(`setup receipt lists ${result.setup.stores.length} store(s), expected 2`);
+	// Runtime presence guard: the complete variant types both receipts as
+	// required, so only a forged/mutated object can lack one. Record invalid
+	// evidence instead of dereferencing into a throw.
+	const setup = result.setup as SetupReceipt | undefined;
+	const upgrade = result.upgrade as UpgradeReceipt | undefined;
+	if (!setup) invalidReasons.push('missing setup receipt');
+	if (!upgrade) invalidReasons.push('missing upgrade receipt');
+	const setupStores = setup?.stores ?? [];
+	// The pinned bounds need exactly two DISTINCT store receipts: duplicate
+	// rows would collapse the four (store, SKU) keys into fewer.
+	if (setup) {
+		if (setupStores.length !== 2) {
+			invalidReasons.push(`setup receipt lists ${setupStores.length} store(s), expected 2`);
+		}
+		const storeIds = setupStores.map((store) => store.id);
+		if (new Set(storeIds).size !== 2) {
+			invalidReasons.push(
+				`setup receipt does not carry two distinct store ids: [${storeIds.join(', ')}]`
+			);
+		}
 	}
+	// The pinned four: each setup store × {water, snacks}, keyed by the store
+	// ids and opening lots recorded in the setup receipt. A missing opening
+	// lot is invalid evidence — never a substituted zero that would inflate
+	// the paid-sales bound.
 	const bounds = new Map<string, Omit<HarborPaidStockSalesBound, 'lowerBound'>>();
-	for (const storeReceipt of result.setup.stores) {
+	for (const storeReceipt of setupStores) {
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
 			const lot = storeReceipt.openingLots.find((entry) => entry.productId === productId);
 			if (!lot) {
@@ -963,9 +985,9 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	}
 	let reportsOrdered = true;
 	let minObservableCash = Math.min(
-		result.setup.cashAfter,
-		result.upgrade.cashBefore,
-		result.upgrade.cashAfter
+		setup?.cashAfter ?? Number.POSITIVE_INFINITY,
+		upgrade?.cashBefore ?? Number.POSITIVE_INFINITY,
+		upgrade?.cashAfter ?? Number.POSITIVE_INFINITY
 	);
 	const cashAt: ArmEvidence['cashAt'] = { 7: null, 30: null, 60: null, 62: null, 63: null };
 	const payrollAt: ArmEvidence['payrollAt'] = { 30: null, 60: null };
@@ -1027,9 +1049,13 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 				}
 				const bound = bounds.get(boundKey(storeReport.storeId, productReport.productId));
 				if (!bound) {
-					if (result.setup.stores.some((store) => store.id === storeReport.storeId)) {
-						unexpectedSkus.add(`${storeReport.storeId}×${productReport.productId}`);
-					}
+					// Unexpected rows are never folded into a bound: an unexpected SKU
+					// on a setup store, or a whole store row that is not a setup store.
+					unexpectedSkus.add(
+						setupStores.some((store) => store.id === storeReport.storeId)
+							? `${storeReport.storeId}/${productReport.productId}`
+							: `${storeReport.storeId}/*`
+					);
 					continue;
 				}
 				bound.cumulativeSold += productReport.unitsSold;
@@ -1056,13 +1082,16 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		cashAt,
 		minObservableCash,
 		payrollAt,
-		expectedPayroll: result.setup.monthlyPayroll,
+		// Receipt-derived fields substitute only neutral placeholders when the
+		// receipt itself is missing — the evidence is invalid then and the
+		// predicate never runs on it.
+		expectedPayroll: setup?.monthlyPayroll ?? 0,
 		missedPayments:
-			endHistory.missedPaymentCount - result.setup.repaymentHistory.missedPaymentCount,
+			endHistory.missedPaymentCount - (setup?.repaymentHistory.missedPaymentCount ?? 0),
 		scheduledPayments:
-			endHistory.scheduledPaymentCount - result.setup.repaymentHistory.scheduledPaymentCount,
+			endHistory.scheduledPaymentCount - (setup?.repaymentHistory.scheduledPaymentCount ?? 0),
 		onTimePayments:
-			endHistory.onTimePaymentCount - result.setup.repaymentHistory.onTimePaymentCount,
+			endHistory.onTimePaymentCount - (setup?.repaymentHistory.onTimePaymentCount ?? 0),
 		scheduledPaymentsAtEnd: endHistory.scheduledPaymentCount,
 		onTimePaymentsAtEnd: endHistory.onTimePaymentCount,
 		terminalArrears: result.game.finance.loans.some(hasLoanArrears),
@@ -1082,38 +1111,17 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 }
 
 /**
- * Matched-setup integrity: the two arms' setup receipts must agree on store
- * ids/tiles/levels, monthly payroll, loans, and cash/debit — a difference
- * means the arms are not matched and the comparison is invalid evidence.
+ * Matched-setup integrity: the two arms' setup receipts are identical by
+ * construction (same debit, cash, stores incl. staffing and opening lots,
+ * payroll, loans, finance observations) — a difference in ANY leaf means the
+ * arms are not matched and the comparison is invalid evidence. Reuses the
+ * strict Task 1 comparator.
  */
 function matchedSetupReceiptReasons(control: SetupReceipt, treatment: SetupReceipt): string[] {
-	const reasons: string[] = [];
-	if (control.cashAfter !== treatment.cashAfter) {
-		reasons.push(
-			`setup cashAfter differs: ${formatMoney(control.cashAfter)} vs ${formatMoney(treatment.cashAfter)}`
-		);
-	}
-	if (control.debit !== treatment.debit) {
-		reasons.push(
-			`setup debit differs: ${formatMoney(control.debit)} vs ${formatMoney(treatment.debit)}`
-		);
-	}
-	if (control.monthlyPayroll !== treatment.monthlyPayroll) {
-		reasons.push(
-			`setup monthlyPayroll differs: ${formatMoney(control.monthlyPayroll)} vs ${formatMoney(treatment.monthlyPayroll)}`
-		);
-	}
-	const describeStores = (receipt: SetupReceipt) =>
-		receipt.stores.map((store) => `${store.id}@${store.tileId}L${store.level}`).join(', ');
-	if (describeStores(control) !== describeStores(treatment)) {
-		reasons.push(`setup stores differ: ${describeStores(control)} vs ${describeStores(treatment)}`);
-	}
-	if (JSON.stringify(control.loans) !== JSON.stringify(treatment.loans)) {
-		reasons.push(
-			`setup loans differ: ${JSON.stringify(control.loans)} vs ${JSON.stringify(treatment.loans)}`
-		);
-	}
-	return reasons;
+	return diffGameStateLeaves(
+		control as unknown as GameState,
+		treatment as unknown as GameState
+	).map((diff) => `unmatched setup: ${diff.path}`);
 }
 
 /** The treatment bounds must be exactly the pinned four (store, SKU) pairs from the setup receipt. */
@@ -1134,31 +1142,31 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
 	];
 }
 
-/** Arm evidences the judge already folded once and hands back to the verdict. */
-export interface HarborVerdictEvidence {
-	control: ArmEvidence;
-	treatment: ArmEvidence;
-}
-
 /**
  * Pre-registered design §5 verdict for one seed's matched pair, judged on the
  * treatment arm against the control. Control-side economic failure is valid
  * evidence, never an invalid result; never tuned from observed outcomes.
  *
+ * Each arm is summarized internally, exactly once per pair call (every arm
+ * belongs to exactly one pair, so the judge calling this per pair keeps the
+ * one-small-pass rule): callers hand in the completed arms, never detached
+ * summaries — a test that needs a missing report or a mutated field mutates
+ * the arm itself.
+ *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
  * same seed, complete reports, no unauthorized borrow/refinance on either
- * side, both upgrade receipts present, matched setup receipts, and the four
- * bounds pinned to the setup receipts. Any violation returns an INVALID pair
- * (explicit `invalidReasons`, no predicate run) — never a NO-GO. Pass the
- * judge's once-folded evidences via `precomputed` to avoid re-summarizing.
+ * side, both receipts present (a forged/mutated arm without one is INVALID
+ * via `missing setup receipt` / `missing upgrade receipt`, never a throw),
+ * matched setup receipts, and the four bounds pinned to the setup receipts.
+ * Any violation returns an INVALID pair (explicit `invalidReasons`, no
+ * predicate run) — never a NO-GO.
  */
 export function harborSelfFundingVerdict(
 	controlArm: HarborCompleteArm,
-	treatmentArm: HarborCompleteArm,
-	precomputed?: HarborVerdictEvidence
+	treatmentArm: HarborCompleteArm
 ): PairVerdict {
-	const control = precomputed?.control ?? summarizeHarborArm(controlArm);
-	const treatment = precomputed?.treatment ?? summarizeHarborArm(treatmentArm);
+	const control = summarizeHarborArm(controlArm);
+	const treatment = summarizeHarborArm(treatmentArm);
 	const invalidReasons: string[] = [];
 
 	// Evidence validity — both arms, before any comparison.
@@ -1171,8 +1179,6 @@ export function harborSelfFundingVerdict(
 	if (controlArm.seed !== treatmentArm.seed) {
 		invalidReasons.push(`pair seeds differ: ${controlArm.seed} vs ${treatmentArm.seed}`);
 	}
-	if (!controlArm.upgrade) invalidReasons.push('control arm upgrade receipt missing');
-	if (!treatmentArm.upgrade) invalidReasons.push('treatment arm upgrade receipt missing');
 	for (const [role, evidence] of [
 		['control', control],
 		['treatment', treatment]
@@ -1194,8 +1200,12 @@ export function harborSelfFundingVerdict(
 			invalidReasons.push(`${role} arm: ${reason}`);
 		}
 	}
-	invalidReasons.push(...matchedSetupReceiptReasons(controlArm.setup, treatmentArm.setup));
-	invalidReasons.push(...pinnedBoundsReasons(controlArm.setup, treatment.paidStockSalesBounds));
+	// Receipt-level comparisons need both setup receipts; a missing receipt is
+	// already recorded per arm by the summarize presence guard above.
+	if (controlArm.setup && treatmentArm.setup) {
+		invalidReasons.push(...matchedSetupReceiptReasons(controlArm.setup, treatmentArm.setup));
+		invalidReasons.push(...pinnedBoundsReasons(controlArm.setup, treatment.paidStockSalesBounds));
+	}
 	if (invalidReasons.length > 0) {
 		return {
 			seed: controlArm.seed,
@@ -1333,28 +1343,34 @@ function slotKey(seed: number, arm: HarborArm): string {
 
 /**
  * Judge the fixed matrix, which must contain EXACTLY one arm for each of the
- * four fixed slots (HARBOR_SEEDS × control/treatment): a missing slot, a
- * duplicate, or an unknown seed/arm is INVALID, listing the slot(s). Each
- * completed arm is summarized ONCE; the folded `ArmEvidence` is reused for
- * both validity and predicate. Unauthorized borrow/refinance in either arm of
- * a pair is INVALID (not an economic failure). PASS only if BOTH seeds' pairs
- * pass; NO-GO when the evidence is complete and valid but a treatment
- * predicate fails. A complete but economically failing control is valid
- * evidence.
+ * four fixed slots (HARBOR_SEEDS × control/treatment). EVERY submitted arm —
+ * complete AND invalid-status alike — counts toward its slot: an unknown
+ * seed/arm, a slot with no arm, or a slot with more than one arm (even when
+ * one of them is invalid-status) is INVALID, listing the slot; each
+ * invalid-status arm also reports its own reason. Each surviving completed
+ * arm is summarized once for slot-level validity, and each pair is then
+ * judged by `harborSelfFundingVerdict` (which folds each arm once more per
+ * pair — every arm belongs to exactly one pair). Unauthorized borrow/refi in
+ * either arm of a pair is INVALID (not an economic failure). PASS only if
+ * BOTH seeds' pairs pass; NO-GO when the evidence is complete and valid but a
+ * treatment predicate fails. A complete but economically failing control is
+ * valid evidence.
  */
 export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 	const invalid: HarborInvalidArm[] = [];
 	const flagged = new Set<string>();
 	const armBySlot = new Map<string, HarborCompleteArm>();
-	const evidenceBySlot = new Map<string, ArmEvidence>();
 	const known = new Set<string>(
 		HARBOR_SEEDS.flatMap((seed) => [slotKey(seed, 'control'), slotKey(seed, 'treatment')])
 	);
-	const slotCounts = new Map<string, number>();
 	const flagSlot = (seed: number, arm: HarborArm, reason: string): void => {
 		invalid.push({ seed, arm, reason });
 		flagged.add(slotKey(seed, arm));
 	};
+	// Count EVERY arm per fixed slot first — complete and invalid-status
+	// alike: a valid arm must not silently fill a slot that also carries an
+	// invalid or duplicate one.
+	const slotArms = new Map<string, ArmResult[]>();
 	for (const result of arms) {
 		const key = slotKey(result.seed, result.arm);
 		if (!known.has(key)) {
@@ -1365,32 +1381,43 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 			);
 			continue;
 		}
-		if (result.status === 'invalid') {
-			flagSlot(result.seed, result.arm, result.reason);
-			continue;
+		const bucket = slotArms.get(key);
+		if (bucket) bucket.push(result);
+		else slotArms.set(key, [result]);
+	}
+	for (const seed of HARBOR_SEEDS) {
+		for (const arm of ['control', 'treatment'] as const) {
+			const key = slotKey(seed, arm);
+			const bucket = slotArms.get(key) ?? [];
+			if (bucket.length === 0) {
+				flagSlot(seed, arm, `missing matrix slot: no arm for seed ${seed} arm ${arm}`);
+				continue;
+			}
+			if (bucket.length > 1) {
+				flagSlot(seed, arm, `duplicate matrix slot: seed ${seed} arm ${arm}`);
+			}
+			// An invalid-status arm always reports its own reason, duplicate or not.
+			const hasInvalidStatus = bucket.some((result) => result.status === 'invalid');
+			for (const result of bucket) {
+				if (result.status === 'invalid') flagSlot(seed, arm, result.reason);
+			}
+			if (bucket.length !== 1 || hasInvalidStatus) continue;
+			// The single bucket entry is complete here (invalid-status arms were
+			// handled above).
+			const complete = bucket.find(
+				(candidate): candidate is HarborCompleteArm => candidate.status === 'complete'
+			)!;
+			const evidence = summarizeHarborArm(complete); // slot-level validity, one fold per arm
+			if (!evidence.reportsComplete) {
+				flagSlot(seed, arm, INCOMPLETE_REPORTS_REASON);
+				continue;
+			}
+			if (evidence.invalidReasons.length > 0) {
+				flagSlot(seed, arm, evidence.invalidReasons.join('; '));
+				continue;
+			}
+			armBySlot.set(key, complete);
 		}
-		const count = (slotCounts.get(key) ?? 0) + 1;
-		slotCounts.set(key, count);
-		if (count === 2) {
-			flagSlot(
-				result.seed,
-				result.arm,
-				`duplicate matrix slot: more than one arm for seed ${result.seed} arm ${result.arm}`
-			);
-			continue;
-		}
-		if (count > 2) continue; // slot already flagged by the first duplicate
-		const evidence = summarizeHarborArm(result); // one fold per arm, reused below
-		if (!evidence.reportsComplete) {
-			flagSlot(result.seed, result.arm, INCOMPLETE_REPORTS_REASON);
-			continue;
-		}
-		if (evidence.invalidReasons.length > 0) {
-			flagSlot(result.seed, result.arm, evidence.invalidReasons.join('; '));
-			continue;
-		}
-		armBySlot.set(key, result);
-		evidenceBySlot.set(key, evidence);
 	}
 	const pairs: PairVerdict[] = [];
 	for (const seed of HARBOR_SEEDS) {
@@ -1399,25 +1426,12 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 		if (flagged.has(controlKey) || flagged.has(treatmentKey)) continue;
 		const control = armBySlot.get(controlKey);
 		const treatment = armBySlot.get(treatmentKey);
-		const controlEvidence = evidenceBySlot.get(controlKey);
-		const treatmentEvidence = evidenceBySlot.get(treatmentKey);
-		if (!control || !treatment || !controlEvidence || !treatmentEvidence) continue;
-		const pair = harborSelfFundingVerdict(control, treatment, {
-			control: controlEvidence,
-			treatment: treatmentEvidence
-		});
+		if (!control || !treatment) continue;
+		const pair = harborSelfFundingVerdict(control, treatment);
 		pairs.push(pair);
 		if (pair.invalidReasons.length > 0) {
 			for (const arm of ['control', 'treatment'] as const) {
 				flagSlot(seed, arm, pair.invalidReasons.join('; '));
-			}
-		}
-	}
-	for (const seed of HARBOR_SEEDS) {
-		for (const arm of ['control', 'treatment'] as const) {
-			const key = slotKey(seed, arm);
-			if (!flagged.has(key) && !armBySlot.has(key)) {
-				flagSlot(seed, arm, `missing matrix slot: no arm for seed ${seed} arm ${arm}`);
 			}
 		}
 	}
