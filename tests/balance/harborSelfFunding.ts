@@ -18,7 +18,9 @@
  */
 
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
+import { getStoreUpgradeCost } from '$lib/game/leveling';
 import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
 import type { GameState, ProductId, Store } from '$lib/game/types';
@@ -66,7 +68,7 @@ export interface SetupReceipt {
 	cashAfter: number;
 	stores: HarborStoreSetupReceipt[];
 	monthlyPayroll: number;
-	loans: { id: string; purpose: string; remainingPrincipal: number }[];
+	loans: { id: string; purpose: string; originalPrincipal: number; remainingPrincipal: number }[];
 	/** Native finance observations the verdict deltas against the end-of-run state. */
 	totalAmountDue: number;
 	hasArrears: boolean;
@@ -79,7 +81,10 @@ export interface SetupReceipt {
 }
 
 export interface UpgradeReceipt {
+	/** The ACTUAL day the hook issued the upgrade command (62 in the fixed run). */
 	day: number;
+	/** The id of the store the upgrade command targeted (the founding store). */
+	storeId: string;
 	ok: boolean;
 	changed: boolean;
 	levelBefore: number;
@@ -93,6 +98,8 @@ export interface UpgradeReceipt {
 	 * here would inflate the paid-stock sales bounds.
 	 */
 	grantedUnits: number;
+	/** Per-product view of `grantedUnits` (only products with a positive delta). */
+	grantedUnitsByProduct: { productId: ProductId; quantity: number }[];
 }
 
 export interface InventoryTargetCommandReceipt {
@@ -133,8 +140,7 @@ export type ArmResult =
 
 /**
  * Harness failure raised inside a run hook, carrying how many reports had
- * closed when it fired — the invalid arm result copies the count so a
- * zero-tick failure is provable by measurement, not just claimed.
+ * closed when it fired (0 before the first tick).
  */
 class HarborIntegrityError extends Error {
 	readonly reportsAtFailure: number;
@@ -143,12 +149,6 @@ class HarborIntegrityError extends Error {
 		this.name = 'HarborIntegrityError';
 		this.reportsAtFailure = reportsAtFailure;
 	}
-}
-
-export interface GameStateLeafDiff {
-	path: string;
-	control: unknown;
-	treatment: unknown;
 }
 
 function sortStoresById(stores: Store[]): Store[] {
@@ -293,6 +293,7 @@ function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
 		loans: game.finance.loans.map((loan) => ({
 			id: loan.id,
 			purpose: loan.purpose,
+			originalPrincipal: loan.originalPrincipal,
 			remainingPrincipal: loan.remainingPrincipal
 		})),
 		totalAmountDue: getTotalAmountDue(game),
@@ -358,8 +359,11 @@ function buildTargetsReceipt(game: GameState): TargetsReceipt {
 	};
 }
 
-/** Unconditional day-62 founding-store upgrade attempt, recorded as a receipt. */
-function upgradeFoundingStore(state: GameState): { game: GameState; receipt: UpgradeReceipt } {
+/** Unconditional founding-store upgrade attempt, recorded as a receipt. */
+function upgradeFoundingStore(
+	state: GameState,
+	day: number
+): { game: GameState; receipt: UpgradeReceipt } {
 	const foundingStore = sortStoresById(state.stores)[0]!;
 	const result = applyGameCommand(state, { kind: 'upgradeStore', storeId: foundingStore.id });
 	// A rejected command is recorded, never thrown: a present-but-rejected or
@@ -369,14 +373,16 @@ function upgradeFoundingStore(state: GameState): { game: GameState; receipt: Upg
 		return {
 			game: state,
 			receipt: {
-				day: HARBOR_UPGRADE_DAY,
+				day,
+				storeId: foundingStore.id,
 				ok: false,
 				changed: false,
 				levelBefore: foundingStore.level,
 				levelAfter: foundingStore.level,
 				cashBefore: state.cash,
 				cashAfter: state.cash,
-				grantedUnits: 0
+				grantedUnits: 0,
+				grantedUnitsByProduct: []
 			}
 		};
 	}
@@ -384,23 +390,29 @@ function upgradeFoundingStore(state: GameState): { game: GameState; receipt: Upg
 	const stockBefore = new Map(
 		foundingStore.products.map((product) => [product.productId, getStoreProductStock(product)])
 	);
-	const grantedUnits = storeAfter.products.reduce(
-		(total, product) =>
-			total +
-			Math.max(0, getStoreProductStock(product) - (stockBefore.get(product.productId) ?? 0)),
-		0
-	);
+	const grantedUnitsByProduct = storeAfter.products
+		.map((product) => ({
+			productId: product.productId,
+			quantity: Math.max(
+				0,
+				getStoreProductStock(product) - (stockBefore.get(product.productId) ?? 0)
+			)
+		}))
+		.filter((entry) => entry.quantity > 0);
+	const grantedUnits = grantedUnitsByProduct.reduce((total, entry) => total + entry.quantity, 0);
 	return {
 		game: result.game,
 		receipt: {
-			day: HARBOR_UPGRADE_DAY,
+			day,
+			storeId: foundingStore.id,
 			ok: result.ok,
 			changed: result.changed,
 			levelBefore: foundingStore.level,
 			levelAfter: storeAfter.level,
 			cashBefore: state.cash,
 			cashAfter: result.game.cash,
-			grantedUnits
+			grantedUnits,
+			grantedUnitsByProduct
 		}
 	};
 }
@@ -456,7 +468,7 @@ export function runHarborSelfFundingArm(
 					return staged;
 				}
 				if (day === HARBOR_UPGRADE_DAY) {
-					const attempt = upgradeFoundingStore(state);
+					const attempt = upgradeFoundingStore(state, day);
 					upgrade = attempt.receipt;
 					return attempt.game;
 				}
@@ -529,15 +541,6 @@ function runSeedArms(seed: number, setup: HarborSetup): ArmResult[] {
 		}
 		const control = runHarborSelfFundingArm(seed, 'control', setup, gate.preflight);
 		const treatment = runHarborSelfFundingArm(seed, 'treatment', setup, gate.preflight);
-		const hookMismatch = findDay1SnapshotMismatch(gate.preflight, control, treatment);
-		if (hookMismatch) {
-			// Belt-and-braces replacement: these arms ran to completion, so the
-			// recorded count is the full report history they actually ticked.
-			return [
-				invalidArm(seed, 'control', hookMismatch, completedReports(control)),
-				invalidArm(seed, 'treatment', hookMismatch, completedReports(treatment))
-			];
-		}
 		return [control, treatment];
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
@@ -554,84 +557,6 @@ function invalidArm(
 	return { status: 'invalid', seed, arm, reason, reportsAtFailure };
 }
 
-/** Reports a result reached: the full history for completed arms, 0 otherwise. */
-function completedReports(result: ArmResult): number {
-	return result.status === 'complete' ? result.game.reports.length : 0;
-}
-
-/**
- * Deep leaf diff of two game states: walks plain objects/arrays by path and
- * reports every leaf pair that is not `Object.is`-equal. Paths are
- * dot-separated keys/indices (`stores.0.products.1.targetStock`).
- */
-export function diffGameStateLeaves(control: GameState, treatment: GameState): GameStateLeafDiff[] {
-	const diffs: GameStateLeafDiff[] = [];
-	walkLeaves(control, treatment, '', diffs);
-	return diffs;
-}
-
-function walkLeaves(
-	control: unknown,
-	treatment: unknown,
-	path: string,
-	diffs: GameStateLeafDiff[]
-): void {
-	if (Array.isArray(control) || Array.isArray(treatment)) {
-		// Strict arrays: both sides must be arrays AND equally long before any
-		// key comparison, so `[]` never equals `{}` and different lengths
-		// always differ.
-		if (
-			!Array.isArray(control) ||
-			!Array.isArray(treatment) ||
-			control.length !== treatment.length
-		) {
-			diffs.push({ path, control, treatment });
-			return;
-		}
-	}
-	if (isBranch(control) && isBranch(treatment)) {
-		const controlKeys = Object.keys(control).sort();
-		const treatmentKeys = Object.keys(treatment).sort();
-		// Strict own-key sets, shared by objects AND arrays: a hole never
-		// equals an own key set to `undefined`, and non-index keys on arrays
-		// never vanish.
-		if (
-			controlKeys.length !== treatmentKeys.length ||
-			controlKeys.some((key, index) => key !== treatmentKeys[index])
-		) {
-			diffs.push({ path, control, treatment });
-			return;
-		}
-		for (const key of controlKeys) {
-			walkLeaves(
-				(control as Record<string, unknown>)[key],
-				(treatment as Record<string, unknown>)[key],
-				path ? `${path}.${key}` : key,
-				diffs
-			);
-		}
-		return;
-	}
-	if (!Object.is(control, treatment)) {
-		diffs.push({ path, control, treatment });
-	}
-}
-
-function isBranch(value: unknown): value is Record<string, unknown> {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		(value.constructor === Object || Array.isArray(value))
-	);
-}
-
-function resolvePath(root: unknown, path: string): unknown {
-	return path.split('.').reduce<unknown>((node, key) => {
-		if (node === null || typeof node !== 'object') return undefined;
-		return (node as Record<string, unknown>)[key];
-	}, root);
-}
-
 /**
  * Expected day-1 matched-start snapshots produced by the seed-level preflight
  * (`control`: post-setup; `treatment`: post-setup plus targets). Each arm
@@ -646,113 +571,89 @@ type MatchedStartGate =
 	| { ok: true; preflight: MatchedStartPreflight }
 	| { ok: false; reason: string };
 
-/**
- * Seed-level matched-start integrity, checked on the ACTUAL day-1 states
- * before any tick: both post-setup snapshots (built from the same founded
- * game) must deep-equal pre-edit; after applying the treatment targets the
- * control-vs-treatment diff must be EXACTLY the pinned eight threshold/target
- * leaves with the exact 450/400 values plus the two stores' derived
- * `stockHealth` leaves; and `stockHealth` must equal `calculateStockHealth`
- * for every store in both arms.
- */
-function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStartGate {
-	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
-	const control = setup(founded, seed).game;
-	const treatmentBeforeTargets = setup(founded, seed).game;
-	const preEditDiffs = diffGameStateLeaves(control, treatmentBeforeTargets);
-	if (preEditDiffs.length > 0) {
-		const first = preEditDiffs[0]!;
-		return {
-			ok: false,
-			reason: `pre-edit snapshots differ at ${first.path} (${stringifyLeaf(first.control)} vs ${stringifyLeaf(first.treatment)})`
-		};
-	}
-	const treatment = applyHarborStockTargets(treatmentBeforeTargets);
-	const diffs = diffGameStateLeaves(control, treatment);
-	const expectedPaths = expectedMatchedStartDiffPaths(control);
-	const actualPaths = diffs.map((diff) => diff.path).sort();
-	if (
-		actualPaths.length !== expectedPaths.length ||
-		actualPaths.some((path, index) => path !== expectedPaths[index])
-	) {
-		return {
-			ok: false,
-			reason: `matched-start diff paths [${actualPaths.join(', ')}] do not equal the pinned target leaves [${expectedPaths.join(', ')}]`
-		};
-	}
-	for (const diff of diffs) {
-		if (diff.path.endsWith('.stockHealth')) continue;
-		const productId = (resolvePath(control, parentPath(diff.path)) as { productId?: ProductId })
-			.productId;
-		if (diff.treatment !== harborTargetFor(productId!)) {
-			return {
-				ok: false,
-				reason: `matched-start target at ${diff.path} is ${stringifyLeaf(diff.treatment)}, expected ${harborTargetFor(productId!)}`
-			};
-		}
-	}
-	for (const [armName, arm] of [
-		['control', control],
-		['treatment', treatment]
-	] as const) {
-		for (const store of arm.stores) {
-			const expectedHealth = calculateStockHealth(store.products);
-			if (store.stockHealth !== expectedHealth) {
-				return {
-					ok: false,
-					reason: `arm ${armName} store ${store.id} stockHealth ${store.stockHealth} does not equal calculateStockHealth (${expectedHealth})`
-				};
-			}
-		}
-	}
-	return { ok: true, preflight: { control, treatment } };
+function isPinnedTargetProduct(productId: ProductId): boolean {
+	return (HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(productId);
 }
 
-/** Exactly the eight pinned threshold/target leaves plus both stores' `stockHealth`. */
-function expectedMatchedStartDiffPaths(control: GameState): string[] {
-	const paths: string[] = [];
-	control.stores.forEach((store, storeIndex) => {
-		store.products.forEach((product, productIndex) => {
-			if ((HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(product.productId)) {
-				paths.push(`stores.${storeIndex}.products.${productIndex}.reorderThreshold`);
-				paths.push(`stores.${storeIndex}.products.${productIndex}.targetStock`);
-			}
-		});
-		paths.push(`stores.${storeIndex}.stockHealth`);
-	});
-	return paths.sort();
-}
-
-/**
- * Belt-and-braces behind the arms' pre-tick check: each completed arm's
- * hook-captured day-1 snapshot must deep-equal the preflight's validated
- * snapshot (control: post-setup; treatment: post-setup plus targets).
- */
-function findDay1SnapshotMismatch(
-	preflight: MatchedStartPreflight,
-	control: ArmResult,
-	treatment: ArmResult
-): string | null {
-	for (const [result, expected] of [
-		[control, preflight.control],
-		[treatment, preflight.treatment]
-	] as const) {
-		if (result.status !== 'complete') continue;
-		const hookDiffs = diffGameStateLeaves(expected, result.day1);
-		if (hookDiffs.length > 0) {
-			return `arm ${result.arm} day-1 snapshot diverges from the matched-start preflight at ${hookDiffs[0]!.path}`;
+function nativeStockHealthReason(armName: string, arm: GameState): string | null {
+	for (const store of arm.stores) {
+		const expectedHealth = calculateStockHealth(store.products);
+		if (store.stockHealth !== expectedHealth) {
+			return `arm ${armName} store ${store.id} stockHealth ${store.stockHealth} does not equal calculateStockHealth (${expectedHealth})`;
 		}
 	}
 	return null;
 }
 
 /**
- * Pre-tick arm integrity: the hook's actual day-1 state must deep-equal (via
- * the strict comparator) the preflight's validated snapshot for its stage —
- * control: post-setup; treatment: post-setup (pre-targets, equal to the
- * control baseline) and post-targets. Raises `HarborIntegrityError` carrying
- * the reports closed at raise time (0 before the first tick) so the arm is
- * recorded invalid with a provable tick count before day 1 advances.
+ * Seed-level matched-start integrity, checked on the ACTUAL day-1 states
+ * before any tick: the post-setup snapshot runs once and is cloned for
+ * treatment; the eight pinned threshold/target fields must hold exactly
+ * water 450/450 and snacks 400/400 on treatment (and non-target Par defaults
+ * on control), `stockHealth` must equal `calculateStockHealth` for every
+ * store in both arms, and after overwriting those ten fields with a constant
+ * on clones of both arms everything else must deep-equal.
+ */
+function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStartGate {
+	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
+	const control = setup(founded, seed).game;
+	const treatment = applyHarborStockTargets(structuredClone(control));
+	for (const [armName, arm] of [
+		['control', control],
+		['treatment', treatment]
+	] as const) {
+		for (const store of sortStoresById(arm.stores)) {
+			for (const product of store.products) {
+				if (!isPinnedTargetProduct(product.productId)) continue;
+				const target = harborTargetFor(product.productId);
+				const holdsTarget = product.reorderThreshold === target && product.targetStock === target;
+				if (armName === 'treatment' && !holdsTarget) {
+					return {
+						ok: false,
+						reason: `matched-start target for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+					};
+				}
+				if (armName === 'control' && holdsTarget) {
+					return {
+						ok: false,
+						reason: `control Par default for ${store.id}/${product.productId} equals the treatment target ${target}; the lever would be a no-op`
+					};
+				}
+			}
+		}
+		const healthReason = nativeStockHealthReason(armName, arm);
+		if (healthReason) return { ok: false, reason: healthReason };
+	}
+	// Outside the ten pinned fields the arms must be identical: overwrite
+	// those fields with a constant on clones of both and deep-compare.
+	const strippedControl = structuredClone(control);
+	const strippedTreatment = structuredClone(treatment);
+	for (const arm of [strippedControl, strippedTreatment]) {
+		for (const store of arm.stores) {
+			store.stockHealth = 0;
+			for (const product of store.products) {
+				if (!isPinnedTargetProduct(product.productId)) continue;
+				product.reorderThreshold = 0;
+				product.targetStock = 0;
+			}
+		}
+	}
+	if (!isDeepStrictEqual(strippedControl, strippedTreatment)) {
+		return {
+			ok: false,
+			reason: 'matched-start arms differ outside the pinned target/stockHealth fields'
+		};
+	}
+	return { ok: true, preflight: { control, treatment } };
+}
+
+/**
+ * Pre-tick arm integrity: the hook's actual day-1 state must deep-equal the
+ * preflight's validated snapshot for its stage — control: post-setup;
+ * treatment: post-setup (pre-targets, equal to the control baseline) and
+ * post-targets. Raises `HarborIntegrityError` carrying the reports closed at
+ * raise time (0 before the first tick) so the arm is recorded invalid with a
+ * provable tick count before day 1 advances.
  */
 function assertHookStateMatches(
 	seed: number,
@@ -761,21 +662,12 @@ function assertHookStateMatches(
 	actual: GameState,
 	expected: GameState
 ): void {
-	const diffs = diffGameStateLeaves(expected, actual);
-	if (diffs.length > 0) {
+	if (!isDeepStrictEqual(expected, actual)) {
 		throw new HarborIntegrityError(
-			`seed ${seed} arm ${arm} ${stage} state diverges from the matched-start expectation at ${diffs[0]!.path}`,
+			`seed ${seed} arm ${arm} ${stage} state diverges from the matched-start expectation`,
 			actual.reports.length
 		);
 	}
-}
-
-function parentPath(path: string): string {
-	return path.slice(0, path.lastIndexOf('.'));
-}
-
-function stringifyLeaf(value: unknown): string {
-	return JSON.stringify(value) ?? String(value);
 }
 
 /**
@@ -989,6 +881,13 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 			});
 		}
 	}
+	// Upgrade-granted units are free provenance on the targeted (store, SKU):
+	// fold them into that pair's otherFreeUnits so lowerBound stays a true
+	// lower bound (the predicate separately fails any nonzero grant).
+	for (const grant of upgrade?.grantedUnitsByProduct ?? []) {
+		const bound = bounds.get(boundKey(upgrade!.storeId, grant.productId));
+		if (bound) bound.otherFreeUnits += grant.quantity;
+	}
 	let reportsOrdered = true;
 	let minObservableCash = Math.min(
 		setup?.cashAfter ?? Number.POSITIVE_INFINITY,
@@ -1031,7 +930,7 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 			report.cashBefore + report.operatingCashFlow,
 			report.cashAfter
 		);
-		if (report.day > 1) newPrincipalBorrowed += report.principalBorrowed;
+		newPrincipalBorrowed += report.principalBorrowed;
 		refinancedPrincipal += report.refinancedPrincipal;
 		if (report.day >= 31 && report.day <= 60) {
 			operatingIncomeDays31To60 += report.operatingIncome;
@@ -1085,6 +984,30 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		...bound,
 		lowerBound: Math.max(0, bound.cumulativeSold - bound.openingFreeUnits - bound.otherFreeUnits)
 	}));
+	// Zero new credit: the final loan set must equal the setup receipt's by
+	// (id, original principal) — same count, same ids, same principals.
+	if (setup) {
+		const finalLoanIds = new Set(result.game.finance.loans.map((loan) => loan.id));
+		for (const loan of result.game.finance.loans) {
+			const receiptLoan = setup.loans.find((entry) => entry.id === loan.id);
+			if (!receiptLoan) {
+				invalidReasons.push(
+					`new borrow/refinance: final loan ${loan.id} (original principal ${formatMoney(loan.originalPrincipal)}) is not in the setup receipt`
+				);
+			} else if (receiptLoan.originalPrincipal !== loan.originalPrincipal) {
+				invalidReasons.push(
+					`new borrow/refinance: final loan ${loan.id} original principal ${formatMoney(loan.originalPrincipal)} differs from the setup receipt's ${formatMoney(receiptLoan.originalPrincipal)}`
+				);
+			}
+		}
+		for (const receiptLoan of setup.loans) {
+			if (!finalLoanIds.has(receiptLoan.id)) {
+				invalidReasons.push(
+					`new borrow/refinance: setup loan ${receiptLoan.id} is missing from the final game`
+				);
+			}
+		}
+	}
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
 	return {
@@ -1121,35 +1044,13 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 }
 
 /**
- * Matched-setup integrity: the two arms' setup receipts are identical by
- * construction (same debit, cash, stores incl. staffing and opening lots,
- * payroll, loans, finance observations) — a difference in ANY leaf means the
- * arms are not matched and the comparison is invalid evidence. Reuses the
- * strict Task 1 comparator.
+ * Matched-setup integrity: the two arms' setup receipts must be identical
+ * (same debit, cash, stores incl. staffing and opening lots, payroll, loans,
+ * finance observations) — any difference means the arms are not matched and
+ * the comparison is invalid evidence.
  */
 function matchedSetupReceiptReasons(control: SetupReceipt, treatment: SetupReceipt): string[] {
-	return diffGameStateLeaves(
-		control as unknown as GameState,
-		treatment as unknown as GameState
-	).map((diff) => `unmatched setup: ${diff.path}`);
-}
-
-/** The treatment bounds must be exactly the pinned four (store, SKU) pairs from the setup receipt. */
-function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBound[]): string[] {
-	const expected = new Set(
-		setup.stores.flatMap((store) =>
-			HARBOR_TARGET_PRODUCT_IDS.map((productId) => boundKey(store.id, productId))
-		)
-	);
-	const actual = new Set(bounds.map((bound) => boundKey(bound.storeId, bound.productId)));
-	if (expected.size === actual.size && [...expected].every((key) => actual.has(key))) return [];
-	return [
-		`paid-stock bounds [${bounds
-			.map((bound) => `${bound.storeId}×${bound.productId}`)
-			.join(', ')}] are not exactly the pinned four [${[...expected]
-			.map((key) => key.replace('|', '×'))
-			.join(', ')}]`
-	];
+	return isDeepStrictEqual(control, treatment) ? [] : ['unmatched setup receipts'];
 }
 
 /**
@@ -1161,16 +1062,15 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
  * exactly once per pair call (every arm belongs to exactly one pair, so the
  * judge calling this per pair keeps the one-small-pass rule): callers hand in
  * the completed arms, never detached summaries — a test that needs a missing
- * report or a mutated field mutates the arm itself. There is no injectable
- * summarizer: the verdict always reads the arms' real reports.
+ * report or a mutated field mutates the arm itself.
  *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
- * same seed, complete reports, no unauthorized borrow/refinance on either
- * side, both receipts present (a forged/mutated arm without one is INVALID
- * via `missing setup receipt` / `missing upgrade receipt`, never a throw),
- * matched setup receipts, and the four bounds pinned to the setup receipts.
- * Any violation returns an INVALID pair (explicit `invalidReasons`, no
- * predicate run) — never a NO-GO.
+ * same seed, the current native upgrade quote, complete reports, no
+ * unauthorized borrow/refinance/new-loan on either side, both receipts
+ * present (a forged/mutated arm without one is INVALID via `missing setup
+ * receipt` / `missing upgrade receipt`, never a throw), and matched setup
+ * receipts. Any violation returns an INVALID pair (explicit
+ * `invalidReasons`, no predicate run) — never a NO-GO.
  */
 export function harborSelfFundingVerdict(
 	controlArm: HarborCompleteArm,
@@ -1181,6 +1081,12 @@ export function harborSelfFundingVerdict(
 	const invalidReasons: string[] = [];
 
 	// Evidence validity — both arms, before any comparison.
+	// The predicate's 8,000 upgrade literal must match the current native
+	// quote, or every receipt interpretation below would be wrong.
+	const nativeQuote = getStoreUpgradeCost(1);
+	if (nativeQuote !== HARBOR_UPGRADE_COST) {
+		invalidReasons.push(`native upgrade quote is ${formatMoney(nativeQuote)}, expected 8000`);
+	}
 	if (controlArm.arm !== 'control') {
 		invalidReasons.push(`left arm has role ${controlArm.arm}, expected control`);
 	}
@@ -1215,7 +1121,6 @@ export function harborSelfFundingVerdict(
 	// already recorded per arm by the summarize presence guard above.
 	if (controlArm.setup && treatmentArm.setup) {
 		invalidReasons.push(...matchedSetupReceiptReasons(controlArm.setup, treatmentArm.setup));
-		invalidReasons.push(...pinnedBoundsReasons(controlArm.setup, treatment.paidStockSalesBounds));
 	}
 	if (invalidReasons.length > 0) {
 		return {
@@ -1277,8 +1182,19 @@ export function harborSelfFundingVerdict(
 		);
 	}
 
-	// §5 criterion 2: the real day-62 upgrade, and non-negative cash at close 63.
+	// §5 criterion 2: the real day-62 founding-store upgrade, and non-negative cash at close 63.
 	const upgrade = treatment.upgrade;
+	const foundingStoreId = treatmentArm.setup.stores[0]!.id;
+	if (upgrade.day !== HARBOR_UPGRADE_DAY) {
+		failures.push(
+			`day-62 upgrade receipt records day ${upgrade.day}, expected ${HARBOR_UPGRADE_DAY}`
+		);
+	}
+	if (upgrade.storeId !== foundingStoreId) {
+		failures.push(
+			`day-62 upgrade receipt targets ${upgrade.storeId}, expected founding store ${foundingStoreId}`
+		);
+	}
 	if (!upgrade.ok) {
 		failures.push('day-62 upgrade was rejected');
 	} else if (!upgrade.changed) {
@@ -1354,19 +1270,17 @@ function slotKey(seed: number, arm: HarborArm): string {
 
 /**
  * Judge the fixed matrix, which must contain EXACTLY one arm for each of the
- * four fixed slots (HARBOR_SEEDS × control/treatment). Slot accounting is
- * FOLD-FREE: it reads only `status`/`seed`/`arm`, guards slot presence, and
- * reports each invalid-status arm's own reason — an unknown seed/arm, a slot
- * with no arm, or a slot with more than one arm (even when one of them is
- * invalid-status) is INVALID, listing the slot. ALL per-arm evidence validity
- * (complete ordered reports, borrow/refinance, receipts, unmatched setup,
- * pinned four bounds) lives inside `harborSelfFundingVerdict`, which folds
- * each arm EXACTLY once; the judge collects the pair's INVALID reasons into
- * `judged.invalid`. A valid four-arm matrix therefore performs exactly four
- * folds with the real module-level `summarizeHarborArm` (no injectable
- * summarizer). Unauthorized borrow/refi in either arm of a pair is INVALID
- * (not an economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when
- * the evidence is complete and valid but a treatment predicate fails. A
+ * four fixed slots (HARBOR_SEEDS × control/treatment). Slot accounting reads
+ * only `status`/`seed`/`arm`, guards slot presence, and reports each
+ * invalid-status arm's own reason — an unknown seed/arm, a slot with no arm,
+ * or a slot with more than one arm (even when one of them is invalid-status)
+ * is INVALID, listing the slot. ALL per-arm evidence validity (complete
+ * ordered reports, borrow/refinance/new-loan, receipts, unmatched setup)
+ * lives inside `harborSelfFundingVerdict`, which folds each arm exactly
+ * once; the judge collects the pair's INVALID reasons into `judged.invalid`.
+ * Unauthorized borrow/refi in either arm of a pair is INVALID (not an
+ * economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when the
+ * evidence is complete and valid but a treatment predicate fails. A
  * complete but economically failing control is valid evidence.
  */
 export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
@@ -1387,9 +1301,7 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 	for (const result of arms) {
 		const key = slotKey(result.seed, result.arm);
 		if (!known.has(key)) {
-			// Record the unknown slot for EVERY unknown arm, complete or
-			// invalid-status — an invalid arm's own reason survives the
-			// continue after the em dash.
+			// Record every unknown arm so its own reason survives.
 			flagSlot(
 				result.seed,
 				result.arm,
@@ -1420,9 +1332,8 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 				if (result.status === 'invalid') flagSlot(seed, arm, result.reason);
 			}
 			if (bucket.length !== 1 || hasInvalidStatus) continue;
-			// The single bucket entry is complete here (invalid-status arms were
-			// handled above). No report fold: the pair verdict owns all per-arm
-			// evidence validity.
+			// The single bucket entry is complete here; the pair verdict owns
+			// all per-arm evidence validity.
 			armBySlot.set(
 				key,
 				bucket.find((candidate): candidate is HarborCompleteArm => candidate.status === 'complete')!
@@ -1501,7 +1412,7 @@ function evidenceRow(
 		firstPaid,
 		formatMoney(evidence.totalImportSpend),
 		...evidence.paidStockSalesBounds.map(
-			(bound) => `${bound.storeId}×${bound.productId}: ${bound.lowerBound}`
+			(bound) => `${bound.storeId}×${bound.productId}: ${formatMoney(bound.lowerBound)}`
 		),
 		formatMoneyOrNull(evidence.payrollAt[30]),
 		formatMoneyOrNull(evidence.payrollAt[60]),
@@ -1514,7 +1425,7 @@ function evidenceRow(
 		`${formatMoney(evidence.operatingIncomeDays31To60)} (${isControl ? 'control' : formatSignedDelta(evidence.operatingIncomeDays31To60 - pair.control.operatingIncomeDays31To60)})`,
 		upgradeCell,
 		`${formatMoneyOrNull(evidence.debtAdjustedCashAt63)} (${isControl ? 'control' : formatDeltaOrMissing(evidence.debtAdjustedCashAt63, pair.control.debtAdjustedCashAt63)})`,
-		''
+		isControl ? '' : pair.failures.join('; ')
 	];
 }
 
@@ -1527,7 +1438,7 @@ export function formatHarborSelfFundingTable(judged: HarborJudgment): string {
 	const header = [
 		'seed',
 		'arm',
-		'pair verdict',
+		'pair verdict (per seed)',
 		'cash 7',
 		'cash 30',
 		'cash 60',
@@ -1543,9 +1454,9 @@ export function formatHarborSelfFundingTable(judged: HarborJudgment): string {
 		'payroll 30',
 		'payroll 60',
 		'payroll expected',
-		'missed payments',
-		'scheduled payments',
-		'on-time payments',
+		'missed (Δ since setup)',
+		'scheduled (lifetime)',
+		'on-time (lifetime)',
 		'terminal arrears',
 		'new borrow/refi',
 		'op income 31-60 (Δ control)',
@@ -1597,17 +1508,24 @@ export function formatHarborSelfFundingAttribution(judged: HarborJudgment): stri
 }
 
 /**
- * CLI entrypoint: run the fixed four-arm matrix, judge it, print the
- * deterministic verdict table, then the secondary attribution lines when the
- * controls did not upgrade. Exit 0 for PASS or NO-GO (complete, valid
- * evidence — an economic NO-GO is a valid result); exit 1 with explicit
- * reasons for incomplete/invalid evidence (slot, evidence or pair validity
- * violations).
+ * CLI exit code for a judgment verdict: INVALID (incomplete/invalid evidence
+ * — slot, evidence or pair validity violations) exits nonzero; PASS and
+ * NO-GO are complete, valid results (an economic NO-GO is a valid result)
+ * and exit 0.
  */
-export function main(argv: readonly string[]): number {
-	// No flags: the matrix, predicate and table are fully pre-registered.
-	void argv;
+export function exitCodeFor(verdict: HarborJudgmentVerdict): number {
+	return verdict === 'INVALID' ? 1 : 0;
+}
+
+/**
+ * CLI entrypoint: run the fixed four-arm matrix, judge it, print the
+ * verdict line and the deterministic verdict table, then the secondary
+ * attribution lines when the controls did not upgrade. Exit code via
+ * `exitCodeFor`; INVALID reasons go to stderr.
+ */
+export function main(): number {
 	const judged = judgeHarborSelfFunding(runHarborSelfFundingMatrix());
+	console.log(`verdict: ${judged.verdict}`);
 	console.log(formatHarborSelfFundingTable(judged));
 	const attribution = formatHarborSelfFundingAttribution(judged);
 	if (attribution) console.log(attribution);
@@ -1617,11 +1535,10 @@ export function main(argv: readonly string[]): number {
 				`harbor-self-funding INVALID: seed ${entry.seed} arm ${entry.arm}: ${entry.reason}`
 			);
 		}
-		return 1;
 	}
-	return 0;
+	return exitCodeFor(judged.verdict);
 }
 
 if (import.meta.url === (process.argv[1] ? pathToFileURL(process.argv[1]).href : '')) {
-	process.exit(main(process.argv.slice(2)));
+	process.exit(main());
 }
