@@ -1157,13 +1157,12 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
  * treatment arm against the control. Control-side economic failure is valid
  * evidence, never an invalid result; never tuned from observed outcomes.
  *
- * Each arm is summarized internally, exactly once per pair call (every arm
- * belongs to exactly one pair, so the judge calling this per pair keeps the
- * one-small-pass rule): callers hand in the completed arms, never detached
- * summaries — a test that needs a missing report or a mutated field mutates
- * the arm itself. `summarize` defaults to the real one-pass fold; the judge
- * forwards it unchanged, so a test can count folds for the real matrix
- * (exactly one per arm).
+ * Each arm is summarized internally by the module-level `summarizeHarborArm`,
+ * exactly once per pair call (every arm belongs to exactly one pair, so the
+ * judge calling this per pair keeps the one-small-pass rule): callers hand in
+ * the completed arms, never detached summaries — a test that needs a missing
+ * report or a mutated field mutates the arm itself. There is no injectable
+ * summarizer: the verdict always reads the arms' real reports.
  *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
  * same seed, complete reports, no unauthorized borrow/refinance on either
@@ -1175,11 +1174,10 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
  */
 export function harborSelfFundingVerdict(
 	controlArm: HarborCompleteArm,
-	treatmentArm: HarborCompleteArm,
-	summarize: (result: HarborCompleteArm) => ArmEvidence = summarizeHarborArm
+	treatmentArm: HarborCompleteArm
 ): PairVerdict {
-	const control = summarize(controlArm);
-	const treatment = summarize(treatmentArm);
+	const control = summarizeHarborArm(controlArm);
+	const treatment = summarizeHarborArm(treatmentArm);
 	const invalidReasons: string[] = [];
 
 	// Evidence validity — both arms, before any comparison.
@@ -1365,17 +1363,13 @@ function slotKey(seed: number, arm: HarborArm): string {
  * pinned four bounds) lives inside `harborSelfFundingVerdict`, which folds
  * each arm EXACTLY once; the judge collects the pair's INVALID reasons into
  * `judged.invalid`. A valid four-arm matrix therefore performs exactly four
- * folds. Unauthorized borrow/refi in either arm of a pair is INVALID (not an
- * economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when the
- * evidence is complete and valid but a treatment predicate fails. A complete
- * but economically failing control is valid evidence. `summarize` defaults
- * to the real one-pass fold and is only forwarded, so a test can count the
- * folds for the real matrix.
+ * folds with the real module-level `summarizeHarborArm` (no injectable
+ * summarizer). Unauthorized borrow/refi in either arm of a pair is INVALID
+ * (not an economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when
+ * the evidence is complete and valid but a treatment predicate fails. A
+ * complete but economically failing control is valid evidence.
  */
-export function judgeHarborSelfFunding(
-	arms: ArmResult[],
-	summarize: (result: HarborCompleteArm) => ArmEvidence = summarizeHarborArm
-): HarborJudgment {
+export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 	const invalid: HarborInvalidArm[] = [];
 	const flagged = new Set<string>();
 	const armBySlot = new Map<string, HarborCompleteArm>();
@@ -1394,13 +1388,14 @@ export function judgeHarborSelfFunding(
 		const key = slotKey(result.seed, result.arm);
 		if (!known.has(key)) {
 			// Record the unknown slot for EVERY unknown arm, complete or
-			// invalid-status — an invalid arm's own reason must survive the
-			// continue.
+			// invalid-status — an invalid arm's own reason survives the
+			// continue after the em dash.
 			flagSlot(
 				result.seed,
 				result.arm,
-				`unknown matrix slot: seed ${result.seed} arm ${result.arm} is not one of the fixed seed×arm slots` +
-					(result.status === 'invalid' ? ` — ${result.reason}` : '')
+				result.status === 'invalid'
+					? `unknown matrix slot: seed ${result.seed} arm ${result.arm} — ${result.reason}`
+					: `unknown matrix slot: seed ${result.seed} arm ${result.arm}`
 			);
 			continue;
 		}
@@ -1442,7 +1437,7 @@ export function judgeHarborSelfFunding(
 		const control = armBySlot.get(controlKey);
 		const treatment = armBySlot.get(treatmentKey);
 		if (!control || !treatment) continue;
-		const pair = harborSelfFundingVerdict(control, treatment, summarize);
+		const pair = harborSelfFundingVerdict(control, treatment);
 		pairs.push(pair);
 		if (pair.invalidReasons.length > 0) {
 			for (const arm of ['control', 'treatment'] as const) {
