@@ -110,8 +110,12 @@ export type ArmResult =
 			seed: number;
 			arm: HarborArm;
 			reason: string;
-			/** Reports closed when the failure was recorded; 0 proves a pre-tick failure. */
-			reportsAtFailure: number;
+			/**
+			 * Reports closed when the failure was recorded; 0 proves a pre-tick
+			 * failure. `null` when the count was not captured — the failure
+			 * happened outside a run hook.
+			 */
+			reportsAtFailure: number | null;
 	  };
 
 /**
@@ -375,7 +379,8 @@ type HarborSetup = typeof openSecondHarborStore;
  * founding-store upgrade unconditionally. A thrown setup/integrity failure is
  * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }
  * without ticking; hook-raised failures carry the measured reports-closed
- * count (0 proves the arm died before the first tick). The
+ * count (0 proves the arm died before the first tick), while a failure
+ * outside the hooks records `null` — the count was never captured. The
  * `setup` parameter is a narrow test seam (defaults to the real helper); the
  * `expected` parameter is the preflight seam the matrix hands in; no other
  * injection exists.
@@ -450,7 +455,7 @@ export function runHarborSelfFundingArm(
 			seed,
 			arm,
 			reason: error instanceof Error ? error.message : String(error),
-			reportsAtFailure: error instanceof HarborIntegrityError ? error.reportsAtFailure : 0
+			reportsAtFailure: error instanceof HarborIntegrityError ? error.reportsAtFailure : null
 		};
 	}
 }
