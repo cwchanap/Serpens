@@ -6,12 +6,12 @@
 
 **Design:** [bounded diagnostic](../specs/2026-12-04-hpa-1147-harbor-self-funding-design.md). **Stack:** Bun/TypeScript, existing balance harness, native game commands, Vitest. **Planning base:** `bb1949717f877818f327db07261ed36599806d58`; recheck main and review any relevant runtime change before pinning the execution SHA.
 
-## Task 0 — Lock scope and evidence
+## Task 0 — Lock scope and evidence — authorized 2026-12-05 via the design-to-impl handoff on PR #78; pre-registration SHA e8b08004.
 
 - [x] Review main, merged HPA-1199, Linear holds, the prior experiment evidence and [initial PR review](https://github.com/cwchanap/Serpens/pull/78#pullrequestreview-6199213898) and [follow-up review](https://github.com/cwchanap/Serpens/pull/78#pullrequestreview-6199431615).
 - [x] Verify `runBot` has a before-tick hook, idle takes no autonomous discretionary actions, and native reports and finance helpers suffice without `measureRun`. Verify [CI run 47454737490](https://github.com/cwchanap/Serpens/actions/runs/47454737490) passed Unit Tests with coverage and E2E on the planning baseline; the runtime scenario specs are in that server project.
-- [ ] Before execution, explicitly authorize the revised method and reconcile the current Linear paper screen, separate approval, scratch-only, scenario guard and attempt-cap terms. Preserve the four-arm scope, one hypothesis and no-retuning boundary. This is a scope gate, not a human acceptance criterion.
-- [ ] Pin the source SHA, fixed seeds, target edits, day-62 unconditional upgrade and predicate in the reviewed design/helper before seeing results. No separate paper simulation, no new game forecast/reserve model, no copied ignored helpers or multi-arm framework. If authorization is not obtained, stop here.
+- [x] Before execution, explicitly authorize the revised method and reconcile the current Linear paper screen, separate approval, scratch-only, scenario guard and attempt-cap terms. Preserve the four-arm scope, one hypothesis and no-retuning boundary. This is a scope gate, not a human acceptance criterion.
+- [x] Pin the source SHA, fixed seeds, target edits, day-62 unconditional upgrade and predicate in the reviewed design/helper before seeing results. No separate paper simulation, no new game forecast/reserve model, no copied ignored helpers or multi-arm framework. If authorization is not obtained, stop here.
 
 ## Task 1 — Reusable setup and one fixed native run
 
