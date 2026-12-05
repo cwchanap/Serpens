@@ -2,12 +2,12 @@
 
 Ticket: [HPA-1147](https://linear.app/cwchanap/issue/HPA-1147/balance-follow-up-prove-a-self-funding-harbor-opening-before-retuning) · PR: [#78](https://github.com/cwchanap/Serpens/pull/78) · **Status: executed — verdict NO-GO (a valid final result)**. [HPA-717](https://linear.app/cwchanap/issue/HPA-717/roadmap-make-the-long-game-finishable-for-every-store-type) remains open.
 
-Code executed at `e8b08004`; this documentation commit adds no code.
+Code executed at `805aa0ec`; this documentation commit adds no code.
 
 ## Pre-registration
 
-- Pinned SHA `e8b080048450770ac9a87545dd24f217dc50b1b7` (branch `plan/hpa-1147-harbor-self-funding`): the commit holding the final reviewed helper `tests/balance/harborSelfFunding.ts` and its spec.
-- Design and plan locked since `25e32360` (the design PR head): `git diff --stat 25e32360..e8b08004 -- docs/` is empty — both Markdown files are byte-identical from `25e32360` through the pre-registration code SHA `e8b08004`. This documentation commit edits only status/checkbox/evidence Markdown.
+- Pinned SHA `805aa0ece8098e6ee4d9c549360637f4d3082e9b` (branch `plan/hpa-1147-harbor-self-funding`): the commit holding the final helper `tests/balance/harborSelfFunding.ts` and its spec. The design §5 economic predicate is unchanged from the original pre-registration `e8b080048450770ac9a87545dd24f217dc50b1b7` — same operators, values, seeds and dates; the final-review fix wave tightened evidence handling (all-report new-borrow sums plus a final-loan-set equality check, upgrade receipts recording the actual day and targeted store, an unconditional native-quote check, CLI verdict/reason columns, grant-aware bounds) and simplified the harness. The earlier execution at `e8b08004` produced identical per-arm figures and is kept as the prior receipt.
+- Design and plan locked since `25e32360` (the design PR head): `git diff --stat 25e32360..e8b08004 -- docs/` is empty — both Markdown files are byte-identical from `25e32360` through the original pre-registration code SHA `e8b08004`. The fix wave and this documentation commit edit only status/checkbox/evidence Markdown (the design `**Status:**` line, plan checkboxes/footer, and this evidence document).
 - Hypothesis (design §2): after constructing two fully staffed level-1 Harbor convenience stores, treatment sets water reorder/target to 450 and snacks reorder/target to 400 in both stores via four native inventory-target commands while control keeps current Par defaults; both arms then run 63 native idle ticks — can player-set paid weekly stock coverage fund two Harbor stores through two payrolls and a real upgrade?
 - Predicate (design §5): per seed, treatment PASS requires complete ordered reports 1–63 and a valid matched setup; positive paid import receipts and a paid-stock sales bound > 0 for every one of the four (store, SKU) pairs; full actual payroll at closes 30/60; no negative observable cash; no missed installment or terminal arrears; a successful native cash-only 8,000 day-62 store-1 upgrade (an accepted no-op fails) with cash ≥ 0 through close 63; days 31–60 operating income > 0 and strictly above the matched control; and close-63 cash minus `getTotalAmountDue` strictly above the matched control. Both seeds must satisfy every predicate.
 
@@ -17,7 +17,7 @@ Code executed at `e8b08004`; this documentation commit adds no code.
 bun tests/balance/harborSelfFunding.ts
 ```
 
-Exit code `0` — a complete, valid economic NO-GO exits successfully by design (only missing/invalid evidence exits nonzero). Repeated runs on the pinned SHA produced byte-identical stdout (`diff` clean); the CLI prints no timings or host paths.
+Exit code `0` — a complete, valid economic NO-GO exits successfully by design (only missing/invalid evidence exits nonzero). Repeated runs on the pinned SHA produced byte-identical stdout (`diff` clean); the CLI prints a `verdict: PASS | NO-GO | INVALID` line before the table and no timings or host paths.
 
 ## Scenario guard
 
@@ -26,7 +26,7 @@ Exit code `0` — a complete, valid economic NO-GO exits successfully by design 
 
 ## Setup receipts
 
-Deterministic read-only replay of the same fixed matrix (each seed's two arms are identical by construction — the matched-start gate runs one setup per seed):
+Deterministic read-only replay of the same fixed matrix (each seed's two arms are identical by construction — the matched-start gate validates the shared post-setup snapshot that treatment clones):
 
 ```sh
 bun -e 'const { runHarborSelfFundingMatrix } = await import("./tests/balance/harborSelfFunding.ts");
@@ -40,15 +40,16 @@ console.log(JSON.stringify(runHarborSelfFundingMatrix().map((a) => a.status === 
 
 Every setup: day 1, coverage 100, zero manager/general shortage, opening lots 180 bottled-water / 150 snacks per store, one original founding loan, no reports, claims, industry, routes or extra credit.
 
-## Verdict table (verbatim CLI output)
+## CLI output (verbatim)
 
 ```text
-| seed | arm | pair verdict | cash 7 | cash 30 | cash 60 | cash 62 | cash 63 | min cash | first paid order | total import spend | paid bound s1×water | paid bound s1×snacks | paid bound s2×water | paid bound s2×snacks | payroll 30 | payroll 60 | payroll expected | missed payments | scheduled payments | on-time payments | terminal arrears | new borrow/refi | op income 31-60 (Δ control) | upgrade ok·changed·level·cash·debit | debt-adj cash 63 (Δ control) | reason |
+verdict: NO-GO
+| seed | arm | pair verdict (per seed) | cash 7 | cash 30 | cash 60 | cash 62 | cash 63 | min cash | first paid order | total import spend | paid bound s1×water | paid bound s1×snacks | paid bound s2×water | paid bound s2×snacks | payroll 30 | payroll 60 | payroll expected | missed (Δ since setup) | scheduled (lifetime) | on-time (lifetime) | terminal arrears | new borrow/refi | op income 31-60 (Δ control) | upgrade ok·changed·level·cash·debit | debt-adj cash 63 (Δ control) | reason |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 20260503 | control | pass | 10,305 | -7,686 | -25,253 | -25,997 | -27,329 | -27,329 | d7 store-1×bottled-water 180u 180 | 8,640 | store-1×bottled-water: 1440 | store-1×snacks: 1200 | store-2×bottled-water: 1440 | store-2×snacks: 1200 | 21,437 | 21,437 | 21,437 | 4 | 8 | 4 | YES | 0/0 | -17,702 (control) | ok · no-op · L1→L1 · cash -25,625→-25,625 · debit 0 | -32,726 (control) |  |
-| 20260503 | treatment | pass | 8,765 | 7,880 | 13,733 | 8,801 | 6,130 | 6,130 | d7 store-1×bottled-water 450u 450 | 22,500 | store-1×bottled-water: 3600 | store-1×snacks: 3200 | store-2×bottled-water: 3600 | store-2×snacks: 3200 | 21,437 | 21,437 | 21,437 | 0 | 8 | 8 | no | 0/0 | 7,724 (+25,426) | ok · changed · L1→L2 · cash 15,351→7,351 · debit 8,000 | 3,452 (+36,178) |  |
-| 20260515 | control | FAIL | 10,756 | -8,746 | -25,440 | -26,184 | -27,516 | -27,516 | d7 store-1×bottled-water 180u 180 | 8,640 | store-1×bottled-water: 1440 | store-1×snacks: 1200 | store-2×bottled-water: 1440 | store-2×snacks: 1200 | 21,756 | 21,756 | 21,756 | 4 | 8 | 4 | YES | 0/0 | -17,069 (control) | ok · no-op · L1→L1 · cash -25,812→-25,812 · debit 0 | -32,913 (control) |  |
-| 20260515 | treatment | FAIL | 9,216 | 406 | -3,727 | -1,953 | -2,972 | -3,727 | d7 store-1×bottled-water 450u 450 | 18,064 | store-1×bottled-water: 2737 | store-1×snacks: 2555 | store-2×bottled-water: 2711 | store-2×snacks: 2503 | 21,756 | 21,756 | 21,756 | 0 | 8 | 8 | no | 0/0 | -1,989 (+15,080) | ok · no-op · L1→L1 · cash -2,833→-2,833 · debit 0 | -5,650 (+27,263) |  |
+| 20260503 | control | pass | 10,305 | -7,686 | -25,253 | -25,997 | -27,329 | -27,329 | d7 store-1×bottled-water 180u 180 | 8,640 | store-1×bottled-water: 1,440 | store-1×snacks: 1,200 | store-2×bottled-water: 1,440 | store-2×snacks: 1,200 | 21,437 | 21,437 | 21,437 | 4 | 8 | 4 | YES | 0/0 | -17,702 (control) | ok · no-op · L1→L1 · cash -25,625→-25,625 · debit 0 | -32,726 (control) |  |
+| 20260503 | treatment | pass | 8,765 | 7,880 | 13,733 | 8,801 | 6,130 | 6,130 | d7 store-1×bottled-water 450u 450 | 22,500 | store-1×bottled-water: 3,600 | store-1×snacks: 3,200 | store-2×bottled-water: 3,600 | store-2×snacks: 3,200 | 21,437 | 21,437 | 21,437 | 0 | 8 | 8 | no | 0/0 | 7,724 (+25,426) | ok · changed · L1→L2 · cash 15,351→7,351 · debit 8,000 | 3,452 (+36,178) |  |
+| 20260515 | control | FAIL | 10,756 | -8,746 | -25,440 | -26,184 | -27,516 | -27,516 | d7 store-1×bottled-water 180u 180 | 8,640 | store-1×bottled-water: 1,440 | store-1×snacks: 1,200 | store-2×bottled-water: 1,440 | store-2×snacks: 1,200 | 21,756 | 21,756 | 21,756 | 4 | 8 | 4 | YES | 0/0 | -17,069 (control) | ok · no-op · L1→L1 · cash -25,812→-25,812 · debit 0 | -32,913 (control) |  |
+| 20260515 | treatment | FAIL | 9,216 | 406 | -3,727 | -1,953 | -2,972 | -3,727 | d7 store-1×bottled-water 450u 450 | 18,064 | store-1×bottled-water: 2,737 | store-1×snacks: 2,555 | store-2×bottled-water: 2,711 | store-2×snacks: 2,503 | 21,756 | 21,756 | 21,756 | 0 | 8 | 8 | no | 0/0 | -1,989 (+15,080) | ok · no-op · L1→L1 · cash -2,833→-2,833 · debit 0 | -5,650 (+27,263) | negative observable cash: minimum -3,727; day-62 upgrade was an accepted no-op; cash at close 63 must be ≥ 0, got -2,972; criterion 3: days 31-60 operating income -1,989 is not positive |
 attribution seed 20260503 (control did not upgrade; verdict unaffected): treatment debt-adjusted cash 63 3,452 + actual upgrade debit 8,000 = 11,452 vs control -32,726 (Δ +44,178)
 attribution seed 20260515 (control did not upgrade; verdict unaffected): treatment debt-adjusted cash 63 -5,650 + actual upgrade debit 0 = -5,650 vs control -32,913 (Δ +27,263)
 ```
@@ -80,7 +81,7 @@ All four arms (2 seeds × control/treatment) are complete and valid: 63 ordered 
 
 ## Decision
 
-NO-GO preserved. Seed 20260503's treatment satisfies every predicate (pair pass; no failing predicate). Seed 20260515's treatment fails — first failing predicate: negative observable cash (minimum -3,727), followed by the day-62 accepted no-op upgrade, close-63 cash -2,972 < 0, and days 31–60 operating income -1,989 not positive. Both seeds must satisfy every predicate, so the verdict is NO-GO. No alternate lever, value sweep or extra seed was executed, and the predicate was not tuned from results. The repeated executions on record are permitted deterministic verification replays only: byte-identical re-runs of the CLI command (Command section) and the one-off read-only receipt replay used to populate the Setup receipts section — no rescue reruns exist (no alternate values, seeds, dates or repeated runs to change the verdict).
+NO-GO preserved. Seed 20260503's treatment satisfies every predicate (pair pass; no failing predicate). Seed 20260515's treatment fails — first failing predicate: negative observable cash (minimum -3,727), followed by the day-62 accepted no-op upgrade, close-63 cash -2,972 < 0, and days 31–60 operating income -1,989 not positive. The CLI now prints these treatment-row reasons verbatim: `negative observable cash: minimum -3,727; day-62 upgrade was an accepted no-op; cash at close 63 must be ≥ 0, got -2,972; criterion 3: days 31-60 operating income -1,989 is not positive`. Both seeds must satisfy every predicate, so the verdict is NO-GO. No alternate lever, value sweep or extra seed was executed, and the predicate was not tuned from results. The repeated executions on record are permitted deterministic verification replays only: byte-identical re-runs of the CLI command (Command section) and the one-off read-only receipt replay used to populate the Setup receipts section — no rescue reruns exist (no alternate values, seeds, dates or repeated runs to change the verdict).
 
 ## Limitations
 
@@ -88,13 +89,13 @@ This diagnostic does not establish (design §5/§6): native progression, store-t
 
 ## Acceptance
 
-Outcomes measured on the committed tree (this docs commit on top of pinned `e8b08004`; code files untouched, so the executed code SHA is unchanged):
+Outcomes measured on the final committed tree (this docs commit on top of pinned `805aa0ec`; code files untouched by this docs commit, so the executed code SHA is unchanged):
 
 - `bun run check` — exit 0; "svelte-check found 0 errors and 0 warnings".
 - `bun run lint` — exit 0; "All matched files use Prettier code style!" and eslint clean. The repo's `.prettierignore` excludes `docs/` by project convention, so an explicit `bunx prettier --write` on the three docs matches no files; the Markdown is kept tidy by hand under the repo's own ignore policy.
-- `bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts` — exit 0; 1 test file passed, 43 passed (43).
+- `bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts` — exit 0; 1 test file passed, 42 passed (42).
 - `bun run test:unit -- --run --project server src/lib/scenarios/runtime.spec.ts -t "launch scenario calibration contracts"` — exit 0; 16 passed | 64 skipped (80); no fixture modified.
-- `bun tests/balance/harborSelfFunding.ts; echo "exit=$?"` — `exit=0`; stdout byte-identical to the verdict table above (`diff` clean against the recorded scratch copy).
+- `bun tests/balance/harborSelfFunding.ts; echo "exit=$?"` — `exit=0`; stdout byte-identical to the CLI output above (`verdict: NO-GO` line, table, attribution), and two consecutive runs at the pinned SHA are byte-identical (`diff` clean).
 - `git diff --name-only origin/main..HEAD` — exactly five files: `docs/balance/hpa-1147-harbor-self-funding.md`, `docs/superpowers/plans/2026-12-04-hpa-1147-harbor-self-funding.md`, `docs/superpowers/specs/2026-12-04-hpa-1147-harbor-self-funding-design.md`, `tests/balance/harborSelfFunding.spec.ts`, `tests/balance/harborSelfFunding.ts`. No `src/**` change, no binary artifacts, no fixture or scenario repins.
 
 No browser, screenshot, web build, browser E2E or native desktop acceptance: N/A per design §6 (no player-facing UI or runtime change). No backend service introduced. Large logs stay out of Git (`.superpowers/` scratch is git-ignored).
