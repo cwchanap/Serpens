@@ -21,8 +21,14 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
-import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
+import {
+	calculateStockHealth,
+	createStoreProduct,
+	getEffectiveStockLevels,
+	getStoreProductStock
+} from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
+import { DEFAULT_POLICY } from '$lib/game/state';
 import type { GameState, ProductId, Store } from '$lib/game/types';
 import { applyGameCommand } from '$lib/scenarios/runtime';
 import {
@@ -132,8 +138,8 @@ export type ArmResult =
 			reason: string;
 			/**
 			 * Reports closed when the failure was recorded; 0 proves a pre-tick
-			 * failure. `null` when the count was not captured — the failure
-			 * happened outside a run hook.
+			 * failure. `null` when no count was captured (the post-run missing-hook
+			 * guard does capture one).
 			 */
 			reportsAtFailure: number | null;
 	  };
@@ -430,7 +436,8 @@ type HarborSetup = typeof openSecondHarborStore;
  * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }
  * without ticking; hook-raised failures carry the measured reports-closed
  * count (0 proves the arm died before the first tick), while a failure
- * outside the hooks records `null` — the count was never captured. The
+ * outside the hooks records `null` (the post-run missing-hook guard does
+ * capture one). The
  * `setup` parameter is a narrow test seam (defaults to the real helper); the
  * `expected` parameter is the preflight seam the matrix hands in; no other
  * injection exists.
@@ -575,6 +582,14 @@ function isPinnedTargetProduct(productId: ProductId): boolean {
 	return (HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(productId);
 }
 
+/**
+ * Native Par default for a pinned SKU, read through the engine's own
+ * default-product helper at DEFAULT_POLICY — never a re-derived multiplier.
+ */
+function nativeParDefault(productId: ProductId) {
+	return getEffectiveStockLevels(createStoreProduct(productId), DEFAULT_POLICY.inventory);
+}
+
 function nativeStockHealthReason(armName: string, arm: GameState): string | null {
 	for (const store of arm.stores) {
 		const expectedHealth = calculateStockHealth(store.products);
@@ -589,8 +604,8 @@ function nativeStockHealthReason(armName: string, arm: GameState): string | null
  * Seed-level matched-start integrity, checked on the ACTUAL day-1 states
  * before any tick: the post-setup snapshot runs once and is cloned for
  * treatment; the eight pinned threshold/target fields must hold exactly
- * water 450/450 and snacks 400/400 on treatment (and non-target Par defaults
- * on control), `stockHealth` must equal `calculateStockHealth` for every
+ * water 450/450 and snacks 400/400 on treatment (and exactly the native Par
+ * defaults on control), `stockHealth` must equal `calculateStockHealth` for every
  * store in both arms, and after overwriting those ten fields with a constant
  * on clones of both arms everything else must deep-equal.
  */
@@ -612,6 +627,18 @@ function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStar
 						ok: false,
 						reason: `matched-start target for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
 					};
+				}
+				if (armName === 'control') {
+					const par = nativeParDefault(product.productId);
+					if (
+						product.reorderThreshold !== par.reorderThreshold ||
+						product.targetStock !== par.targetStock
+					) {
+						return {
+							ok: false,
+							reason: `control arm is not at native Par defaults: ${store.id}/${product.productId}`
+						};
+					}
 				}
 				if (armName === 'control' && holdsTarget) {
 					return {
@@ -794,6 +821,20 @@ export interface HarborJudgment {
 	verdict: HarborJudgmentVerdict;
 	pairs: PairVerdict[];
 	invalid: HarborInvalidArm[];
+}
+
+/**
+ * Pure verdict aggregation over the judged pairs: INVALID when any invalid
+ * reason exists (evidence validity), PASS only when every pair passes, else
+ * NO-GO — independent of any live economic result, so a future replay that
+ * legitimately lands NO-GO cannot fail the suite.
+ */
+export function aggregateHarborVerdict(
+	pairs: PairVerdict[],
+	invalidReasons: string[]
+): HarborJudgmentVerdict {
+	if (invalidReasons.length > 0) return 'INVALID';
+	return pairs.every((pair) => pair.pass) ? 'PASS' : 'NO-GO';
 }
 
 /** Pre-registered day-62 upgrade cost (level 1→2, pinned by the spec). */
@@ -987,6 +1028,11 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	// Zero new credit: the final loan set must equal the setup receipt's by
 	// (id, original principal) — same count, same ids, same principals.
 	if (setup) {
+		if (result.game.finance.loans.length !== setup.loans.length) {
+			invalidReasons.push(
+				`new borrow/refinance: final game holds ${result.game.finance.loans.length} loan(s), setup receipt holds ${setup.loans.length} loan(s)`
+			);
+		}
 		const finalLoanIds = new Set(result.game.finance.loans.map((loan) => loan.id));
 		for (const loan of result.game.finance.loans) {
 			const receiptLoan = setup.loans.find((entry) => entry.id === loan.id);
@@ -1057,20 +1103,14 @@ function matchedSetupReceiptReasons(control: SetupReceipt, treatment: SetupRecei
  * Pre-registered design §5 verdict for one seed's matched pair, judged on the
  * treatment arm against the control. Control-side economic failure is valid
  * evidence, never an invalid result; never tuned from observed outcomes.
- *
- * Each arm is summarized internally by the module-level `summarizeHarborArm`,
- * exactly once per pair call (every arm belongs to exactly one pair, so the
- * judge calling this per pair keeps the one-small-pass rule): callers hand in
- * the completed arms, never detached summaries — a test that needs a missing
- * report or a mutated field mutates the arm itself.
+ * Callers hand in the completed arms — never detached summaries — so each
+ * arm is summarized here exactly once and a mutating test's edit is seen.
  *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
  * same seed, the current native upgrade quote, complete reports, no
  * unauthorized borrow/refinance/new-loan on either side, both receipts
- * present (a forged/mutated arm without one is INVALID via `missing setup
- * receipt` / `missing upgrade receipt`, never a throw), and matched setup
- * receipts. Any violation returns an INVALID pair (explicit
- * `invalidReasons`, no predicate run) — never a NO-GO.
+ * present, and matched setup receipts. Any violation returns an INVALID pair
+ * (explicit `invalidReasons`, no predicate run) — never a NO-GO.
  */
 export function harborSelfFundingVerdict(
 	controlArm: HarborCompleteArm,
@@ -1274,14 +1314,10 @@ function slotKey(seed: number, arm: HarborArm): string {
  * only `status`/`seed`/`arm`, guards slot presence, and reports each
  * invalid-status arm's own reason — an unknown seed/arm, a slot with no arm,
  * or a slot with more than one arm (even when one of them is invalid-status)
- * is INVALID, listing the slot. ALL per-arm evidence validity (complete
- * ordered reports, borrow/refinance/new-loan, receipts, unmatched setup)
- * lives inside `harborSelfFundingVerdict`, which folds each arm exactly
- * once; the judge collects the pair's INVALID reasons into `judged.invalid`.
- * Unauthorized borrow/refi in either arm of a pair is INVALID (not an
- * economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when the
- * evidence is complete and valid but a treatment predicate fails. A
- * complete but economically failing control is valid evidence.
+ * is INVALID, listing the slot. Per-arm evidence validity lives in
+ * `harborSelfFundingVerdict`; the judge collects its INVALID reasons into
+ * `judged.invalid`. PASS only if BOTH seeds' pairs pass; NO-GO when the
+ * evidence is complete and valid but a treatment predicate fails.
  */
 export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 	const invalid: HarborInvalidArm[] = [];
@@ -1356,12 +1392,10 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 			}
 		}
 	}
-	const verdict: HarborJudgmentVerdict =
-		invalid.length > 0
-			? 'INVALID'
-			: pairs.length === HARBOR_SEEDS.length && pairs.every((pair) => pair.pass)
-				? 'PASS'
-				: 'NO-GO';
+	const verdict = aggregateHarborVerdict(
+		pairs,
+		invalid.map((entry) => entry.reason)
+	);
 	return { verdict, pairs, invalid };
 }
 

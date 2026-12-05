@@ -17,6 +17,7 @@ import type { DailyProductReport } from '$lib/game/types';
 import { createFoundingGame } from './bots';
 import {
 	HARBOR_SEEDS,
+	aggregateHarborVerdict,
 	exitCodeFor,
 	formatHarborSelfFundingAttribution,
 	formatHarborSelfFundingTable,
@@ -26,9 +27,11 @@ import {
 	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix,
 	summarizeHarborArm,
+	type ArmEvidence,
 	type ArmResult,
 	type HarborArm,
-	type HarborCompleteArm
+	type HarborCompleteArm,
+	type PairVerdict
 } from './harborSelfFunding';
 
 const HARBOR_RUN_DAYS = 63;
@@ -208,6 +211,41 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 			// The arm never returned a ticked game (no reports ran).
 			expect('game' in result).toBe(false);
 		}
+	});
+
+	it('fails the seed gate when a control reorder field is not at native Par defaults', () => {
+		const seed = HARBOR_SEEDS[0];
+		let mutatedStoreId = '';
+		const results = runHarborSelfFundingMatrix((game, runSeed) => {
+			const opened = openSecondHarborStore(game, runSeed);
+			if (runSeed === seed) {
+				// Mutate one control reorder field before the arms' pre-tick check:
+				// the gate consumes this same setup and must reject the arm.
+				mutatedStoreId = opened.receipt.stores[0]!.id;
+				const store = opened.game.stores.find((candidate) => candidate.id === mutatedStoreId)!;
+				const water = store.products.find((product) => product.productId === 'bottled-water')!;
+				water.reorderThreshold = 123;
+			}
+			return opened;
+		});
+
+		const mutated = results.filter((result) => result.seed === seed);
+		expect(mutated.map((result) => result.status)).toEqual(['invalid', 'invalid']);
+		for (const result of mutated) {
+			if (result.status === 'invalid') {
+				expect(result.reason).toContain(
+					`control arm is not at native Par defaults: ${mutatedStoreId}/bottled-water`
+				);
+				expect(result.reportsAtFailure).toBe(0);
+			}
+		}
+		// The untouched seed still runs complete.
+		expect(
+			results
+				.filter((result) => result.seed !== seed)
+				.every((result) => result.status === 'complete')
+		).toBe(true);
+		expect(judgeHarborSelfFunding(results).verdict).toBe('INVALID');
 	});
 
 	it('records an injected setup failure as invalid arms without throwing and still runs the other seed', () => {
@@ -568,6 +606,30 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(judged.verdict).toBe('INVALID');
 	});
 
+	it('judges a duplicated final loan id as invalid evidence naming the count', () => {
+		const arms = clonedMatrix();
+		const treatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		// Duplicate the founding loan (same id `loan-1`, same principal): ids
+		// and principals still match the receipt, so only the count catches it.
+		treatment.game.finance.loans.push(structuredClone(treatment.game.finance.loans[0]!));
+
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		expect(
+			pair.invalidReasons.some(
+				(reason) =>
+					reason.includes('new borrow/refinance') &&
+					reason.includes('2 loan(s)') &&
+					reason.includes('1 loan(s)')
+			)
+		).toBe(true);
+		expect(pair.failures).toEqual([]);
+
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('INVALID');
+	});
+
 	it('judges new principal borrowing as invalid evidence (either arm)', () => {
 		const arms = clonedMatrix();
 		const control = arms.find(
@@ -622,8 +684,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		)!;
 		// Mutate ONE setup receipt field so the arms are no longer matched.
 		control.setup.monthlyPayroll += 1;
-		// Isolation precondition: the setup receipts now differ, and the strict
-		// whole-receipt comparator names the differing leaf.
+		// Isolation precondition: the receipts now differ, reported as `unmatched setup receipts`.
 		expect(control.setup.monthlyPayroll).not.toBe(treatment.setup.monthlyPayroll);
 
 		const pair = harborSelfFundingVerdict(control, treatment);
@@ -1220,47 +1281,34 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(table).not.toContain('attribution');
 	});
 
-	it('proves PASS on a relabelled real pair, then NO-GO with the criterion-3 reason', () => {
-		const [passingSeed, otherSeed] = HARBOR_SEEDS;
-		// The real run's passing pair: seed 20260503 control and treatment. Its
-		// two setup receipts already match each other, so re-labelling both
-		// arms to the other seed keeps the pair valid evidence.
-		const realControl = cloneCompleteArm(passingSeed, 'control');
-		const realTreatment = cloneCompleteArm(passingSeed, 'treatment');
-		// Isolation precondition: this seed's real pair passes (its treatment
-		// upgraded; the control's no-op is valid baseline evidence).
-		expect(harborSelfFundingVerdict(realControl, realTreatment).pass).toBe(true);
-		const relabelledControl = { ...structuredClone(realControl), seed: otherSeed };
-		const relabelledTreatment = { ...structuredClone(realTreatment), seed: otherSeed };
-
-		// Both slots hold a passing pair ⇒ the judge can emit PASS.
-		const relabelledMatrix = [realControl, realTreatment, relabelledControl, relabelledTreatment];
-		const passing = judgeHarborSelfFunding(relabelledMatrix);
-		expect(passing.invalid).toEqual([]);
-		expect(passing.pairs.map((pair) => pair.seed)).toEqual([...HARBOR_SEEDS]);
-		expect(passing.pairs.map((pair) => pair.pass)).toEqual([true, true]);
-		expect(passing.verdict).toBe('PASS');
-
-		// Mutate the re-labelled treatment's reports 31–60 so Σ operatingIncome
-		// is ≤ its control: criterion 3 fails and the judge falls to NO-GO.
-		for (const report of relabelledTreatment.game.reports) {
-			if (report.day >= 31 && report.day <= 60) report.operatingIncome = -1_000;
+	it('aggregates synthetic pair verdicts without any live economic result', () => {
+		/** Synthetic pair verdict: `aggregateHarborVerdict` reads only `pass`. */
+		function syntheticPair(seed: number, pass: boolean): PairVerdict {
+			return {
+				seed,
+				pass,
+				failures: pass ? [] : ['synthetic predicate failure'],
+				invalidReasons: [],
+				control: {} as unknown as ArmEvidence,
+				treatment: {} as unknown as ArmEvidence
+			};
 		}
-		const noGo = judgeHarborSelfFunding(relabelledMatrix);
-		expect(noGo.invalid).toEqual([]);
-		expect(noGo.verdict).toBe('NO-GO');
-		const failingPair = noGo.pairs.find((pair) => pair.seed === otherSeed)!;
-		expect(failingPair.pass).toBe(false);
-		expect(
-			failingPair.failures.some(
-				(failure) =>
-					failure.startsWith('criterion 3: days 31-60 operating income ') &&
-					failure.includes('is not above control')
-			)
-		).toBe(true);
 
-		// The real four-arm matrix itself: complete valid evidence, judged
-		// PASS or NO-GO, never INVALID.
+		// Two passing pairs and no invalid reasons ⇒ PASS.
+		expect(aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, true)], [])).toBe(
+			'PASS'
+		);
+		// Any failing pair ⇒ NO-GO (a valid economic result, never a suite failure).
+		expect(aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, false)], [])).toBe(
+			'NO-GO'
+		);
+		// Any invalid reason ⇒ INVALID, even when every pair passes.
+		expect(
+			aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, true)], ['bad evidence'])
+		).toBe('INVALID');
+	});
+
+	it('judges the real four-arm matrix PASS or NO-GO, never INVALID', () => {
 		const judged = judgeHarborSelfFunding(realMatrix());
 		expect(judged.invalid).toEqual([]);
 		expect(judged.pairs.map((pair) => pair.seed)).toEqual([...HARBOR_SEEDS]);
