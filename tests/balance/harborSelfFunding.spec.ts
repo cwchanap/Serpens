@@ -19,6 +19,7 @@ import {
 	HARBOR_SEEDS,
 	applyHarborStockTargets,
 	diffGameStateLeaves,
+	formatHarborSelfFundingAttribution,
 	formatHarborSelfFundingTable,
 	harborSelfFundingVerdict,
 	judgeHarborSelfFunding,
@@ -351,6 +352,13 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		return structuredClone(result) as HarborCompleteArm;
 	}
 
+	/** All four real arms, deep-cloned and ready for focused mutations. */
+	function clonedMatrix(): HarborCompleteArm[] {
+		return HARBOR_SEEDS.flatMap((seed) =>
+			(['control', 'treatment'] as const).map((arm) => cloneCompleteArm(seed, arm))
+		);
+	}
+
 	function productReportsFor(
 		arm: HarborCompleteArm,
 		storeId: string,
@@ -405,6 +413,14 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(evidence.onTimePayments).toBe(
 			endHistory.onTimePaymentCount - arm.setup.repaymentHistory.onTimePaymentCount
 		);
+		// End-of-run lifetime repayment counts carried for the CLI table.
+		expect(evidence.scheduledPaymentsAtEnd).toBe(endHistory.scheduledPaymentCount);
+		expect(evidence.onTimePaymentsAtEnd).toBe(endHistory.onTimePaymentCount);
+		// Real arms carry interpretable evidence: no missing receipts/lots, no
+		// report SKUs outside the pinned pairs, and no upgrade-granted units.
+		expect(evidence.invalidReasons).toEqual([]);
+		expect(evidence.unexpectedSkus).toEqual([]);
+		expect(evidence.upgrade.grantedUnits).toBe(0);
 		expect(evidence.terminalArrears).toBe(
 			arm.game.finance.loans.some((loan) => loan.overdueInterest > 0 || loan.overduePrincipal > 0)
 		);
@@ -493,12 +509,19 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 	});
 
 	it('judges dropped-report evidence invalid', () => {
+		const control = cloneCompleteArm(SEED, 'control');
 		const treatment = cloneCompleteArm(SEED, 'treatment');
 		treatment.game.reports.splice(39, 1); // drop day 40
 
-		const judged = judgeHarborSelfFunding([cloneCompleteArm(SEED, 'control'), treatment]);
+		const judged = judgeHarborSelfFunding([
+			control,
+			treatment,
+			cloneCompleteArm(HARBOR_SEEDS[1]!, 'control'),
+			cloneCompleteArm(HARBOR_SEEDS[1]!, 'treatment')
+		]);
 		expect(judged.verdict).toBe('INVALID');
-		expect(judged.pairs).toEqual([]);
+		// The untouched seed still yields its valid pair; the mutated seed's is blocked.
+		expect(judged.pairs.map((pair) => pair.seed)).toEqual([HARBOR_SEEDS[1]]);
 		expect(judged.invalid).toEqual([
 			{
 				seed: SEED,
@@ -507,9 +530,14 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			}
 		]);
 
-		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		const pair = harborSelfFundingVerdict(control, treatment);
 		expect(pair.pass).toBe(false);
-		expect(pair.failures).toContain('reports are not the complete ordered days 1..63');
+		// An incomplete arm is invalid evidence on BOTH sides of the comparison,
+		// surfaced as an explicit invalid-evidence reason (never a NO-GO failure).
+		expect(pair.invalidReasons).toContain(
+			'treatment arm reports are not the complete ordered days 1..63'
+		);
+		expect(pair.failures).toEqual([]);
 	});
 
 	it('judges an invalid arm result INVALID', () => {
@@ -521,31 +549,45 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			reportsAtFailure: 0
 		};
 
-		const judged = judgeHarborSelfFunding([cloneCompleteArm(SEED, 'control'), invalid]);
+		const arms: ArmResult[] = clonedMatrix();
+		arms[1] = invalid; // the (SEED, treatment) slot, in fixed matrix order
+		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.verdict).toBe('INVALID');
-		expect(judged.pairs).toEqual([]);
+		expect(judged.pairs.map((pair) => pair.seed)).toEqual([HARBOR_SEEDS[1]]);
 		expect(judged.invalid).toEqual([
 			{ seed: SEED, arm: 'treatment', reason: 'injected invalid arm' }
 		]);
 	});
 
 	it('fails a zero paid-stock sales bound on one pair and names it', () => {
-		const treatment = cloneCompleteArm(SEED, 'treatment');
-		const storeId = treatment.setup.stores[1]!.id;
-		zeroPairSales(treatment, storeId, 'snacks');
+		const arms = clonedMatrix();
+		const judgedTreatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		const storeId = judgedTreatment.setup.stores[1]!.id;
+		zeroPairSales(judgedTreatment, storeId, 'snacks');
 
-		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), judgedTreatment);
 		const zeroed = pair.treatment.paidStockSalesBounds.find(
 			(bound) => bound.storeId === storeId && bound.productId === 'snacks'
 		);
 		expect(zeroed?.lowerBound).toBe(0);
 		expect(pair.pass).toBe(false);
 		expect(pair.failures).toContain(`store ${storeId} snacks paid-stock sales lower bound is 0`);
+		// Isolation precondition: exactly ONE of the four bounds is zeroed — the
+		// other three paid-stock sales bounds stay strictly positive.
+		const others = pair.treatment.paidStockSalesBounds.filter(
+			(bound) => !(bound.storeId === storeId && bound.productId === 'snacks')
+		);
+		expect(others).toHaveLength(3);
+		for (const bound of others) {
+			expect(bound.lowerBound).toBeGreaterThan(0);
+		}
 
-		const judged = judgeHarborSelfFunding([cloneCompleteArm(SEED, 'control'), treatment]);
+		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.verdict).toBe('NO-GO');
 		expect(judged.invalid).toEqual([]);
-		expect(judged.pairs[0]?.pass).toBe(false);
+		expect(judged.pairs.find((candidate) => candidate.seed === SEED)?.pass).toBe(false);
 	});
 
 	it('fails a pair with no paid import receipts and names it', () => {
@@ -611,30 +653,186 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(pair.failures).toContain('terminal loan arrears');
 	});
 
-	it('fails new principal borrowing', () => {
-		const treatment = cloneCompleteArm(SEED, 'treatment');
-		const report50 = treatment.game.reports.find((report) => report.day === 50)!;
-		report50.principalBorrowed += 500;
+	it('judges new principal borrowing as invalid evidence (either arm)', () => {
+		const arms = clonedMatrix();
+		const control = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'control'
+		)!;
+		const treatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		treatment.game.reports.find((report) => report.day === 50)!.principalBorrowed += 500;
 
-		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		// Isolation precondition: only the borrow sum moved, and the verdict
+		// names it as invalid evidence instead of an economic failure.
+		const pair = harborSelfFundingVerdict(control, treatment);
 		expect(pair.treatment.newPrincipalBorrowed).toBeGreaterThan(0);
-		expect(pair.pass).toBe(false);
-		expect(pair.failures.some((failure) => failure.startsWith('new principal borrowed: '))).toBe(
-			true
+		expect(pair.invalidReasons).toContain(
+			`treatment arm borrowed new principal: ${pair.treatment.newPrincipalBorrowed}`
 		);
+		expect(pair.failures).toEqual([]);
+
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid.some((entry) => entry.arm === 'treatment')).toBe(true);
+	});
+
+	it('judges refinanced principal as invalid evidence', () => {
+		const arms = clonedMatrix();
+		const control = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'control'
+		)!;
+		const treatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		treatment.game.reports.find((report) => report.day === 50)!.refinancedPrincipal += 300;
+
+		const pair = harborSelfFundingVerdict(control, treatment);
+		expect(pair.treatment.refinancedPrincipal).toBeGreaterThan(0);
+		expect(pair.invalidReasons).toContain(
+			`treatment arm refinanced principal: ${pair.treatment.refinancedPrincipal}`
+		);
+
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('INVALID');
+	});
+
+	it('judges unmatched setup receipts as invalid evidence', () => {
+		const arms = clonedMatrix();
+		const control = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'control'
+		)!;
+		const treatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		// Mutate ONE setup receipt field so the arms are no longer matched.
+		control.setup.monthlyPayroll += 1;
+		// Isolation precondition: the setup receipts now differ.
+		expect(control.setup.monthlyPayroll).not.toBe(treatment.setup.monthlyPayroll);
+
+		const pair = harborSelfFundingVerdict(control, treatment);
+		expect(pair.invalidReasons).toContain(
+			`setup monthlyPayroll differs: ${control.setup.monthlyPayroll.toLocaleString('en-US')} vs ${treatment.setup.monthlyPayroll.toLocaleString('en-US')}`
+		);
+		expect(pair.failures).toEqual([]);
+
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.pairs[0]?.invalidReasons.length).toBeGreaterThan(0);
+	});
+
+	it('judges an incomplete CONTROL arm invalid', () => {
+		const arms = clonedMatrix();
+		const control = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'control'
+		)!;
+		control.game.reports.splice(39, 1); // drop day 40
+
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.pairs.map((pair) => pair.seed)).toEqual([HARBOR_SEEDS[1]]);
+		expect(judged.invalid).toEqual([
+			{ seed: SEED, arm: 'control', reason: 'reports are not the complete ordered days 1..63' }
+		]);
+	});
+
+	it('judges a missing upgrade receipt invalid without throwing', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		// Strip the receipt the way a hook-less arm would look; the verdict must
+		// return an explicit invalid-evidence reason instead of throwing.
+		const stripped = { ...treatment, upgrade: undefined } as unknown as HarborCompleteArm;
+		const pair = harborSelfFundingVerdict(control, stripped, {
+			control: summarizeHarborArm(control),
+			treatment: summarizeHarborArm(treatment)
+		});
+		expect(pair.pass).toBe(false);
+		expect(pair.invalidReasons).toContain('treatment arm upgrade receipt missing');
+		expect(pair.failures).toEqual([]);
+	});
+
+	it('judges duplicate and unknown matrix slots invalid', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const duplicateJudged = judgeHarborSelfFunding([
+			control,
+			cloneCompleteArm(SEED, 'treatment'),
+			structuredClone(control)
+		]);
+		expect(duplicateJudged.verdict).toBe('INVALID');
+		expect(duplicateJudged.pairs).toEqual([]);
+		expect(duplicateJudged.invalid).toContainEqual({
+			seed: SEED,
+			arm: 'control',
+			reason: expect.stringContaining(
+				`duplicate matrix slot: more than one arm for seed ${SEED} arm control`
+			)
+		});
+
+		const unknown: ArmResult = {
+			status: 'invalid',
+			seed: 999,
+			arm: 'control',
+			reason: 'unrelated',
+			reportsAtFailure: 0
+		};
+		const unknownJudged = judgeHarborSelfFunding([
+			cloneCompleteArm(SEED, 'control'),
+			cloneCompleteArm(SEED, 'treatment'),
+			unknown
+		]);
+		expect(unknownJudged.verdict).toBe('INVALID');
+		expect(unknownJudged.invalid).toContainEqual({
+			seed: 999,
+			arm: 'control',
+			reason: expect.stringContaining('unknown matrix slot')
+		});
 	});
 
 	it('fails an unexpected warehouse receipt as free provenance', () => {
 		const treatment = cloneCompleteArm(SEED, 'treatment');
-		const productReport = treatment.game.reports[20]!.storeReports[0]!.productReports[0]!;
-		productReport.warehouseUnits = 10;
+		const mutatedStore = treatment.game.reports[20]!.storeReports[0]!;
+		const mutatedProduct = mutatedStore.productReports[0]!;
+		mutatedProduct.warehouseUnits = 10;
 
 		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
 		expect(pair.treatment.unexpectedFreeReceipts).toBeGreaterThanOrEqual(10);
+		// Warehouse units are ALWAYS subtracted into the pair's free units —
+		// also when the same report carries paid imports.
+		const bound = pair.treatment.paidStockSalesBounds.find(
+			(candidate) =>
+				candidate.storeId === mutatedStore.storeId &&
+				candidate.productId === mutatedProduct.productId
+		);
+		expect(bound?.otherFreeUnits).toBeGreaterThanOrEqual(10);
 		expect(pair.pass).toBe(false);
 		expect(
 			pair.failures.some((failure) => failure.includes('unexpected free receipt unit(s)'))
 		).toBe(true);
+	});
+
+	it('fails an upgrade that granted free units', () => {
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		treatment.upgrade = { ...treatment.upgrade, grantedUnits: 12 };
+
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		expect(pair.treatment.upgrade.grantedUnits).toBe(12);
+		expect(pair.pass).toBe(false);
+		expect(pair.failures).toContain(
+			"day-62 upgrade granted 12 free unit(s) across the store's products"
+		);
+	});
+
+	it('fails a report SKU outside the pinned four pairs', () => {
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		const mutatedStore = treatment.game.reports[10]!.storeReports[0]!;
+		mutatedStore.productReports.push({ ...mutatedStore.productReports[0]!, productId: 'produce' });
+
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		expect(pair.treatment.unexpectedSkus).toEqual([`${mutatedStore.storeId}×produce`]);
+		expect(pair.pass).toBe(false);
+		expect(pair.failures).toContain(
+			`unexpected report SKUs outside the pinned pairs: ${mutatedStore.storeId}×produce`
+		);
 	});
 
 	it('fails a product catalog change across the upgrade', () => {
@@ -694,7 +892,30 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
 		expect(pair.treatment.operatingIncomeDays31To60).toBe(0);
 		expect(pair.pass).toBe(false);
-		expect(pair.failures).toContain('days 31-60 operating income 0 is not positive');
+		expect(pair.failures).toContain('criterion 3: days 31-60 operating income 0 is not positive');
+	});
+
+	it('fails positive operating income that does not improve on control (criterion 3)', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		// Isolation precondition: treatment income stays positive on its own;
+		// only the matched-control comparison fails.
+		expect(summarizeHarborArm(treatment).operatingIncomeDays31To60).toBeGreaterThan(0);
+		for (const report of control.game.reports) {
+			if (report.day >= 31 && report.day <= 60) report.operatingIncome += 1_000_000;
+		}
+
+		const pair = harborSelfFundingVerdict(control, treatment);
+		expect(pair.treatment.operatingIncomeDays31To60).toBeGreaterThan(0);
+		expect(pair.pass).toBe(false);
+		expect(
+			pair.failures.some(
+				(failure) =>
+					failure.startsWith('criterion 3: days 31-60 operating income ') &&
+					failure.includes('is not above control')
+			)
+		).toBe(true);
+		expect(pair.failures.some((failure) => failure.includes('is not positive'))).toBe(false);
 	});
 
 	it('fails non-improving debt-adjusted cash at 63', () => {
@@ -705,26 +926,28 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 
 		const pair = harborSelfFundingVerdict(control, treatment);
 		expect(pair.pass).toBe(false);
-		expect(pair.failures.some((failure) => failure.startsWith('debt-adjusted cash at 63 ('))).toBe(
-			true
-		);
+		expect(
+			pair.failures.some((failure) => failure.startsWith('criterion 3: debt-adjusted cash at 63 ('))
+		).toBe(true);
 	});
 
 	it('does not treat a failing control as invalid evidence', () => {
-		const control = cloneCompleteArm(SEED, 'control');
-		const treatment = cloneCompleteArm(SEED, 'treatment');
+		const arms = clonedMatrix();
+		const control = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'control'
+		)!;
 		control.game.finance.loans[0]!.overdueInterest += 500;
 		const report30 = control.game.reports.find((report) => report.day === 30)!;
 		report30.payrollCost = 0;
 		report30.cashBefore = -10_000;
 		report30.cashAfter = -10_000;
 
-		const judged = judgeHarborSelfFunding([control, treatment]);
+		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.invalid).toEqual([]);
 		expect(['PASS', 'NO-GO']).toContain(judged.verdict);
 	});
 
-	it('adds the upgrade-debit-excluding attribution only when the control did not upgrade', () => {
+	it('adds the upgrade-debit-excluding attribution only when the control did not upgrade, using the actual debit', () => {
 		const treatment = cloneCompleteArm(SEED, 'treatment');
 		const forcedControl = cloneCompleteArm(SEED, 'control');
 		forcedControl.upgrade = {
@@ -737,14 +960,48 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const forcedPair = harborSelfFundingVerdict(forcedControl, treatment);
 		const attribution = forcedPair.attributionExcludingUpgradeDebit;
 		expect(attribution).toBeDefined();
+		// The add-back is the treatment's ACTUAL debit, not a pinned 8,000.
+		const actualDebit = treatment.upgrade.cashBefore - treatment.upgrade.cashAfter;
+		expect(actualDebit).toBe(8_000);
 		const treatmentEvidence = summarizeHarborArm(treatment);
 		const controlEvidence = summarizeHarborArm(forcedControl);
 		expect(attribution?.treatmentDebtAdjustedCashPlusDebit).toBe(
-			treatmentEvidence.debtAdjustedCashAt63! + 8_000
+			treatmentEvidence.debtAdjustedCashAt63! + actualDebit
 		);
 		expect(attribution?.delta).toBe(
-			treatmentEvidence.debtAdjustedCashAt63! + 8_000 - controlEvidence.debtAdjustedCashAt63!
+			treatmentEvidence.debtAdjustedCashAt63! + actualDebit - controlEvidence.debtAdjustedCashAt63!
 		);
+
+		// A no-op upgrade that debited $0 adds back nothing; a differently
+		// debited upgrade adds back its own debit.
+		const noDebitControl = cloneCompleteArm(SEED, 'control');
+		const noDebitTreatment = cloneCompleteArm(SEED, 'treatment');
+		noDebitTreatment.upgrade = {
+			...noDebitTreatment.upgrade,
+			changed: false,
+			levelAfter: 1,
+			cashAfter: noDebitTreatment.upgrade.cashBefore
+		};
+		noDebitControl.upgrade = {
+			...noDebitControl.upgrade,
+			changed: false,
+			levelAfter: 1,
+			cashAfter: noDebitControl.upgrade.cashBefore
+		};
+		const noDebitPair = harborSelfFundingVerdict(noDebitControl, noDebitTreatment);
+		expect(noDebitPair.attributionExcludingUpgradeDebit).toBeDefined();
+		expect(noDebitPair.attributionExcludingUpgradeDebit?.treatmentDebtAdjustedCashPlusDebit).toBe(
+			noDebitPair.treatment.debtAdjustedCashAt63!
+		);
+		const otherDebitTreatment = cloneCompleteArm(SEED, 'treatment');
+		otherDebitTreatment.upgrade = {
+			...otherDebitTreatment.upgrade,
+			cashAfter: otherDebitTreatment.upgrade.cashBefore - 7_999
+		};
+		const otherDebitPair = harborSelfFundingVerdict(forcedControl, otherDebitTreatment);
+		expect(
+			otherDebitPair.attributionExcludingUpgradeDebit?.treatmentDebtAdjustedCashPlusDebit
+		).toBe(otherDebitPair.treatment.debtAdjustedCashAt63! + 7_999);
 
 		// On the real run: present iff the control's upgrade was not a real transition.
 		const realPair = judgeHarborSelfFunding(realMatrix()).pairs.find(
@@ -755,6 +1012,15 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		} else {
 			expect(realPair.attributionExcludingUpgradeDebit).toBeDefined();
 		}
+
+		// The attribution prints as its OWN labelled section, separate from the
+		// verdict table, and names the actual debit.
+		const judged = judgeHarborSelfFunding([forcedControl, treatment]);
+		const attributionText = formatHarborSelfFundingAttribution(judged);
+		expect(attributionText).toContain(`attribution seed ${SEED}`);
+		expect(attributionText).toContain('actual upgrade debit 8,000');
+		const table = formatHarborSelfFundingTable(judged);
+		expect(table).not.toContain('attribution');
 	});
 
 	it('renders a deterministic Markdown table with one row per arm and invalid-arm reasons', () => {
@@ -765,6 +1031,8 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const lines = table.split('\n');
 		expect(lines).toHaveLength(6); // header, separator, four arm rows in fixed order
 		expect(lines[0]).toContain('| seed | arm | pair verdict |');
+		// Scheduled vs on-time installment counts (end-of-run lifetime values).
+		expect(lines[0]).toContain('| scheduled payments | on-time payments |');
 		expect(table).toContain(String(HARBOR_SEEDS[0]));
 		expect(table).toContain(String(HARBOR_SEEDS[1]));
 		// No timings, no host paths.
