@@ -347,16 +347,21 @@ type HarborSetup = typeof openSecondHarborStore;
 
 /**
  * One fixed native run: `runBot('idle', 'convenience', seed, 63, onDay)` —
- * day 1 runs the setup helper (plus the treatment targets) and captures the
- * post-setup day-1 snapshot, day 62 issues the founding-store upgrade
- * unconditionally. A thrown setup/integrity failure is caught and returned as
- * `{ status: 'invalid', reason }` without ticking. The `setup` parameter is a
- * narrow test seam (defaults to the real helper); no other injection exists.
+ * day 1 runs the setup helper (plus the treatment targets), validates the
+ * resulting states against the optional `expected` matched-start snapshots
+ * (hook runs before `advanceDay`, so a mismatch fails the arm with zero
+ * ticks), and captures the post-setup day-1 snapshot; day 62 issues the
+ * founding-store upgrade unconditionally. A thrown setup/integrity failure is
+ * caught and returned as `{ status: 'invalid', reason }` without ticking. The
+ * `setup` parameter is a narrow test seam (defaults to the real helper); the
+ * `expected` parameter is the preflight seam the matrix hands in; no other
+ * injection exists.
  */
 export function runHarborSelfFundingArm(
 	seed: number,
 	arm: HarborArm,
-	setup: HarborSetup = openSecondHarborStore
+	setup: HarborSetup = openSecondHarborStore,
+	expected?: MatchedStartPreflight
 ): ArmResult {
 	try {
 		let setupReceipt: SetupReceipt | undefined;
@@ -368,9 +373,17 @@ export function runHarborSelfFundingArm(
 				const opened = setup(state, seed);
 				setupReceipt = opened.receipt;
 				let staged = opened.game;
+				// Pre-tick integrity: both arms' post-setup state must equal the
+				// expected control snapshot; the throw lands before advanceDay.
+				if (expected) {
+					assertHookStateMatches(seed, arm, 'post-setup', staged, expected.control);
+				}
 				if (arm === 'treatment') {
 					staged = applyHarborStockTargets(staged);
 					targets = buildTargetsReceipt(staged);
+					if (expected) {
+						assertHookStateMatches(seed, arm, 'post-targets', staged, expected.treatment);
+					}
 				}
 				day1 = staged;
 				return staged;
@@ -407,10 +420,12 @@ export function runHarborSelfFundingArm(
 
 /**
  * Both arms of every declared seed, in fixed order, gated by the matched-start
- * preflight. Never throws: the gate's setup/target/integrity work and each
- * arm's run are wrapped so any failure is recorded as `{ status: 'invalid',
- * seed, arm, reason }` for the affected arm(s) while the other arms still run.
- * The `setup` parameter is a narrow test seam (defaults to the real helper).
+ * preflight; each arm also re-validates its day-1 hook state against the
+ * preflight snapshots BEFORE the first tick. Never throws: the gate's
+ * setup/target/integrity work and each arm's run are wrapped so any failure is
+ * recorded as `{ status: 'invalid', seed, arm, reason }` for the affected
+ * arm(s) while the other arms still run. The `setup` parameter is a narrow
+ * test seam (defaults to the real helper).
  */
 export function runHarborSelfFundingMatrix(
 	setup: HarborSetup = openSecondHarborStore
@@ -428,8 +443,8 @@ function runSeedArms(seed: number, setup: HarborSetup): ArmResult[] {
 		if (!gate.ok) {
 			return [invalidArm(seed, 'control', gate.reason), invalidArm(seed, 'treatment', gate.reason)];
 		}
-		const control = runHarborSelfFundingArm(seed, 'control', setup);
-		const treatment = runHarborSelfFundingArm(seed, 'treatment', setup);
+		const control = runHarborSelfFundingArm(seed, 'control', setup, gate.preflight);
+		const treatment = runHarborSelfFundingArm(seed, 'treatment', setup, gate.preflight);
 		const hookMismatch = findDay1SnapshotMismatch(gate.preflight, control, treatment);
 		if (hookMismatch) {
 			return [
@@ -465,13 +480,41 @@ function walkLeaves(
 	path: string,
 	diffs: GameStateLeafDiff[]
 ): void {
-	if (
-		isBranch(control) &&
-		isBranch(treatment) &&
-		Array.isArray(control) === Array.isArray(treatment)
-	) {
-		const keys = new Set([...Object.keys(control), ...Object.keys(treatment)]);
-		for (const key of [...keys].sort()) {
+	if (Array.isArray(control) || Array.isArray(treatment)) {
+		// Strict arrays: both sides must be arrays AND equally long before any
+		// element comparison, so `[]` never equals `{}` and sparse arrays of
+		// different length always differ.
+		if (
+			!Array.isArray(control) ||
+			!Array.isArray(treatment) ||
+			control.length !== treatment.length
+		) {
+			diffs.push({ path, control, treatment });
+			return;
+		}
+		for (let index = 0; index < control.length; index += 1) {
+			walkLeaves(
+				control[index],
+				treatment[index],
+				path ? `${path}.${index}` : String(index),
+				diffs
+			);
+		}
+		return;
+	}
+	if (isBranch(control) && isBranch(treatment)) {
+		const controlKeys = Object.keys(control).sort();
+		const treatmentKeys = Object.keys(treatment).sort();
+		// Strict objects: the own-key sets must match exactly, so an absent key
+		// never equals an own key set to `undefined`.
+		if (
+			controlKeys.length !== treatmentKeys.length ||
+			controlKeys.some((key, index) => key !== treatmentKeys[index])
+		) {
+			diffs.push({ path, control, treatment });
+			return;
+		}
+		for (const key of controlKeys) {
 			walkLeaves(
 				(control as Record<string, unknown>)[key],
 				(treatment as Record<string, unknown>)[key],
@@ -487,11 +530,7 @@ function walkLeaves(
 }
 
 function isBranch(value: unknown): value is Record<string, unknown> {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		(Array.isArray(value) || value.constructor === Object)
-	);
+	return typeof value === 'object' && value !== null && value.constructor === Object;
 }
 
 function resolvePath(root: unknown, path: string): unknown {
@@ -501,8 +540,12 @@ function resolvePath(root: unknown, path: string): unknown {
 	}, root);
 }
 
-/** Matched-start preflight snapshots, validated against each arm's own day-1 hook capture. */
-interface MatchedStartPreflight {
+/**
+ * Expected day-1 matched-start snapshots produced by the seed-level preflight
+ * (`control`: post-setup; `treatment`: post-setup plus targets). Each arm
+ * validates its own hook state against them BEFORE the first tick.
+ */
+export interface MatchedStartPreflight {
 	control: GameState;
 	treatment: GameState;
 }
@@ -589,10 +632,9 @@ function expectedMatchedStartDiffPaths(control: GameState): string[] {
 }
 
 /**
- * Each completed arm's hook-captured day-1 snapshot must deep-equal the
- * preflight's validated snapshot (control: post-setup; treatment: post-setup
- * plus targets) — the actual ticked states are what was validated, not a
- * detached rebuild.
+ * Belt-and-braces behind the arms' pre-tick check: each completed arm's
+ * hook-captured day-1 snapshot must deep-equal the preflight's validated
+ * snapshot (control: post-setup; treatment: post-setup plus targets).
  */
 function findDay1SnapshotMismatch(
 	preflight: MatchedStartPreflight,
@@ -610,6 +652,28 @@ function findDay1SnapshotMismatch(
 		}
 	}
 	return null;
+}
+
+/**
+ * Pre-tick arm integrity: the hook's actual day-1 state must deep-equal (via
+ * the strict comparator) the preflight's validated snapshot for its stage —
+ * control: post-setup; treatment: post-setup (pre-targets, equal to the
+ * control baseline) and post-targets. Throws so the arm is recorded invalid
+ * before day 1 advances.
+ */
+function assertHookStateMatches(
+	seed: number,
+	arm: HarborArm,
+	stage: 'post-setup' | 'post-targets',
+	actual: GameState,
+	expected: GameState
+): void {
+	const diffs = diffGameStateLeaves(expected, actual);
+	if (diffs.length > 0) {
+		throw new Error(
+			`seed ${seed} arm ${arm} ${stage} state diverges from the matched-start expectation at ${diffs[0]!.path}`
+		);
+	}
 }
 
 function parentPath(path: string): string {

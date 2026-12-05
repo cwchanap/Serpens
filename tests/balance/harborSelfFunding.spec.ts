@@ -20,6 +20,7 @@ import {
 	applyHarborStockTargets,
 	diffGameStateLeaves,
 	openSecondHarborStore,
+	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix
 } from './harborSelfFunding';
 
@@ -145,6 +146,23 @@ describe('HPA-1147 Harbor self-funding matched start', () => {
 		expect(diffGameStateLeaves(withArray, withArray)).toHaveLength(0);
 	});
 
+	it('diffs absent-vs-undefined keys and sparse arrays of different lengths', () => {
+		// An own key set to `undefined` is not the same shape as an absent key.
+		const explicitUndefined = { day: undefined } as unknown as GameState;
+		const absentKey = {} as unknown as GameState;
+		expect(diffGameStateLeaves(explicitUndefined, absentKey)).toHaveLength(1);
+		expect(diffGameStateLeaves(absentKey, explicitUndefined)).toHaveLength(1);
+
+		// Equal present elements are not enough: different sparse lengths differ.
+		const sparse: unknown[] = [];
+		sparse[2] = 'x';
+		const dense = ['x'];
+		const withSparse = { reports: sparse } as unknown as GameState;
+		const withDense = { reports: dense } as unknown as GameState;
+		expect(diffGameStateLeaves(withSparse, withDense)).toHaveLength(1);
+		expect(diffGameStateLeaves(withDense, withSparse)).toHaveLength(1);
+	});
+
 	for (const seed of HARBOR_SEEDS) {
 		it(`keeps control and treatment matched except the pinned target leaves for seed ${seed}`, () => {
 			const foundedA = createFoundingGame('convenience', seed).game;
@@ -230,6 +248,27 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 			}
 
 			expect(setup.stores).toHaveLength(2);
+		}
+	});
+
+	it('fails an arm pre-tick when its day-1 state diverges from the expected snapshot', () => {
+		const seed = HARBOR_SEEDS[0];
+		// Deliberately wrong expectation: the pre-setup founding game, not the
+		// post-setup matched start the arm will actually produce.
+		const wrong = createFoundingGame('convenience', seed).game;
+		const result = runHarborSelfFundingArm(seed, 'control', openSecondHarborStore, {
+			control: wrong,
+			treatment: wrong
+		});
+
+		expect(result.status).toBe('invalid');
+		if (result.status === 'invalid') {
+			// The integrity throw came from the day-1 hook, before advanceDay.
+			expect(result.reason).toContain(
+				'post-setup state diverges from the matched-start expectation'
+			);
+			// Zero ticks: the arm never returned a ticked game (no reports ran).
+			expect('game' in result).toBe(false);
 		}
 	});
 
