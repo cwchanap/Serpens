@@ -27,6 +27,7 @@ import {
 	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix,
 	summarizeHarborArm,
+	type ArmEvidence,
 	type ArmResult,
 	type HarborArm,
 	type HarborCompleteArm
@@ -508,6 +509,19 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		}
 	});
 
+	it('folds each arm exactly once per valid matrix (four folds for four arms)', () => {
+		let folds = 0;
+		const counting = (result: HarborCompleteArm): ArmEvidence => {
+			folds += 1;
+			return summarizeHarborArm(result);
+		};
+		const judged = judgeHarborSelfFunding(realMatrix(), counting);
+		expect(judged.invalid).toEqual([]);
+		// The judge performs NO report fold (slot accounting reads only
+		// status/seed/arm); the two pair verdicts fold their two arms each.
+		expect(folds).toBe(4);
+	});
+
 	it('judges dropped-report evidence invalid', () => {
 		const control = cloneCompleteArm(SEED, 'control');
 		const treatment = cloneCompleteArm(SEED, 'treatment');
@@ -520,15 +534,18 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			cloneCompleteArm(HARBOR_SEEDS[1]!, 'treatment')
 		]);
 		expect(judged.verdict).toBe('INVALID');
-		// The untouched seed still yields its valid pair; the mutated seed's is blocked.
-		expect(judged.pairs.map((pair) => pair.seed)).toEqual([HARBOR_SEEDS[1]]);
-		expect(judged.invalid).toEqual([
-			{
+		// The pair verdict folds each arm once, finds the incomplete one and the
+		// judge collects its reason for BOTH slots of the seed; the untouched
+		// seed still yields its valid pair.
+		expect(judged.pairs.map((pair) => pair.seed)).toEqual([...HARBOR_SEEDS]);
+		for (const arm of ['control', 'treatment'] as const) {
+			expect(judged.invalid).toContainEqual({
 				seed: SEED,
-				arm: 'treatment',
-				reason: 'reports are not the complete ordered days 1..63'
-			}
-		]);
+				arm,
+				reason: 'treatment arm reports are not the complete ordered days 1..63'
+			});
+		}
+		expect(judged.invalid.every((entry) => entry.seed === SEED)).toBe(true);
 
 		const pair = harborSelfFundingVerdict(control, treatment);
 		expect(pair.pass).toBe(false);
@@ -729,10 +746,17 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 
 		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.verdict).toBe('INVALID');
-		expect(judged.pairs.map((pair) => pair.seed)).toEqual([HARBOR_SEEDS[1]]);
-		expect(judged.invalid).toEqual([
-			{ seed: SEED, arm: 'control', reason: 'reports are not the complete ordered days 1..63' }
-		]);
+		// The pair verdict reports the incomplete control; the judge collects
+		// that reason for both slots of the seed.
+		expect(judged.pairs.map((pair) => pair.seed)).toEqual([...HARBOR_SEEDS]);
+		expect(judged.pairs.find((pair) => pair.seed === SEED)?.failures).toEqual([]);
+		for (const arm of ['control', 'treatment'] as const) {
+			expect(judged.invalid).toContainEqual({
+				seed: SEED,
+				arm,
+				reason: 'control arm reports are not the complete ordered days 1..63'
+			});
+		}
 	});
 
 	it('judges missing setup or upgrade receipts invalid without throwing', () => {
@@ -759,7 +783,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(setupPair.invalidReasons).toContain('treatment arm: missing setup receipt');
 		expect(setupPair.failures).toEqual([]);
 
-		// The judge flags the slot with the receipt reason; still no throw.
+		// The judge collects the pair's role-prefixed receipt reason; still no throw.
 		const judged = judgeHarborSelfFunding([
 			control,
 			noUpgrade,
@@ -770,7 +794,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(judged.invalid).toContainEqual({
 			seed: SEED,
 			arm: 'treatment',
-			reason: 'missing upgrade receipt'
+			reason: 'treatment arm: missing upgrade receipt'
 		});
 	});
 
@@ -849,10 +873,13 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			unknown
 		]);
 		expect(unknownJudged.verdict).toBe('INVALID');
+		// The invalid-status unknown arm's OWN reason survives the unknown-slot
+		// entry instead of being dropped at the continue.
 		expect(unknownJudged.invalid).toContainEqual({
 			seed: 999,
 			arm: 'control',
-			reason: expect.stringContaining('unknown matrix slot')
+			reason:
+				'unknown matrix slot: seed 999 arm control is not one of the fixed seed×arm slots — unrelated'
 		});
 	});
 
@@ -924,6 +951,30 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(roguePair.failures).toContain(
 			'unexpected report SKUs outside the pinned pairs: store-99/*'
 		);
+	});
+
+	it('flags a rogue store row even when its product reports are empty', () => {
+		const arms = clonedMatrix();
+		const treatment = arms.find(
+			(candidate) => candidate.seed === SEED && candidate.arm === 'treatment'
+		)!;
+		treatment.game.reports[10]!.storeReports.push({
+			...treatment.game.reports[10]!.storeReports[0]!,
+			storeId: 'rogue',
+			productReports: []
+		});
+
+		// With no product rows the per-product loop never fires, yet the row
+		// itself must be flagged as `rogue/*`.
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		expect(pair.treatment.unexpectedSkus).toEqual(['rogue/*']);
+		expect(pair.pass).toBe(false);
+		expect(pair.failures).toContain('unexpected report SKUs outside the pinned pairs: rogue/*');
+
+		// Evidence is structurally complete: a predicate failure, hence NO-GO.
+		const judged = judgeHarborSelfFunding(arms);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.invalid).toEqual([]);
 	});
 
 	it('fails a product catalog change across the upgrade', () => {
@@ -1032,6 +1083,42 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			`treatment arm: setup receipt for store ${secondStoreId} is missing the opening lot for snacks`
 		);
 		expect(lotLessPair.failures).toEqual([]);
+	});
+
+	it('judges duplicate opening lots invalid naming the store and product', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		const firstStoreId = treatment.setup.stores[0]!.id;
+		// Duplicate store-1's water lot on BOTH receipts so the duplicated lot
+		// is the only defect (the setups stay matched).
+		const duplicatedStores = treatment.setup.stores.map((store) =>
+			store.id === firstStoreId
+				? {
+						...store,
+						openingLots: [
+							...store.openingLots,
+							{ ...store.openingLots.find((lot) => lot.productId === 'bottled-water')! }
+						]
+					}
+				: store
+		);
+		const dupTreatment = { ...treatment, setup: { ...treatment.setup, stores: duplicatedStores } };
+		const dupControl = { ...control, setup: structuredClone(dupTreatment.setup) };
+
+		const pair = harborSelfFundingVerdict(dupControl, dupTreatment);
+		expect(pair.invalidReasons).toContain(
+			`treatment arm: setup receipt for store ${firstStoreId} lists 2 opening lots for bottled-water, expected exactly 1`
+		);
+		// INVALID evidence, not a predicate run: no economic failure is computed.
+		expect(pair.failures).toEqual([]);
+
+		const judged = judgeHarborSelfFunding([
+			dupControl,
+			dupTreatment,
+			cloneCompleteArm(HARBOR_SEEDS[1]!, 'control'),
+			cloneCompleteArm(HARBOR_SEEDS[1]!, 'treatment')
+		]);
+		expect(judged.verdict).toBe('INVALID');
 	});
 
 	it('judges positive operating income that does not improve on control NO-GO (criterion 3)', () => {

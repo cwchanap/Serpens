@@ -966,10 +966,14 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	const bounds = new Map<string, Omit<HarborPaidStockSalesBound, 'lowerBound'>>();
 	for (const storeReceipt of setupStores) {
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-			const lot = storeReceipt.openingLots.find((entry) => entry.productId === productId);
-			if (!lot) {
+			// Exactly ONE opening lot per pinned (store, SKU): `find` would
+			// silently take the first of duplicate lots.
+			const lots = storeReceipt.openingLots.filter((entry) => entry.productId === productId);
+			if (lots.length !== 1) {
 				invalidReasons.push(
-					`setup receipt for store ${storeReceipt.id} is missing the opening lot for ${productId}`
+					lots.length === 0
+						? `setup receipt for store ${storeReceipt.id} is missing the opening lot for ${productId}`
+						: `setup receipt for store ${storeReceipt.id} lists ${lots.length} opening lots for ${productId}, expected exactly 1`
 				);
 			}
 			bounds.set(boundKey(storeReceipt.id, productId), {
@@ -977,7 +981,9 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 				productId,
 				paidImportUnits: 0,
 				paidImportSpend: 0,
-				openingFreeUnits: lot?.quantity ?? 0,
+				// Neutral placeholder when the lot count is wrong — the evidence
+				// is invalid then and the predicate never runs on it.
+				openingFreeUnits: lots.length === 1 ? lots[0]!.quantity : 0,
 				otherFreeUnits: 0,
 				cumulativeSold: 0
 			});
@@ -1032,6 +1038,10 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		}
 		totalImportSpend += report.importSpend;
 		for (const storeReport of report.storeReports) {
+			const isSetupStore = setupStores.some((store) => store.id === storeReport.storeId);
+			// A whole store row that is not a setup store is unexpected — even
+			// when its productReports are empty and the loop below never fires.
+			if (!isSetupStore) unexpectedSkus.add(`${storeReport.storeId}/*`);
 			for (const productReport of storeReport.productReports) {
 				// Paid provenance: imported units AND a real import spend. Native
 				// `warehouseUnits` arrive free from the city warehouse.
@@ -1052,7 +1062,7 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 					// Unexpected rows are never folded into a bound: an unexpected SKU
 					// on a setup store, or a whole store row that is not a setup store.
 					unexpectedSkus.add(
-						setupStores.some((store) => store.id === storeReport.storeId)
+						isSetupStore
 							? `${storeReport.storeId}/${productReport.productId}`
 							: `${storeReport.storeId}/*`
 					);
@@ -1151,7 +1161,9 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
  * belongs to exactly one pair, so the judge calling this per pair keeps the
  * one-small-pass rule): callers hand in the completed arms, never detached
  * summaries — a test that needs a missing report or a mutated field mutates
- * the arm itself.
+ * the arm itself. `summarize` defaults to the real one-pass fold; the judge
+ * forwards it unchanged, so a test can count folds for the real matrix
+ * (exactly one per arm).
  *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
  * same seed, complete reports, no unauthorized borrow/refinance on either
@@ -1163,10 +1175,11 @@ function pinnedBoundsReasons(setup: SetupReceipt, bounds: HarborPaidStockSalesBo
  */
 export function harborSelfFundingVerdict(
 	controlArm: HarborCompleteArm,
-	treatmentArm: HarborCompleteArm
+	treatmentArm: HarborCompleteArm,
+	summarize: (result: HarborCompleteArm) => ArmEvidence = summarizeHarborArm
 ): PairVerdict {
-	const control = summarizeHarborArm(controlArm);
-	const treatment = summarizeHarborArm(treatmentArm);
+	const control = summarize(controlArm);
+	const treatment = summarize(treatmentArm);
 	const invalidReasons: string[] = [];
 
 	// Evidence validity — both arms, before any comparison.
@@ -1343,20 +1356,26 @@ function slotKey(seed: number, arm: HarborArm): string {
 
 /**
  * Judge the fixed matrix, which must contain EXACTLY one arm for each of the
- * four fixed slots (HARBOR_SEEDS × control/treatment). EVERY submitted arm —
- * complete AND invalid-status alike — counts toward its slot: an unknown
- * seed/arm, a slot with no arm, or a slot with more than one arm (even when
- * one of them is invalid-status) is INVALID, listing the slot; each
- * invalid-status arm also reports its own reason. Each surviving completed
- * arm is summarized once for slot-level validity, and each pair is then
- * judged by `harborSelfFundingVerdict` (which folds each arm once more per
- * pair — every arm belongs to exactly one pair). Unauthorized borrow/refi in
- * either arm of a pair is INVALID (not an economic failure). PASS only if
- * BOTH seeds' pairs pass; NO-GO when the evidence is complete and valid but a
- * treatment predicate fails. A complete but economically failing control is
- * valid evidence.
+ * four fixed slots (HARBOR_SEEDS × control/treatment). Slot accounting is
+ * FOLD-FREE: it reads only `status`/`seed`/`arm`, guards slot presence, and
+ * reports each invalid-status arm's own reason — an unknown seed/arm, a slot
+ * with no arm, or a slot with more than one arm (even when one of them is
+ * invalid-status) is INVALID, listing the slot. ALL per-arm evidence validity
+ * (complete ordered reports, borrow/refinance, receipts, unmatched setup,
+ * pinned four bounds) lives inside `harborSelfFundingVerdict`, which folds
+ * each arm EXACTLY once; the judge collects the pair's INVALID reasons into
+ * `judged.invalid`. A valid four-arm matrix therefore performs exactly four
+ * folds. Unauthorized borrow/refi in either arm of a pair is INVALID (not an
+ * economic failure). PASS only if BOTH seeds' pairs pass; NO-GO when the
+ * evidence is complete and valid but a treatment predicate fails. A complete
+ * but economically failing control is valid evidence. `summarize` defaults
+ * to the real one-pass fold and is only forwarded, so a test can count the
+ * folds for the real matrix.
  */
-export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
+export function judgeHarborSelfFunding(
+	arms: ArmResult[],
+	summarize: (result: HarborCompleteArm) => ArmEvidence = summarizeHarborArm
+): HarborJudgment {
 	const invalid: HarborInvalidArm[] = [];
 	const flagged = new Set<string>();
 	const armBySlot = new Map<string, HarborCompleteArm>();
@@ -1374,10 +1393,14 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 	for (const result of arms) {
 		const key = slotKey(result.seed, result.arm);
 		if (!known.has(key)) {
+			// Record the unknown slot for EVERY unknown arm, complete or
+			// invalid-status — an invalid arm's own reason must survive the
+			// continue.
 			flagSlot(
 				result.seed,
 				result.arm,
-				`unknown matrix slot: seed ${result.seed} arm ${result.arm} is not one of the fixed seed×arm slots`
+				`unknown matrix slot: seed ${result.seed} arm ${result.arm} is not one of the fixed seed×arm slots` +
+					(result.status === 'invalid' ? ` — ${result.reason}` : '')
 			);
 			continue;
 		}
@@ -1403,20 +1426,12 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 			}
 			if (bucket.length !== 1 || hasInvalidStatus) continue;
 			// The single bucket entry is complete here (invalid-status arms were
-			// handled above).
-			const complete = bucket.find(
-				(candidate): candidate is HarborCompleteArm => candidate.status === 'complete'
-			)!;
-			const evidence = summarizeHarborArm(complete); // slot-level validity, one fold per arm
-			if (!evidence.reportsComplete) {
-				flagSlot(seed, arm, INCOMPLETE_REPORTS_REASON);
-				continue;
-			}
-			if (evidence.invalidReasons.length > 0) {
-				flagSlot(seed, arm, evidence.invalidReasons.join('; '));
-				continue;
-			}
-			armBySlot.set(key, complete);
+			// handled above). No report fold: the pair verdict owns all per-arm
+			// evidence validity.
+			armBySlot.set(
+				key,
+				bucket.find((candidate): candidate is HarborCompleteArm => candidate.status === 'complete')!
+			);
 		}
 	}
 	const pairs: PairVerdict[] = [];
@@ -1427,7 +1442,7 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 		const control = armBySlot.get(controlKey);
 		const treatment = armBySlot.get(treatmentKey);
 		if (!control || !treatment) continue;
-		const pair = harborSelfFundingVerdict(control, treatment);
+		const pair = harborSelfFundingVerdict(control, treatment, summarize);
 		pairs.push(pair);
 		if (pair.invalidReasons.length > 0) {
 			for (const arm of ['control', 'treatment'] as const) {
