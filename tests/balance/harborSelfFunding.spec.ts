@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { getTileById } from '$lib/game/city';
 import { getLifetimeRepaymentHistory, getTotalAmountDue } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
-import { getStoreProductStock } from '$lib/game/stock';
+import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
 import { getExpansionSetupCost } from '$lib/game/state';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
 import type { DailyProductReport } from '$lib/game/types';
@@ -245,6 +245,41 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 				.filter((result) => result.seed !== seed)
 				.every((result) => result.status === 'complete')
 		).toBe(true);
+		expect(judgeHarborSelfFunding(results).verdict).toBe('INVALID');
+	});
+
+	it('fails the seed gate with the Par-defaults reason when a control field equals its treatment value', () => {
+		const seed = HARBOR_SEEDS[0];
+		let mutatedStoreId = '';
+		const results = runHarborSelfFundingMatrix((game, runSeed) => {
+			const opened = openSecondHarborStore(game, runSeed);
+			if (runSeed === seed) {
+				// Mutate one control water field to exactly its treatment value
+				// (450/450), keeping stockHealth consistent so the treatment target
+				// command is a genuine no-op: the gate must report the Par-defaults
+				// reason BEFORE applying targets, not the no-op.
+				mutatedStoreId = opened.receipt.stores[0]!.id;
+				const store = opened.game.stores.find((candidate) => candidate.id === mutatedStoreId)!;
+				const water = store.products.find((product) => product.productId === 'bottled-water')!;
+				water.reorderThreshold = 450;
+				water.targetStock = 450;
+				store.stockHealth = calculateStockHealth(store.products);
+			}
+			return opened;
+		});
+
+		const mutated = results.filter((result) => result.seed === seed);
+		expect(mutated.map((result) => result.status)).toEqual(['invalid', 'invalid']);
+		for (const result of mutated) {
+			if (result.status === 'invalid') {
+				expect(result.reason).toContain(
+					`control arm is not at native Par defaults: ${mutatedStoreId}/bottled-water`
+				);
+				// Not the treatment no-op reason the old ordering produced.
+				expect(result.reason).not.toContain('did not change the game');
+				expect(result.reportsAtFailure).toBe(0);
+			}
+		}
 		expect(judgeHarborSelfFunding(results).verdict).toBe('INVALID');
 	});
 
