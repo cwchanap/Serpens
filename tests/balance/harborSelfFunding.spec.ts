@@ -8,10 +8,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getTileById } from '$lib/game/city';
+import { getLifetimeRepaymentHistory, getTotalAmountDue } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
 import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
 import { getExpansionSetupCost } from '$lib/game/state';
-import { summarizeStoreStaffing } from '$lib/game/staffing';
+import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
 import type { GameState } from '$lib/game/types';
 import { createFoundingGame } from './bots';
 import {
@@ -107,12 +108,43 @@ describe('HPA-1147 Harbor self-funding setup (native day-1 pins)', () => {
 					expect(lot.quantity).toBe(getStoreProductStock(product));
 				}
 			}
-			expect(receipt.monthlyPayroll).toBeGreaterThan(0);
+
+			// Opening lots are pinned: convenience level 1 stocks 180 water / 150 snacks.
+			for (const storeReceipt of receipt.stores) {
+				const lots = new Map(storeReceipt.openingLots.map((lot) => [lot.productId, lot.quantity]));
+				expect(lots.get('bottled-water')).toBe(180);
+				expect(lots.get('snacks')).toBe(150);
+			}
+
+			// The loan is the untouched founding loan — deep-equal to the pre-setup loans.
+			expect(game.finance.loans).toEqual(founded.finance.loans);
+			expect(receipt.loans).toEqual(
+				founded.finance.loans.map((loan) => ({
+					id: loan.id,
+					purpose: loan.purpose,
+					remainingPrincipal: loan.remainingPrincipal
+				}))
+			);
+
+			// Payroll is the native calculation over the actual staff.
+			expect(receipt.monthlyPayroll).toBe(calculateMonthlyPayroll(game.staff));
+
+			// Native finance observations recorded for the verdict's start→end deltas.
+			expect(receipt.totalAmountDue).toBe(getTotalAmountDue(game));
+			expect(receipt.hasArrears).toBe(false);
+			expect(receipt.repaymentHistory).toEqual(getLifetimeRepaymentHistory(game.finance));
 		});
 	}
 });
 
 describe('HPA-1147 Harbor self-funding matched start', () => {
+	it('never treats an empty array as an empty object when diffing leaves', () => {
+		const withArray = { logistics: { recurringRoutes: [] } } as unknown as GameState;
+		const withObject = { logistics: { recurringRoutes: {} } } as unknown as GameState;
+		expect(diffGameStateLeaves(withArray, withObject)).toHaveLength(1);
+		expect(diffGameStateLeaves(withArray, withArray)).toHaveLength(0);
+	});
+
 	for (const seed of HARBOR_SEEDS) {
 		it(`keeps control and treatment matched except the pinned target leaves for seed ${seed}`, () => {
 			const foundedA = createFoundingGame('convenience', seed).game;
@@ -173,11 +205,13 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 
 			// Native quote reflected: a real level-up debits exactly the native
 			// quote; anything else leaves cash and level untouched.
+			// The 8,000 quote is pinned unconditionally: a price change that makes
+			// every attempt unaffordable must not silently skip this check.
+			expect(getStoreUpgradeCost(1)).toBe(8_000);
 			if (upgrade.changed) {
 				expect(upgrade.ok).toBe(true);
 				expect(upgrade.levelBefore).toBe(1);
 				expect(upgrade.levelAfter).toBe(2);
-				expect(getStoreUpgradeCost(upgrade.levelBefore)).toBe(8_000);
 				expect(upgrade.cashBefore - upgrade.cashAfter).toBe(
 					getStoreUpgradeCost(upgrade.levelBefore)
 				);
@@ -196,6 +230,32 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 			}
 
 			expect(setup.stores).toHaveLength(2);
+		}
+	});
+
+	it('records an injected setup failure as invalid arms without throwing and still runs the other seed', () => {
+		const [firstSeed, secondSeed] = HARBOR_SEEDS;
+		const results = runHarborSelfFundingMatrix((game, seed) => {
+			if (seed === firstSeed) {
+				throw new Error('injected staffing shortfall');
+			}
+			return openSecondHarborStore(game, seed);
+		});
+
+		expect(results.map((result) => [result.seed, result.arm, result.status])).toEqual([
+			[firstSeed, 'control', 'invalid'],
+			[firstSeed, 'treatment', 'invalid'],
+			[secondSeed, 'control', 'complete'],
+			[secondSeed, 'treatment', 'complete']
+		]);
+		for (const result of results) {
+			if (result.status === 'invalid') {
+				expect(result.reason).toBe('injected staffing shortfall');
+			} else {
+				expect(result.game.reports.map((report) => report.day)).toEqual(
+					Array.from({ length: HARBOR_RUN_DAYS }, (_, index) => index + 1)
+				);
+			}
 		}
 	});
 });
