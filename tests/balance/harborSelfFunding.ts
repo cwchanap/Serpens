@@ -12,7 +12,8 @@
  * top of these exports; nothing here prints or decides pass/fail.
  */
 
-import { getStoreProductStock } from '$lib/game/stock';
+import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
+import { calculateStockHealth, getStoreProductStock } from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
 import type { GameState, ProductId, Store } from '$lib/game/types';
 import { applyGameCommand } from '$lib/scenarios/runtime';
@@ -60,6 +61,10 @@ export interface SetupReceipt {
 	stores: HarborStoreSetupReceipt[];
 	monthlyPayroll: number;
 	loans: { id: string; purpose: string; remainingPrincipal: number }[];
+	/** Native finance observations the verdict deltas against the end-of-run state. */
+	totalAmountDue: number;
+	hasArrears: boolean;
+	repaymentHistory: ReturnType<typeof getLifetimeRepaymentHistory>;
 	reportsLength: number;
 	industrialBuildings: number;
 	recurringRoutes: number;
@@ -95,6 +100,8 @@ export type ArmResult =
 			arm: HarborArm;
 			game: GameState;
 			setup: SetupReceipt;
+			/** Day-1 state captured by the arm's own hook (post-setup, post-targets for treatment). */
+			day1: GameState;
 			targets?: TargetsReceipt;
 			upgrade: UpgradeReceipt;
 	  }
@@ -146,10 +153,13 @@ export function openSecondHarborStore(
 		tileId: candidate.tile.id,
 		archetypeId: HARBOR_ARCHETYPE_ID
 	});
-	if (!opened.ok || !opened.changed) {
+	if (!opened.ok) {
 		throw new Error(
-			`openStore on tile ${candidate.tile.id} was not applied (ok ${opened.ok}, changed ${opened.changed})`
+			`openStore on tile ${candidate.tile.id} was rejected: ${JSON.stringify(opened)}`
 		);
+	}
+	if (!opened.changed) {
+		throw new Error(`openStore on tile ${candidate.tile.id} did not change the game`);
 	}
 	// Local typed action ledger: the staffing playbook only records into it;
 	// full coverage is verified against the resulting state below.
@@ -247,6 +257,9 @@ function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
 			purpose: loan.purpose,
 			remainingPrincipal: loan.remainingPrincipal
 		})),
+		totalAmountDue: getTotalAmountDue(game),
+		hasArrears: game.finance.loans.some(hasLoanArrears),
+		repaymentHistory: getLifetimeRepaymentHistory(game.finance),
 		reportsLength: game.reports.length,
 		industrialBuildings: game.industrialBuildings.length,
 		recurringRoutes: game.logistics.recurringRoutes.length,
@@ -275,9 +288,14 @@ export function applyHarborStockTargets(game: GameState): GameState {
 				reorderThreshold: target,
 				targetStock: target
 			});
-			if (!result.ok || !result.changed) {
+			if (!result.ok) {
 				throw new Error(
-					`inventory-target command for ${store.id}/${productId} was not applied (ok ${result.ok}, changed ${result.changed})`
+					`inventory-target command for ${store.id}/${productId} was rejected: ${JSON.stringify(result)}`
+				);
+			}
+			if (!result.changed) {
+				throw new Error(
+					`inventory-target command for ${store.id}/${productId} did not change the game`
 				);
 			}
 			next = result.game;
@@ -306,6 +324,9 @@ function buildTargetsReceipt(game: GameState): TargetsReceipt {
 function upgradeFoundingStore(state: GameState): { game: GameState; receipt: UpgradeReceipt } {
 	const foundingStore = sortStoresById(state.stores)[0]!;
 	const result = applyGameCommand(state, { kind: 'upgradeStore', storeId: foundingStore.id });
+	if (!result.ok) {
+		throw new Error(`upgradeStore on ${foundingStore.id} was rejected: ${JSON.stringify(result)}`);
+	}
 	const storeAfter = result.game.stores.find((store) => store.id === foundingStore.id)!;
 	return {
 		game: result.game,
@@ -321,26 +342,37 @@ function upgradeFoundingStore(state: GameState): { game: GameState; receipt: Upg
 	};
 }
 
+/** Narrow seam for failure injection: the day-1 setup a run/matrix consumes. */
+type HarborSetup = typeof openSecondHarborStore;
+
 /**
  * One fixed native run: `runBot('idle', 'convenience', seed, 63, onDay)` —
- * day 1 runs the setup helper (plus the treatment targets), day 62 issues the
- * founding-store upgrade unconditionally. A thrown setup/integrity failure is
- * caught and returned as `{ status: 'invalid', reason }` without ticking.
+ * day 1 runs the setup helper (plus the treatment targets) and captures the
+ * post-setup day-1 snapshot, day 62 issues the founding-store upgrade
+ * unconditionally. A thrown setup/integrity failure is caught and returned as
+ * `{ status: 'invalid', reason }` without ticking. The `setup` parameter is a
+ * narrow test seam (defaults to the real helper); no other injection exists.
  */
-export function runHarborSelfFundingArm(seed: number, arm: HarborArm): ArmResult {
+export function runHarborSelfFundingArm(
+	seed: number,
+	arm: HarborArm,
+	setup: HarborSetup = openSecondHarborStore
+): ArmResult {
 	try {
-		let setup: SetupReceipt | undefined;
+		let setupReceipt: SetupReceipt | undefined;
+		let day1: GameState | undefined;
 		let targets: TargetsReceipt | undefined;
 		let upgrade: UpgradeReceipt | undefined;
 		const { game } = runBot('idle', HARBOR_ARCHETYPE_ID, seed, HARBOR_RUN_DAYS, (state, day) => {
 			if (day === 1) {
-				const opened = openSecondHarborStore(state, seed);
-				setup = opened.receipt;
+				const opened = setup(state, seed);
+				setupReceipt = opened.receipt;
 				let staged = opened.game;
 				if (arm === 'treatment') {
 					staged = applyHarborStockTargets(staged);
 					targets = buildTargetsReceipt(staged);
 				}
+				day1 = staged;
 				return staged;
 			}
 			if (day === HARBOR_UPGRADE_DAY) {
@@ -350,7 +382,7 @@ export function runHarborSelfFundingArm(seed: number, arm: HarborArm): ArmResult
 			}
 			return state;
 		});
-		if (!setup || !upgrade) {
+		if (!setupReceipt || !day1 || !upgrade) {
 			throw new Error('day-1 setup or day-62 upgrade hook did not run');
 		}
 		return {
@@ -358,7 +390,8 @@ export function runHarborSelfFundingArm(seed: number, arm: HarborArm): ArmResult
 			seed,
 			arm,
 			game,
-			setup,
+			setup: setupReceipt,
+			day1,
 			...(targets ? { targets } : {}),
 			upgrade
 		};
@@ -372,24 +405,47 @@ export function runHarborSelfFundingArm(seed: number, arm: HarborArm): ArmResult
 	}
 }
 
-/** Both arms of every declared seed, in fixed order, gated by the matched-start check. */
-export function runHarborSelfFundingMatrix(): ArmResult[] {
+/**
+ * Both arms of every declared seed, in fixed order, gated by the matched-start
+ * preflight. Never throws: the gate's setup/target/integrity work and each
+ * arm's run are wrapped so any failure is recorded as `{ status: 'invalid',
+ * seed, arm, reason }` for the affected arm(s) while the other arms still run.
+ * The `setup` parameter is a narrow test seam (defaults to the real helper).
+ */
+export function runHarborSelfFundingMatrix(
+	setup: HarborSetup = openSecondHarborStore
+): ArmResult[] {
 	const results: ArmResult[] = [];
 	for (const seed of HARBOR_SEEDS) {
-		const mismatch = findMatchedStartMismatch(seed);
-		if (mismatch) {
-			results.push(
-				{ status: 'invalid', seed, arm: 'control', reason: mismatch },
-				{ status: 'invalid', seed, arm: 'treatment', reason: mismatch }
-			);
-			continue;
-		}
-		results.push(
-			runHarborSelfFundingArm(seed, 'control'),
-			runHarborSelfFundingArm(seed, 'treatment')
-		);
+		results.push(...runSeedArms(seed, setup));
 	}
 	return results;
+}
+
+function runSeedArms(seed: number, setup: HarborSetup): ArmResult[] {
+	try {
+		const gate = evaluateMatchedStartGate(seed, setup);
+		if (!gate.ok) {
+			return [invalidArm(seed, 'control', gate.reason), invalidArm(seed, 'treatment', gate.reason)];
+		}
+		const control = runHarborSelfFundingArm(seed, 'control', setup);
+		const treatment = runHarborSelfFundingArm(seed, 'treatment', setup);
+		const hookMismatch = findDay1SnapshotMismatch(gate.preflight, control, treatment);
+		if (hookMismatch) {
+			return [
+				invalidArm(seed, 'control', hookMismatch),
+				invalidArm(seed, 'treatment', hookMismatch)
+			];
+		}
+		return [control, treatment];
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		return [invalidArm(seed, 'control', reason), invalidArm(seed, 'treatment', reason)];
+	}
+}
+
+function invalidArm(seed: number, arm: HarborArm, reason: string): ArmResult {
+	return { status: 'invalid', seed, arm, reason };
 }
 
 /**
@@ -409,7 +465,11 @@ function walkLeaves(
 	path: string,
 	diffs: GameStateLeafDiff[]
 ): void {
-	if (isBranch(control) && isBranch(treatment)) {
+	if (
+		isBranch(control) &&
+		isBranch(treatment) &&
+		Array.isArray(control) === Array.isArray(treatment)
+	) {
 		const keys = new Set([...Object.keys(control), ...Object.keys(treatment)]);
 		for (const key of [...keys].sort()) {
 			walkLeaves(
@@ -441,52 +501,119 @@ function resolvePath(root: unknown, path: string): unknown {
 	}, root);
 }
 
+/** Matched-start preflight snapshots, validated against each arm's own day-1 hook capture. */
+interface MatchedStartPreflight {
+	control: GameState;
+	treatment: GameState;
+}
+
+type MatchedStartGate =
+	| { ok: true; preflight: MatchedStartPreflight }
+	| { ok: false; reason: string };
+
 /**
- * Matched-start gate for the matrix: the only leaves control and treatment
- * may differ on are the pinned water/snacks threshold/target pairs and the
- * two stores' derived `stockHealth`. Any other leaf difference fails both of
- * the seed's arms.
+ * Seed-level matched-start integrity, checked on the ACTUAL day-1 states
+ * before any tick: both post-setup snapshots (built from the same founded
+ * game) must deep-equal pre-edit; after applying the treatment targets the
+ * control-vs-treatment diff must be EXACTLY the pinned eight threshold/target
+ * leaves with the exact 450/400 values plus the two stores' derived
+ * `stockHealth` leaves; and `stockHealth` must equal `calculateStockHealth`
+ * for every store in both arms.
  */
-function findMatchedStartMismatch(seed: number): string | null {
+function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStartGate {
 	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
-	const control = openSecondHarborStore(founded, seed).game;
-	const treatment = applyHarborStockTargets(openSecondHarborStore(founded, seed).game);
-	for (const diff of diffGameStateLeaves(control, treatment)) {
-		if (!isAllowedMatchedDiff(diff.path, control)) {
-			return `matched-start mismatch at ${diff.path} (control ${stringifyLeaf(
-				diff.control
-			)}, treatment ${stringifyLeaf(diff.treatment)})`;
+	const control = setup(founded, seed).game;
+	const treatmentBeforeTargets = setup(founded, seed).game;
+	const preEditDiffs = diffGameStateLeaves(control, treatmentBeforeTargets);
+	if (preEditDiffs.length > 0) {
+		const first = preEditDiffs[0]!;
+		return {
+			ok: false,
+			reason: `pre-edit snapshots differ at ${first.path} (${stringifyLeaf(first.control)} vs ${stringifyLeaf(first.treatment)})`
+		};
+	}
+	const treatment = applyHarborStockTargets(treatmentBeforeTargets);
+	const diffs = diffGameStateLeaves(control, treatment);
+	const expectedPaths = expectedMatchedStartDiffPaths(control);
+	const actualPaths = diffs.map((diff) => diff.path).sort();
+	if (
+		actualPaths.length !== expectedPaths.length ||
+		actualPaths.some((path, index) => path !== expectedPaths[index])
+	) {
+		return {
+			ok: false,
+			reason: `matched-start diff paths [${actualPaths.join(', ')}] do not equal the pinned target leaves [${expectedPaths.join(', ')}]`
+		};
+	}
+	for (const diff of diffs) {
+		if (diff.path.endsWith('.stockHealth')) continue;
+		const productId = (resolvePath(control, parentPath(diff.path)) as { productId?: ProductId })
+			.productId;
+		if (diff.treatment !== harborTargetFor(productId!)) {
+			return {
+				ok: false,
+				reason: `matched-start target at ${diff.path} is ${stringifyLeaf(diff.treatment)}, expected ${harborTargetFor(productId!)}`
+			};
+		}
+	}
+	for (const [armName, arm] of [
+		['control', control],
+		['treatment', treatment]
+	] as const) {
+		for (const store of arm.stores) {
+			const expectedHealth = calculateStockHealth(store.products);
+			if (store.stockHealth !== expectedHealth) {
+				return {
+					ok: false,
+					reason: `arm ${armName} store ${store.id} stockHealth ${store.stockHealth} does not equal calculateStockHealth (${expectedHealth})`
+				};
+			}
+		}
+	}
+	return { ok: true, preflight: { control, treatment } };
+}
+
+/** Exactly the eight pinned threshold/target leaves plus both stores' `stockHealth`. */
+function expectedMatchedStartDiffPaths(control: GameState): string[] {
+	const paths: string[] = [];
+	control.stores.forEach((store, storeIndex) => {
+		store.products.forEach((product, productIndex) => {
+			if ((HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(product.productId)) {
+				paths.push(`stores.${storeIndex}.products.${productIndex}.reorderThreshold`);
+				paths.push(`stores.${storeIndex}.products.${productIndex}.targetStock`);
+			}
+		});
+		paths.push(`stores.${storeIndex}.stockHealth`);
+	});
+	return paths.sort();
+}
+
+/**
+ * Each completed arm's hook-captured day-1 snapshot must deep-equal the
+ * preflight's validated snapshot (control: post-setup; treatment: post-setup
+ * plus targets) — the actual ticked states are what was validated, not a
+ * detached rebuild.
+ */
+function findDay1SnapshotMismatch(
+	preflight: MatchedStartPreflight,
+	control: ArmResult,
+	treatment: ArmResult
+): string | null {
+	for (const [result, expected] of [
+		[control, preflight.control],
+		[treatment, preflight.treatment]
+	] as const) {
+		if (result.status !== 'complete') continue;
+		const hookDiffs = diffGameStateLeaves(expected, result.day1);
+		if (hookDiffs.length > 0) {
+			return `arm ${result.arm} day-1 snapshot diverges from the matched-start preflight at ${hookDiffs[0]!.path}`;
 		}
 	}
 	return null;
 }
 
-function isAllowedMatchedDiff(path: string, control: GameState): boolean {
-	if (path.endsWith('.stockHealth')) {
-		return isStoreLike(resolvePath(control, parentPath(path)));
-	}
-	if (path.endsWith('.reorderThreshold') || path.endsWith('.targetStock')) {
-		const product = resolvePath(control, parentPath(path));
-		if (typeof product !== 'object' || product === null) return false;
-		const productId = (product as { productId?: unknown }).productId;
-		return (
-			typeof productId === 'string' &&
-			(HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(productId)
-		);
-	}
-	return false;
-}
-
 function parentPath(path: string): string {
 	return path.slice(0, path.lastIndexOf('.'));
-}
-
-function isStoreLike(value: unknown): boolean {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		typeof (value as { products?: unknown }).products !== 'undefined'
-	);
 }
 
 function stringifyLeaf(value: unknown): string {
