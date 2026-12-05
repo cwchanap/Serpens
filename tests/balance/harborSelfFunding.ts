@@ -433,14 +433,11 @@ type HarborSetup = typeof openSecondHarborStore;
  * (hook runs before `advanceDay`, so a mismatch fails the arm with zero
  * ticks), and captures the post-setup day-1 snapshot; day 62 issues the
  * founding-store upgrade unconditionally. A thrown setup/integrity failure is
- * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }
- * without ticking; hook-raised failures carry the measured reports-closed
- * count (0 proves the arm died before the first tick), while a failure
- * outside the hooks records `null` (the post-run missing-hook guard does
- * capture one). The
- * `setup` parameter is a narrow test seam (defaults to the real helper); the
- * `expected` parameter is the preflight seam the matrix hands in; no other
- * injection exists.
+ * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }`;
+ * `reportsAtFailure` is `null` only when no count was captured (the post-run
+ * missing-hook guard does capture one). The `setup` parameter is a narrow
+ * test seam (defaults to the real helper); the `expected` parameter is the
+ * preflight seam the matrix hands in; no other injection exists.
  */
 export function runHarborSelfFundingArm(
 	seed: number,
@@ -605,13 +602,31 @@ function nativeStockHealthReason(armName: string, arm: GameState): string | null
  * before any tick: the post-setup snapshot runs once and is cloned for
  * treatment; the eight pinned threshold/target fields must hold exactly
  * water 450/450 and snacks 400/400 on treatment (and exactly the native Par
- * defaults on control), `stockHealth` must equal `calculateStockHealth` for every
+ * defaults on control, checked before the targets are applied), `stockHealth` must equal `calculateStockHealth` for every
  * store in both arms, and after overwriting those ten fields with a constant
  * on clones of both arms everything else must deep-equal.
  */
 function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStartGate {
 	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
 	const control = setup(founded, seed).game;
+	// Control Par-defaults are checked BEFORE the treatment targets are
+	// applied: a control field already at the treatment value would make the
+	// target command a no-op and mask this reason with the wrong one.
+	for (const store of sortStoresById(control.stores)) {
+		for (const product of store.products) {
+			if (!isPinnedTargetProduct(product.productId)) continue;
+			const par = nativeParDefault(product.productId);
+			if (
+				product.reorderThreshold !== par.reorderThreshold ||
+				product.targetStock !== par.targetStock
+			) {
+				return {
+					ok: false,
+					reason: `control arm is not at native Par defaults: ${store.id}/${product.productId}`
+				};
+			}
+		}
+	}
 	const treatment = applyHarborStockTargets(structuredClone(control));
 	for (const [armName, arm] of [
 		['control', control],
@@ -627,18 +642,6 @@ function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStar
 						ok: false,
 						reason: `matched-start target for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
 					};
-				}
-				if (armName === 'control') {
-					const par = nativeParDefault(product.productId);
-					if (
-						product.reorderThreshold !== par.reorderThreshold ||
-						product.targetStock !== par.targetStock
-					) {
-						return {
-							ok: false,
-							reason: `control arm is not at native Par defaults: ${store.id}/${product.productId}`
-						};
-					}
 				}
 				if (armName === 'control' && holdsTarget) {
 					return {
@@ -1103,8 +1106,7 @@ function matchedSetupReceiptReasons(control: SetupReceipt, treatment: SetupRecei
  * Pre-registered design §5 verdict for one seed's matched pair, judged on the
  * treatment arm against the control. Control-side economic failure is valid
  * evidence, never an invalid result; never tuned from observed outcomes.
- * Callers hand in the completed arms — never detached summaries — so each
- * arm is summarized here exactly once and a mutating test's edit is seen.
+ * Callers hand in the completed arms — never detached summaries — so a mutating test's edit is seen.
  *
  * BOTH arms are validated BEFORE any economics are compared: matching roles,
  * same seed, the current native upgrade quote, complete reports, no
@@ -1315,7 +1317,7 @@ function slotKey(seed: number, arm: HarborArm): string {
  * invalid-status arm's own reason — an unknown seed/arm, a slot with no arm,
  * or a slot with more than one arm (even when one of them is invalid-status)
  * is INVALID, listing the slot. Per-arm evidence validity lives in
- * `harborSelfFundingVerdict`; the judge collects its INVALID reasons into
+ * `harborSelfFundingVerdict`; the judge only routes its INVALID reasons into
  * `judged.invalid`. PASS only if BOTH seeds' pairs pass; NO-GO when the
  * evidence is complete and valid but a treatment predicate fails.
  */
