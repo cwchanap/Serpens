@@ -27,7 +27,6 @@ import {
 	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix,
 	summarizeHarborArm,
-	type ArmEvidence,
 	type ArmResult,
 	type HarborArm,
 	type HarborCompleteArm
@@ -509,17 +508,43 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		}
 	});
 
-	it('folds each arm exactly once per valid matrix (four folds for four arms)', () => {
-		let folds = 0;
-		const counting = (result: HarborCompleteArm): ArmEvidence => {
-			folds += 1;
-			return summarizeHarborArm(result);
-		};
-		const judged = judgeHarborSelfFunding(realMatrix(), counting);
+	// Counts `length`/`Symbol.iterator` reads on a proxied `game.reports` —
+	// numeric index reads pass through uncounted, so the counter tracks whole
+	// report traversals, not element lookups.
+	function countedReportsArm(
+		arm: HarborCompleteArm,
+		counter: { traversals: number }
+	): HarborCompleteArm {
+		const reports = new Proxy(arm.game.reports, {
+			get(target, prop) {
+				if (prop === 'length' || prop === Symbol.iterator) counter.traversals += 1;
+				return Reflect.get(target, prop);
+			}
+		});
+		return { ...arm, game: { ...arm.game, reports } };
+	}
+
+	it('binds the judge to exactly one real report traversal per arm', () => {
+		// Learn the real fold's per-call traversal count k on one proxied arm.
+		const calibration = { traversals: 0 };
+		summarizeHarborArm(countedReportsArm(cloneCompleteArm(SEED, 'control'), calibration));
+		const k = calibration.traversals;
+		expect(k).toBeGreaterThan(0);
+
+		// The judge must hit exactly k per arm — one fold of the real
+		// `summarizeHarborArm` per arm, no extra traversal and none skipped.
+		const counters = new Map<string, { traversals: number }>();
+		const arms = clonedMatrix().map((arm) => {
+			const counter = { traversals: 0 };
+			counters.set(`${arm.seed}|${arm.arm}`, counter);
+			return countedReportsArm(arm, counter);
+		});
+		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.invalid).toEqual([]);
-		// The judge performs NO report fold (slot accounting reads only
-		// status/seed/arm); the two pair verdicts fold their two arms each.
-		expect(folds).toBe(4);
+		expect(counters.size).toBe(4);
+		for (const [slot, counter] of counters) {
+			expect(counter.traversals, slot).toBe(k);
+		}
 	});
 
 	it('judges dropped-report evidence invalid', () => {
@@ -878,8 +903,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(unknownJudged.invalid).toContainEqual({
 			seed: 999,
 			arm: 'control',
-			reason:
-				'unknown matrix slot: seed 999 arm control is not one of the fixed seed×arm slots — unrelated'
+			reason: 'unknown matrix slot: seed 999 arm control — unrelated'
 		});
 	});
 
