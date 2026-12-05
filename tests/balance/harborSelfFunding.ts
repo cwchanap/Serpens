@@ -105,7 +105,28 @@ export type ArmResult =
 			targets?: TargetsReceipt;
 			upgrade: UpgradeReceipt;
 	  }
-	| { status: 'invalid'; seed: number; arm: HarborArm; reason: string };
+	| {
+			status: 'invalid';
+			seed: number;
+			arm: HarborArm;
+			reason: string;
+			/** Reports closed when the failure was recorded; 0 proves a pre-tick failure. */
+			reportsAtFailure: number;
+	  };
+
+/**
+ * Harness failure raised inside a run hook, carrying how many reports had
+ * closed when it fired — the invalid arm result copies the count so a
+ * zero-tick failure is provable by measurement, not just claimed.
+ */
+class HarborIntegrityError extends Error {
+	readonly reportsAtFailure: number;
+	constructor(message: string, reportsAtFailure: number) {
+		super(message);
+		this.name = 'HarborIntegrityError';
+		this.reportsAtFailure = reportsAtFailure;
+	}
+}
 
 export interface GameStateLeafDiff {
 	path: string;
@@ -352,7 +373,9 @@ type HarborSetup = typeof openSecondHarborStore;
  * (hook runs before `advanceDay`, so a mismatch fails the arm with zero
  * ticks), and captures the post-setup day-1 snapshot; day 62 issues the
  * founding-store upgrade unconditionally. A thrown setup/integrity failure is
- * caught and returned as `{ status: 'invalid', reason }` without ticking. The
+ * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }
+ * without ticking; hook-raised failures carry the measured reports-closed
+ * count (0 proves the arm died before the first tick). The
  * `setup` parameter is a narrow test seam (defaults to the real helper); the
  * `expected` parameter is the preflight seam the matrix hands in; no other
  * injection exists.
@@ -369,34 +392,47 @@ export function runHarborSelfFundingArm(
 		let targets: TargetsReceipt | undefined;
 		let upgrade: UpgradeReceipt | undefined;
 		const { game } = runBot('idle', HARBOR_ARCHETYPE_ID, seed, HARBOR_RUN_DAYS, (state, day) => {
-			if (day === 1) {
-				const opened = setup(state, seed);
-				setupReceipt = opened.receipt;
-				let staged = opened.game;
-				// Pre-tick integrity: both arms' post-setup state must equal the
-				// expected control snapshot; the throw lands before advanceDay.
-				if (expected) {
-					assertHookStateMatches(seed, arm, 'post-setup', staged, expected.control);
-				}
-				if (arm === 'treatment') {
-					staged = applyHarborStockTargets(staged);
-					targets = buildTargetsReceipt(staged);
+			try {
+				if (day === 1) {
+					const opened = setup(state, seed);
+					setupReceipt = opened.receipt;
+					let staged = opened.game;
+					// Pre-tick integrity: both arms' post-setup state must equal the
+					// expected control snapshot; the throw lands before advanceDay.
 					if (expected) {
-						assertHookStateMatches(seed, arm, 'post-targets', staged, expected.treatment);
+						assertHookStateMatches(seed, arm, 'post-setup', staged, expected.control);
 					}
+					if (arm === 'treatment') {
+						staged = applyHarborStockTargets(staged);
+						targets = buildTargetsReceipt(staged);
+						if (expected) {
+							assertHookStateMatches(seed, arm, 'post-targets', staged, expected.treatment);
+						}
+					}
+					day1 = staged;
+					return staged;
 				}
-				day1 = staged;
-				return staged;
+				if (day === HARBOR_UPGRADE_DAY) {
+					const attempt = upgradeFoundingStore(state);
+					upgrade = attempt.receipt;
+					return attempt.game;
+				}
+				return state;
+			} catch (error) {
+				// Tag every hook failure with the reports closed so far, so the
+				// invalid result proves its tick count by measurement.
+				if (error instanceof HarborIntegrityError) throw error;
+				throw new HarborIntegrityError(
+					error instanceof Error ? error.message : String(error),
+					state.reports.length
+				);
 			}
-			if (day === HARBOR_UPGRADE_DAY) {
-				const attempt = upgradeFoundingStore(state);
-				upgrade = attempt.receipt;
-				return attempt.game;
-			}
-			return state;
 		});
 		if (!setupReceipt || !day1 || !upgrade) {
-			throw new Error('day-1 setup or day-62 upgrade hook did not run');
+			throw new HarborIntegrityError(
+				'day-1 setup or day-62 upgrade hook did not run',
+				game.reports.length
+			);
 		}
 		return {
 			status: 'complete',
@@ -413,7 +449,8 @@ export function runHarborSelfFundingArm(
 			status: 'invalid',
 			seed,
 			arm,
-			reason: error instanceof Error ? error.message : String(error)
+			reason: error instanceof Error ? error.message : String(error),
+			reportsAtFailure: error instanceof HarborIntegrityError ? error.reportsAtFailure : 0
 		};
 	}
 }
@@ -441,26 +478,42 @@ function runSeedArms(seed: number, setup: HarborSetup): ArmResult[] {
 	try {
 		const gate = evaluateMatchedStartGate(seed, setup);
 		if (!gate.ok) {
-			return [invalidArm(seed, 'control', gate.reason), invalidArm(seed, 'treatment', gate.reason)];
+			// The gate runs entirely before any tick, so both arms died at zero.
+			return [
+				invalidArm(seed, 'control', gate.reason, 0),
+				invalidArm(seed, 'treatment', gate.reason, 0)
+			];
 		}
 		const control = runHarborSelfFundingArm(seed, 'control', setup, gate.preflight);
 		const treatment = runHarborSelfFundingArm(seed, 'treatment', setup, gate.preflight);
 		const hookMismatch = findDay1SnapshotMismatch(gate.preflight, control, treatment);
 		if (hookMismatch) {
+			// Belt-and-braces replacement: these arms ran to completion, so the
+			// recorded count is the full report history they actually ticked.
 			return [
-				invalidArm(seed, 'control', hookMismatch),
-				invalidArm(seed, 'treatment', hookMismatch)
+				invalidArm(seed, 'control', hookMismatch, completedReports(control)),
+				invalidArm(seed, 'treatment', hookMismatch, completedReports(treatment))
 			];
 		}
 		return [control, treatment];
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
-		return [invalidArm(seed, 'control', reason), invalidArm(seed, 'treatment', reason)];
+		return [invalidArm(seed, 'control', reason, 0), invalidArm(seed, 'treatment', reason, 0)];
 	}
 }
 
-function invalidArm(seed: number, arm: HarborArm, reason: string): ArmResult {
-	return { status: 'invalid', seed, arm, reason };
+function invalidArm(
+	seed: number,
+	arm: HarborArm,
+	reason: string,
+	reportsAtFailure: number
+): ArmResult {
+	return { status: 'invalid', seed, arm, reason, reportsAtFailure };
+}
+
+/** Reports a result reached: the full history for completed arms, 0 otherwise. */
+function completedReports(result: ArmResult): number {
+	return result.status === 'complete' ? result.game.reports.length : 0;
 }
 
 /**
@@ -482,8 +535,8 @@ function walkLeaves(
 ): void {
 	if (Array.isArray(control) || Array.isArray(treatment)) {
 		// Strict arrays: both sides must be arrays AND equally long before any
-		// element comparison, so `[]` never equals `{}` and sparse arrays of
-		// different length always differ.
+		// key comparison, so `[]` never equals `{}` and different lengths
+		// always differ.
 		if (
 			!Array.isArray(control) ||
 			!Array.isArray(treatment) ||
@@ -492,21 +545,13 @@ function walkLeaves(
 			diffs.push({ path, control, treatment });
 			return;
 		}
-		for (let index = 0; index < control.length; index += 1) {
-			walkLeaves(
-				control[index],
-				treatment[index],
-				path ? `${path}.${index}` : String(index),
-				diffs
-			);
-		}
-		return;
 	}
 	if (isBranch(control) && isBranch(treatment)) {
 		const controlKeys = Object.keys(control).sort();
 		const treatmentKeys = Object.keys(treatment).sort();
-		// Strict objects: the own-key sets must match exactly, so an absent key
-		// never equals an own key set to `undefined`.
+		// Strict own-key sets, shared by objects AND arrays: a hole never
+		// equals an own key set to `undefined`, and non-index keys on arrays
+		// never vanish.
 		if (
 			controlKeys.length !== treatmentKeys.length ||
 			controlKeys.some((key, index) => key !== treatmentKeys[index])
@@ -530,7 +575,11 @@ function walkLeaves(
 }
 
 function isBranch(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && value.constructor === Object;
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		(value.constructor === Object || Array.isArray(value))
+	);
 }
 
 function resolvePath(root: unknown, path: string): unknown {
@@ -658,8 +707,9 @@ function findDay1SnapshotMismatch(
  * Pre-tick arm integrity: the hook's actual day-1 state must deep-equal (via
  * the strict comparator) the preflight's validated snapshot for its stage —
  * control: post-setup; treatment: post-setup (pre-targets, equal to the
- * control baseline) and post-targets. Throws so the arm is recorded invalid
- * before day 1 advances.
+ * control baseline) and post-targets. Raises `HarborIntegrityError` carrying
+ * the reports closed at raise time (0 before the first tick) so the arm is
+ * recorded invalid with a provable tick count before day 1 advances.
  */
 function assertHookStateMatches(
 	seed: number,
@@ -670,8 +720,9 @@ function assertHookStateMatches(
 ): void {
 	const diffs = diffGameStateLeaves(expected, actual);
 	if (diffs.length > 0) {
-		throw new Error(
-			`seed ${seed} arm ${arm} ${stage} state diverges from the matched-start expectation at ${diffs[0]!.path}`
+		throw new HarborIntegrityError(
+			`seed ${seed} arm ${arm} ${stage} state diverges from the matched-start expectation at ${diffs[0]!.path}`,
+			actual.reports.length
 		);
 	}
 }

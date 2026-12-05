@@ -146,21 +146,44 @@ describe('HPA-1147 Harbor self-funding matched start', () => {
 		expect(diffGameStateLeaves(withArray, withArray)).toHaveLength(0);
 	});
 
-	it('diffs absent-vs-undefined keys and sparse arrays of different lengths', () => {
+	it('diffs absent-vs-undefined keys and same-key arrays of different lengths', () => {
 		// An own key set to `undefined` is not the same shape as an absent key.
 		const explicitUndefined = { day: undefined } as unknown as GameState;
 		const absentKey = {} as unknown as GameState;
 		expect(diffGameStateLeaves(explicitUndefined, absentKey)).toHaveLength(1);
 		expect(diffGameStateLeaves(absentKey, explicitUndefined)).toHaveLength(1);
 
-		// Equal present elements are not enough: different sparse lengths differ.
-		const sparse: unknown[] = [];
-		sparse[2] = 'x';
-		const dense = ['x'];
-		const withSparse = { reports: sparse } as unknown as GameState;
+		// Identical own keys, different lengths: only the length check can tell
+		// (a trailing hole adds length without adding a key).
+		const trailingHole: unknown[] = [1];
+		trailingHole.length = 2;
+		const dense = [1];
+		const withTrailingHole = { reports: trailingHole } as unknown as GameState;
 		const withDense = { reports: dense } as unknown as GameState;
-		expect(diffGameStateLeaves(withSparse, withDense)).toHaveLength(1);
-		expect(diffGameStateLeaves(withDense, withSparse)).toHaveLength(1);
+		expect(diffGameStateLeaves(withTrailingHole, withDense)).toHaveLength(1);
+		expect(diffGameStateLeaves(withDense, withTrailingHole)).toHaveLength(1);
+	});
+
+	it('does not equalize array holes with undefined entries or non-index array keys', () => {
+		// A hole is an absent index, not an own key set to `undefined`.
+		const holed: unknown[] = [];
+		holed.length = 2;
+		holed[1] = 1;
+		const explicitUndefined = [undefined, 1];
+		const withHole = { reports: holed } as unknown as GameState;
+		const withUndefined = { reports: explicitUndefined } as unknown as GameState;
+		expect(diffGameStateLeaves(withHole, withUndefined)).toHaveLength(1);
+		expect(diffGameStateLeaves(withUndefined, withHole)).toHaveLength(1);
+		// Equal shapes still diff to zero.
+		expect(diffGameStateLeaves(withHole, withHole)).toHaveLength(0);
+		expect(diffGameStateLeaves(withUndefined, withUndefined)).toHaveLength(0);
+
+		// Non-index own keys on arrays are part of the shape.
+		const marked = Object.assign([], { marker: 1 }) as unknown[];
+		const withMarker = { reports: marked } as unknown as GameState;
+		const withPlain = { reports: [] } as unknown as GameState;
+		expect(diffGameStateLeaves(withMarker, withPlain)).toHaveLength(1);
+		expect(diffGameStateLeaves(withPlain, withMarker)).toHaveLength(1);
 	});
 
 	for (const seed of HARBOR_SEEDS) {
@@ -267,7 +290,11 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 			expect(result.reason).toContain(
 				'post-setup state diverges from the matched-start expectation'
 			);
-			// Zero ticks: the arm never returned a ticked game (no reports ran).
+			// Zero ticks, proven by measurement: no reports had closed when the
+			// integrity error was raised (validation moving after the first tick
+			// would make this count positive).
+			expect(result.reportsAtFailure).toBe(0);
+			// The arm never returned a ticked game (no reports ran).
 			expect('game' in result).toBe(false);
 		}
 	});
