@@ -1,6 +1,6 @@
 # HPA-1091 — Harbor opening solvency diagnostic implementation plan
 
-**Status: design-only draft; revised after [review](https://github.com/cwchanap/Serpens/pull/79#pullrequestreview-6213124694).** Extend this same PR. No production changes or experiment execution at this checkpoint.
+**Status: design-only draft; revised after [round 1](https://github.com/cwchanap/Serpens/pull/79#pullrequestreview-6213124694) and [round 2](https://github.com/cwchanap/Serpens/pull/79#pullrequestreview-6213438600).** Extend this same PR. No production changes or experiment execution at this checkpoint.
 
 Design: [2026-12-06-hpa-1091-harbor-expansion-diagnostic-design.md](../specs/2026-12-06-hpa-1091-harbor-expansion-diagnostic-design.md). Ticket: [HPA-1091](https://linear.app/cwchanap/issue/HPA-1091/balance-diagnostic-isolate-harbor-single-store-solvency-and-the-cost). Baseline main `00b727f94c1b5b7f1b075f77b5b97f242605df4f`.
 
@@ -9,42 +9,67 @@ Design: [2026-12-06-hpa-1091-harbor-expansion-diagnostic-design.md](../specs/202
 | File | Work |
 | --- | --- |
 | tests/balance/harborSelfFunding.ts | Widen shared runner/setup/targets/evidence narrowly; extract common validity and solvency helpers; preserve historical wrapper and CLI |
-| tests/balance/harborSelfFunding.spec.ts | Keep existing assertions; adjust only types/fixtures for explicit modes if necessary; add targeted boundary coverage where relevant |
+| tests/balance/harborSelfFunding.spec.ts | Keep existing types, fixtures and assertions unchanged; run historical regression |
 | tests/balance/harborExpansionDiagnostic.ts | Thin one/two setup, fixed four slots, verdict and report wrapper |
 | tests/balance/harborExpansionDiagnostic.spec.ts | Synthetic verdict/exit and mode checks; memoized real-matrix/prefix regression |
 | docs/balance/hpa-1091-harbor-expansion-diagnostic.md | Recorded result, commands, decision and execution SHAs, limitations |
 
-Reuse `runBot`, `runStaffingPlaybook`, `createFoundingGame` in bots.ts, `openSecondHarborStore`, receipt construction and existing stock/finance/report validation in harborSelfFunding.ts, `summarizeReports` in reports.ts for month windows. No production source changes, new dependency, parallel evidence pipeline, or general experiment framework. Keep prior design/evidence frozen.
+Reuse `runBot`, `runStaffingPlaybook`, `createFoundingGame` in bots.ts, `openSecondHarborStore`, receipt construction and existing stock/finance/report validation in harborSelfFunding.ts, and the existing single report traversal. No production source changes, new dependency, parallel evidence pipeline, or general experiment framework. Keep prior design/evidence frozen.
 
-## Task 1 — Commit decision rule first
+## Task 1 — Commit 1: verified decision rule and shared pure helpers
 
-- [ ] Extract existing overlapping solvency checks into a shared pure helper; preserve HPA-1147's treatment failure order/messages and distinct upgrade and comparison criteria. Implement pure HPA-1091 one/two verdict with pinned seeds, horizon, stock targets, no-upgrade schedule and new credit/free receipts classified INVALID. Both valid one-store arms must pass paid-stock, cash, payroll, debt service and positive month-two income/OCF for GO. Two-store economics are independent observations, not a matrix GO condition.
-- [ ] Synthetic tests cover valid GO/NO-GO, mixed seeds and zero/negative income or OCF; missing/duplicate/unexpected slots or invalid evidence takes precedence; CLI exit mapping. Reuse existing detailed predicate tests rather than duplicating them. No payback-label tests; terminal differences are numeric evidence.
-- [ ] Commit the pure decision/pinned choices and tests before the first HPA-1091 live matrix ticks. This commit is the decision pre-registration, not a freeze of the entire runner. Subsequent live integration tests/debugging are allowed on the fixed inputs.
+- [ ] Extract `solvencyFailures`, `armValidityReasons`, `collectFixedMatrixSlots` and shared formatting/exit helpers from harborSelfFunding.ts. Keep old signatures, public types, error messages and reason order. Preserve HPA-1147's upgrade/pair-specific checks and free-receipt semantics; common arm reasons precede mode-specific reasons, then summary invalid reasons.
+- [ ] Define BaseArmEvidence with optional upgrade and the new OCF fields, separate from unchanged historical ArmEvidence; use a narrow structural pick for the pure expansion verdict so Task 1 does not depend on a future runner or computed evidence. Reuse old pinned constants (seeds, days, targets); define new one/two order and null upgrade schedule. Pure `evaluateExpansionArmSolvent` and `judgeExpansionFromSummaries` require valid evidence for all four slots, then both one-store arms solvent, using shared criteria 1–2 plus positive month-two income and OCF. New credit/free receipts INVALID; two-store economics are independent.
+- [ ] Synthetic tests cover GO/NO-GO, mixed seeds and zero/negative income/OCF, missing/duplicate/unexpected slots, INVALID precedence and exit mapping. Reuse existing detailed predicate tests. No HPA-1091 live runner or test in this commit.
+- [ ] Before committing, run and pass the following commands. The existing HPA-1147 spec may execute its historical matrix; the new spec contains only synthetic tests at this point.
 
-## Task 2 — Widen the existing harness
+```sh
+bun run check
+bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts
+bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts
+```
 
-- [ ] Export/reuse setup receipt builder and parameterize setup validation by declared count. Always call the existing staffing playbook for one store; use openSecondHarborStore for two. Reuse the seeded founding recipe; compare actual pre-setup cash/tile/founding-loan identity, no repeated determinism preflight or matching post-expansion staff.
-- [ ] Widen target application to at least one store, verify both SKUs and exact native target readback with no cash/lots granted. Use the same 450/400 command loop for both configurations.
-- [ ] Extract the narrow shared runner or add explicit setup/upgrade options, preserving HPA-1147's default signature, positional test seams and matched-start preflight. New modes use one/two stores, both paid targets, upgradeDay null. Retain real receipts, native 63 idle ticks and invalid-result tagging. A required but missing upgrade remains invalid for old mode, an unexpected upgrade is invalid for new mode; never fabricate an upgrade receipt.
-- [ ] Widen summarizeHarborArm's shared traversal with explicit expected store count and upgrade expectation; keep catalog, lot reconciliation, paid bounds, observable cash and native payroll/loan evidence. Add month-two OCF. Reuse shared validity and fixed-slot checks, not legacy control-vs-treatment matched post-setup requirements for the new policy comparison. Retain historical type/receipt contracts, reasons, order and formatting in the old wrapper. Test count mismatch and missing/unexpected upgrade mode; verify no-upgrade continuity from setup through final close.
-- [ ] Run the old spec, then run the historical CLI and compare stdout exactly against the frozen fenced “CLI output (verbatim)” text including final newline, with no normalization. Fail on mismatch; do not update the historical evidence to make it green.
+- [ ] Commit the verified decision and pinned choices before the first HPA-1091 live tick. Subsequent runner debugging on the same fixed matrix is allowed; no rescue sweeps.
 
-## Task 3 — Thin expansion diagnostic and integration test
+## Task 2 — Commit 2: widen shared core, preserve historical wrappers
 
-- [ ] Execute exactly the fixed one/two slots in order. Reuse runner, summary/validation, solvency and formatting. Print per-arm paid bounds, cash, payroll, income, OCF, financing, debt-adjusted cash and failure reasons; per seed print numeric deltas from design §3. Use summarizeReports(reports.slice(0, 30)).thirtyDay and summarizeReports(reports.slice(0, 60)).thirtyDay for month totals; sum additional full-window values only where needed. Do not reimplement daily cash reconciliation or add a payback verdict. CLI uses existing direct-execution pattern; imports stay silent.
-- [ ] Add one memoized live integration test on the fixed matrix (after Task 1 commit): verify four valid arms, exact one/two setups, target/readback and no upgrade, ordered 63 days, native receipt integrity, cash continuity, independent verdicts. On the same source use the HPA-1147 treatment arms to deep-compare every report 1–61 for each matching two-store seed; the first schedule difference is the upgrade hook before day 62. Do not compare to an unavailable historical raw report dump or use expected favorable economic outputs. Test new configuration boundaries only; share existing tests.
-- [ ] A setup/runner defect may be fixed using the same declared matrix; no parameter rescue, new seed or alternate candidate. Record any post-live decision/protocol changes and their effect, rather than pretending the execution code was pre-locked.
+- [ ] Export/reuse setup receipt builder (no new receipt fields). Parameterize `assertPostSetupInvariants(game, expectedStoreCount = 2)` and `applyHarborStockTargets(game, expectedStoreCount = 2)` by exact count (1 | 2). Always run staffing playbook for one store; existing openSecondHarborStore for two. Compare actual founding cash/tile/loan from the existing receipt fields (debit + cashAfter, stores[0].tileId, founding loan identity/original principal), not repeated determinism preflight or matching staff.
+- [ ] Extract `runHarborDiagnosticArm<TArm extends string>(options)` and `summarizeHarborDiagnosticArm(arm, { expectedStoreCount, expectUpgrade })` inside harborSelfFunding.ts. Core result/evidence allows absent upgrade; historical wrappers retain exact signatures, positional setup/preflight seam and non-optional upgrade types. No legacy fixture/type edits or dummy receipts. Old required-upgrade missing remains INVALID; new no-upgrade unexpected receipt INVALID.
+- [ ] Share `targetStateReasons(before, after)`: actual SKU target readback, native stockHealth, stripped deep equality allowing only pinned fields and derived health. Validate during each new arm's target commands; in completed-arm validation compare actual day1 cash/lots, expected identities/targets/health with setup receipt. Hardcoded TargetsReceipt is not evidence of readback. Preserve old Par/matched-start checks.
+- [ ] In the shared single report traversal add `operatingCashFlowDays31To60`, `totalOperatingCashFlow`, `totalFinancingCashFlow` alongside existing income. Keep stock, payroll, loan, paid-bound and observable cash checks. No redundant report summations. Strict setup-to-first, day-to-day and final-state cash continuity only when expectUpgrade is false; historical mode retains its upgrade boundary checks and existing synthetic economic-failure behavior. Use shared validity/slot helpers from Commit 1, not a new decision implementation.
+- [ ] Add new mode-boundary tests (wrong count, required missing/unexpected upgrade, target/no-grant and no-upgrade continuity). Leave historical tests unchanged.
+- [ ] Gate widening with the existing HPA-1147 spec and automated exact CLI stdout diff against frozen evidence, without editing the evidence or normalizing whitespace. Run the following from repo root (failure of any command fails the gate):
+
+```sh
+bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  awk '
+    /^## CLI output \(verbatim\)$/ { section=1; next }
+    section && /^```text$/ { block=1; next }
+    block && /^```$/ { closed=1; exit }
+    block { print }
+    END { if (!closed) exit 1 }
+  ' docs/balance/hpa-1147-harbor-self-funding.md > "$tmp/expected"
+  bun tests/balance/harborSelfFunding.ts > "$tmp/actual"
+  diff -u "$tmp/expected" "$tmp/actual"
+)
+```
+
+## Task 3 — Complete Commit 2: thin expansion CLI and integration test
+
+- [ ] Wire native runner and summary to the already committed pure decision code. Execute the four fixed one/two slots in order. Render per-arm evidence and signed numeric deltas from the shared summary; no wrapper-level report re-summing or payback label. CLI uses existing direct-execution pattern; imports stay silent.
+- [ ] Add one memoized live integration test after Commit 1: all four valid arms, expected setups, actual target readback/no upgrade, ordered 63 days, native receipt integrity, cash continuity and independent verdicts. Use same-source old treatment arms to deep-compare reports 1–61 for each matching seed; schedule differs first at day-62 upgrade hook. No favorable economic outcome assertion or unavailable raw historical report fixture.
+- [ ] Run the new spec and check/lint before committing the runner and integration tests. Correct runner defects only on the declared matrix. Disclose any post-live decision/protocol corrections and effects; no parameter/seed rescue.
 
 ## Task 4 — Evidence and acceptance
 
 Run on the implementation runner:
 
 ```sh
-# First commit the pure decision + synthetic tests (Task 1).
-bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts
-bun tests/balance/harborSelfFunding.ts
-# Compare stdout against the frozen verbatim block, including trailing newline.
+# Complete Task 1 pre-commit checks and Task 2 automated historical diff first.
 bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts
 # MCP end-to-end: execute the new CLI, capture stdout/stderr/exit.
 bun tests/balance/harborExpansionDiagnostic.ts
@@ -62,4 +87,4 @@ git diff --check
 
 ## Risks and mitigations
 
-The largest risks are duplicating evidence logic, accidentally weakening the historical required-upgrade checks, and discovering a native setup bug after seeing live results. Reuse the existing code with explicit mode/count boundaries, old spec and byte-exact regression; lock only decision inputs/predicates before live debugging. The report-prefix comparison tests the new no-upgrade two-store path against the actual old path. Implementation size should stay small; no artificial line-count cap or extra framework.
+The largest risks are duplicating evidence logic, accidentally weakening the historical required-upgrade checks, and discovering a native setup bug after seeing live results. Reuse the existing code with explicit mode/count boundaries, old spec and automated byte-exact regression; verify and commit shared pure decision inputs/predicates before live debugging. The report-prefix comparison tests the new no-upgrade two-store path against the actual old path. Implementation size should stay small; no artificial line-count cap or extra framework.
