@@ -1634,10 +1634,11 @@ export function exitCodeFor(verdict: HarborJudgmentVerdict): number {
  * CLI entrypoint: run the fixed four-arm matrix, judge it, print the
  * verdict line and the deterministic verdict table, then the secondary
  * attribution lines when the controls did not upgrade. Exit code via
- * `exitCodeFor`; INVALID reasons go to stderr.
+ * `exitCodeFor`; INVALID reasons go to stderr. The matrix parameter is the
+ * spec seam; direct CLI execution uses the real fixed matrix.
  */
-export function main(): number {
-	const judged = judgeHarborSelfFunding(runHarborSelfFundingMatrix());
+export function main(arms: ArmResult[] = runHarborSelfFundingMatrix()): number {
+	const judged = judgeHarborSelfFunding(arms);
 	console.log(`verdict: ${judged.verdict}`);
 	console.log(formatHarborSelfFundingTable(judged));
 	const attribution = formatHarborSelfFundingAttribution(judged);
