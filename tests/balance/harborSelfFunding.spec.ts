@@ -6,7 +6,7 @@
  * native helpers (`calculateStockHealth`, `getStoreUpgradeCost`), never a
  * copied formula.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getTileById } from '$lib/game/city';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
@@ -23,6 +23,7 @@ import {
 	formatHarborSelfFundingTable,
 	harborSelfFundingVerdict,
 	judgeHarborSelfFunding,
+	main,
 	openSecondHarborStore,
 	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix,
@@ -31,6 +32,7 @@ import {
 	type ArmResult,
 	type HarborArm,
 	type HarborCompleteArm,
+	type HarborJudgment,
 	type PairVerdict
 } from './harborSelfFunding';
 
@@ -341,6 +343,13 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		return HARBOR_SEEDS.flatMap((seed) =>
 			(['control', 'treatment'] as const).map((arm) => cloneCompleteArm(seed, arm))
 		);
+	}
+
+	function expectedMainLogCalls(judged: HarborJudgment): string[] {
+		const output = [`verdict: ${judged.verdict}`, formatHarborSelfFundingTable(judged)];
+		const attribution = formatHarborSelfFundingAttribution(judged);
+		if (attribution) output.push(attribution);
+		return output;
 	}
 
 	function productReportsFor(
@@ -1617,6 +1626,54 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(judged.invalid).toEqual([]);
 		expect(judged.pairs.map((pair) => pair.seed)).toEqual([...HARBOR_SEEDS]);
 		expect(['PASS', 'NO-GO']).toContain(judged.verdict);
+	});
+
+	it('prints the verdict, table and attribution and returns success from main', () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const arms = clonedMatrix();
+		const judged = judgeHarborSelfFunding(arms);
+
+		expect(judged.verdict).not.toBe('INVALID');
+		expect(main(arms)).toBe(0);
+		expect(log.mock.calls.map(([message]) => message)).toEqual(expectedMainLogCalls(judged));
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('prints invalid reasons to stderr and returns nonzero from main', () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const arms: ArmResult[] = clonedMatrix();
+		arms[1] = {
+			status: 'invalid',
+			seed: SEED,
+			arm: 'treatment',
+			reason: 'injected invalid arm',
+			reportsAtFailure: 0
+		};
+		const judged = judgeHarborSelfFunding(arms);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(main(arms)).toBe(1);
+		expect(log.mock.calls.map(([message]) => message)).toEqual(expectedMainLogCalls(judged));
+		expect(error.mock.calls.map(([message]) => message)).toEqual(
+			judged.invalid.map(
+				(entry) =>
+					`harbor-self-funding INVALID: seed ${entry.seed} arm ${entry.arm}: ${entry.reason}`
+			)
+		);
+	});
+
+	it('prints nothing when imported as a module', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+		vi.resetModules();
+		const imported = await import('./harborSelfFunding');
+
+		expect(imported.main).not.toBe(main);
+		expect(log).not.toHaveBeenCalled();
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it('maps the verdict to the CLI exit code', () => {
