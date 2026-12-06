@@ -21,14 +21,8 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
-import {
-	calculateStockHealth,
-	createStoreProduct,
-	getEffectiveStockLevels,
-	getStoreProductStock
-} from '$lib/game/stock';
+import { calculateStockHealth, createStoreProduct, getStoreProductStock } from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
-import { DEFAULT_POLICY } from '$lib/game/state';
 import type { GameState, ProductId, Store } from '$lib/game/types';
 import { applyGameCommand } from '$lib/scenarios/runtime';
 import {
@@ -366,10 +360,7 @@ function buildTargetsReceipt(game: GameState): TargetsReceipt {
 }
 
 /** Unconditional founding-store upgrade attempt, recorded as a receipt. */
-function upgradeFoundingStore(
-	state: GameState,
-	day: number
-): { game: GameState; receipt: UpgradeReceipt } {
+function upgradeFoundingStore(state: GameState): { game: GameState; receipt: UpgradeReceipt } {
 	const foundingStore = sortStoresById(state.stores)[0]!;
 	const result = applyGameCommand(state, { kind: 'upgradeStore', storeId: foundingStore.id });
 	// A rejected command is recorded, never thrown: a present-but-rejected or
@@ -379,7 +370,7 @@ function upgradeFoundingStore(
 		return {
 			game: state,
 			receipt: {
-				day,
+				day: state.day,
 				storeId: foundingStore.id,
 				ok: false,
 				changed: false,
@@ -409,7 +400,7 @@ function upgradeFoundingStore(
 	return {
 		game: result.game,
 		receipt: {
-			day,
+			day: state.day,
 			storeId: foundingStore.id,
 			ok: result.ok,
 			changed: result.changed,
@@ -472,7 +463,7 @@ export function runHarborSelfFundingArm(
 					return staged;
 				}
 				if (day === HARBOR_UPGRADE_DAY) {
-					const attempt = upgradeFoundingStore(state, day);
+					const attempt = upgradeFoundingStore(state);
 					upgrade = attempt.receipt;
 					return attempt.game;
 				}
@@ -580,11 +571,11 @@ function isPinnedTargetProduct(productId: ProductId): boolean {
 }
 
 /**
- * Native Par default for a pinned SKU, read through the engine's own
- * default-product helper at DEFAULT_POLICY — never a re-derived multiplier.
+ * Stored native Par default for a pinned SKU, read through the engine's own
+ * default-product helper — never a re-derived multiplier or a policy-scaled value.
  */
 function nativeParDefault(productId: ProductId) {
-	return getEffectiveStockLevels(createStoreProduct(productId), DEFAULT_POLICY.inventory);
+	return createStoreProduct(productId);
 }
 
 function nativeStockHealthReason(armName: string, arm: GameState): string | null {
@@ -866,19 +857,22 @@ function boundKey(storeId: string, productId: ProductId): string {
 	return `${storeId}|${productId}`;
 }
 
-/** Same productIds per store, in order, from the day-1 snapshot to the final state. */
+/** Same stores and productIds per store, in order, from the day-1 snapshot to the final state. */
 function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean {
 	const beforeById = new Map(before.stores.map((store) => [store.id, store]));
-	return after.stores.every((store) => {
-		const previous = beforeById.get(store.id);
-		return (
-			previous !== undefined &&
-			previous.products.length === store.products.length &&
-			previous.products.every(
-				(product, index) => product.productId === store.products[index]?.productId
-			)
-		);
-	});
+	return (
+		after.stores.length === before.stores.length &&
+		after.stores.every((store) => {
+			const previous = beforeById.get(store.id);
+			return (
+				previous !== undefined &&
+				previous.products.length === store.products.length &&
+				previous.products.every(
+					(product, index) => product.productId === store.products[index]?.productId
+				)
+			);
+		})
+	);
 }
 
 /**
@@ -897,8 +891,10 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	// evidence instead of dereferencing into a throw.
 	const setup = result.setup as SetupReceipt | undefined;
 	const upgrade = result.upgrade as UpgradeReceipt | undefined;
+	const day1: GameState | undefined = result.day1;
 	if (!setup) invalidReasons.push('missing setup receipt');
 	if (!upgrade) invalidReasons.push('missing upgrade receipt');
+	if (!day1) invalidReasons.push('missing day-1 snapshot');
 	const setupStores = setup?.stores ?? [];
 	// The pinned bounds need exactly two DISTINCT store receipts: duplicate
 	// rows would collapse the four (store, SKU) keys into fewer.
@@ -917,7 +913,11 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	// ids and opening lots recorded in the setup receipt. A missing opening
 	// lot is invalid evidence — never a substituted zero that would inflate
 	// the paid-sales bound.
-	const bounds = new Map<string, Omit<HarborPaidStockSalesBound, 'lowerBound'>>();
+	type AccumulatedBound = Omit<HarborPaidStockSalesBound, 'lowerBound'> & {
+		wasteUnits: number;
+		shrinkUnits: number;
+	};
+	const bounds = new Map<string, AccumulatedBound>();
 	for (const storeReceipt of setupStores) {
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
 			// Exactly ONE opening lot per pinned (store, SKU): `find` would
@@ -939,7 +939,9 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 				// is invalid then and the predicate never runs on it.
 				openingFreeUnits: lots.length === 1 ? lots[0]!.quantity : 0,
 				otherFreeUnits: 0,
-				cumulativeSold: 0
+				cumulativeSold: 0,
+				wasteUnits: 0,
+				shrinkUnits: 0
 			});
 		}
 	}
@@ -1030,6 +1032,8 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 					continue;
 				}
 				bound.cumulativeSold += productReport.unitsSold;
+				bound.wasteUnits += productReport.wasteUnits;
+				bound.shrinkUnits += productReport.shrinkUnits;
 				// Warehouse units are always free: subtract them from the
 				// paid-sales bound regardless of whether the same report also had
 				// paid imports.
@@ -1042,10 +1046,47 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 			}
 		}
 	}
-	const paidStockSalesBounds = [...bounds.values()].map((bound) => ({
-		...bound,
-		lowerBound: Math.max(0, bound.cumulativeSold - bound.openingFreeUnits - bound.otherFreeUnits)
-	}));
+	if (upgrade) {
+		const report61 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY - 1);
+		const report62 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY);
+		if (report61 && upgrade.cashBefore !== report61.cashAfter) {
+			invalidReasons.push(
+				`day-62 upgrade cashBefore ${formatMoney(upgrade.cashBefore)} does not match report 61 cashAfter ${formatMoney(report61.cashAfter)}`
+			);
+		}
+		if (report62 && upgrade.cashAfter !== report62.cashBefore) {
+			invalidReasons.push(
+				`day-62 upgrade cashAfter ${formatMoney(upgrade.cashAfter)} does not match report 62 cashBefore ${formatMoney(report62.cashBefore)}`
+			);
+		}
+	}
+	const reportsComplete = reportsOrdered && reports.length === HARBOR_RUN_DAYS;
+	const paidStockSalesBounds = [...bounds.values()].map((bound) => {
+		const { wasteUnits, shrinkUnits, ...receiptBound } = bound;
+		const lowerBound = Math.max(
+			0,
+			bound.cumulativeSold - bound.openingFreeUnits - bound.otherFreeUnits
+		);
+		const finalProduct = result.game.stores
+			.find((store) => store.id === bound.storeId)
+			?.products.find((product) => product.productId === bound.productId);
+		if (finalProduct && reportsComplete) {
+			const expectedFinalStock =
+				bound.openingFreeUnits +
+				bound.paidImportUnits +
+				bound.otherFreeUnits -
+				bound.cumulativeSold -
+				wasteUnits -
+				shrinkUnits;
+			const finalStock = getStoreProductStock(finalProduct);
+			if (finalStock !== expectedFinalStock) {
+				invalidReasons.push(
+					`store ${bound.storeId} ${bound.productId} stock does not balance: final stock ${finalStock}, expected ${expectedFinalStock} from opening/receipts minus sales/waste/shrink`
+				);
+			}
+		}
+		return { ...receiptBound, lowerBound };
+	});
 	for (const bound of paidStockSalesBounds) {
 		if (bound.lowerBound > bound.paidImportUnits) {
 			invalidReasons.push(
@@ -1085,7 +1126,7 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
 	return {
-		reportsComplete: reportsOrdered && reports.length === HARBOR_RUN_DAYS,
+		reportsComplete,
 		cashAt,
 		minObservableCash,
 		payrollAt,
@@ -1108,7 +1149,7 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		totalImportSpend,
 		firstPaidOrder,
 		paidStockSalesBounds,
-		productCatalogUnchanged: catalogUnchangedAcrossRun(result.day1, result.game),
+		productCatalogUnchanged: day1 ? catalogUnchangedAcrossRun(day1, result.game) : false,
 		unexpectedFreeReceipts,
 		unexpectedSkus: [...unexpectedSkus].sort(),
 		invalidReasons,
@@ -1163,9 +1204,9 @@ export function harborSelfFundingVerdict(
 	if (controlArm.seed !== treatmentArm.seed) {
 		invalidReasons.push(`pair seeds differ: ${controlArm.seed} vs ${treatmentArm.seed}`);
 	}
-	for (const [role, evidence] of [
-		['control', control],
-		['treatment', treatment]
+	for (const [role, evidence, arm] of [
+		['control', control, controlArm],
+		['treatment', treatment, treatmentArm]
 	] as const) {
 		if (!evidence.reportsComplete) {
 			invalidReasons.push(`${role} arm ${INCOMPLETE_REPORTS_REASON}`);
@@ -1179,6 +1220,33 @@ export function harborSelfFundingVerdict(
 			invalidReasons.push(
 				`${role} arm refinanced principal: ${formatMoney(evidence.refinancedPrincipal)}`
 			);
+		}
+		if (evidence.unexpectedSkus.length > 0) {
+			invalidReasons.push(
+				`${role} arm has unexpected report SKUs outside the pinned pairs: ${evidence.unexpectedSkus.join(', ')}`
+			);
+		}
+		if (arm.day1 && !evidence.productCatalogUnchanged) {
+			invalidReasons.push(`${role} arm store product catalog changed across the run`);
+		}
+		const upgradeReceipt = evidence.upgrade as UpgradeReceipt | undefined;
+		if (upgradeReceipt) {
+			if (upgradeReceipt.grantedUnits !== 0) {
+				invalidReasons.push(
+					`${role} arm day-62 upgrade granted ${upgradeReceipt.grantedUnits} free unit(s) across the store's products`
+				);
+			}
+			if (upgradeReceipt.day !== HARBOR_UPGRADE_DAY) {
+				invalidReasons.push(
+					`${role} arm day-62 upgrade receipt records day ${upgradeReceipt.day}, expected ${HARBOR_UPGRADE_DAY}`
+				);
+			}
+			const foundingStoreId = (arm.setup as SetupReceipt | undefined)?.stores[0]?.id;
+			if (foundingStoreId && upgradeReceipt.storeId !== foundingStoreId) {
+				invalidReasons.push(
+					`${role} arm day-62 upgrade receipt targets ${upgradeReceipt.storeId}, expected founding store ${foundingStoreId}`
+				);
+			}
 		}
 		if (role === 'control' && evidence.unexpectedFreeReceipts !== 0) {
 			invalidReasons.push(
@@ -1194,7 +1262,9 @@ export function harborSelfFundingVerdict(
 	if (controlArm.setup && treatmentArm.setup) {
 		invalidReasons.push(...matchedSetupReceiptReasons(controlArm.setup, treatmentArm.setup));
 	}
-	invalidReasons.push(...matchedStartStateReasons(controlArm.day1, treatmentArm.day1));
+	if (controlArm.day1 && treatmentArm.day1) {
+		invalidReasons.push(...matchedStartStateReasons(controlArm.day1, treatmentArm.day1));
+	}
 	if (invalidReasons.length > 0) {
 		return {
 			seed: controlArm.seed,
@@ -1241,33 +1311,9 @@ export function harborSelfFundingVerdict(
 			`${formatMoney(treatment.unexpectedFreeReceipts)} unexpected free receipt unit(s) (warehouse or non-paid)`
 		);
 	}
-	if (!treatment.productCatalogUnchanged) {
-		failures.push('store product catalog changed across the upgrade');
-	}
-	if (treatment.upgrade.grantedUnits !== 0) {
-		failures.push(
-			`day-62 upgrade granted ${treatment.upgrade.grantedUnits} free unit(s) across the store's products`
-		);
-	}
-	if (treatment.unexpectedSkus.length > 0) {
-		failures.push(
-			`unexpected report SKUs outside the pinned pairs: ${treatment.unexpectedSkus.join(', ')}`
-		);
-	}
 
 	// §5 criterion 2: the real day-62 founding-store upgrade, and non-negative cash at close 63.
 	const upgrade = treatment.upgrade;
-	const foundingStoreId = treatmentArm.setup.stores[0]!.id;
-	if (upgrade.day !== HARBOR_UPGRADE_DAY) {
-		failures.push(
-			`day-62 upgrade receipt records day ${upgrade.day}, expected ${HARBOR_UPGRADE_DAY}`
-		);
-	}
-	if (upgrade.storeId !== foundingStoreId) {
-		failures.push(
-			`day-62 upgrade receipt targets ${upgrade.storeId}, expected founding store ${foundingStoreId}`
-		);
-	}
 	if (!upgrade.ok) {
 		failures.push('day-62 upgrade was rejected');
 	} else if (!upgrade.changed) {
@@ -1469,7 +1515,7 @@ function evidenceRow(
 	return [
 		String(seed),
 		arm,
-		pair.pass ? 'pass' : 'FAIL',
+		isControl ? '—' : pair.pass ? 'pass' : 'FAIL',
 		formatMoneyOrNull(evidence.cashAt[7]),
 		formatMoneyOrNull(evidence.cashAt[30]),
 		formatMoneyOrNull(evidence.cashAt[60]),
