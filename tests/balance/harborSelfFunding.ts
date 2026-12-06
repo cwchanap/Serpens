@@ -606,6 +606,63 @@ function nativeStockHealthReason(armName: string, arm: GameState): string | null
  * store in both arms, and after overwriting those ten fields with a constant
  * on clones of both arms everything else must deep-equal.
  */
+function matchedStartStateReasons(control: GameState, treatment: GameState): string[] {
+	const reasons: string[] = [];
+	for (const [armName, arm] of [
+		['control', control],
+		['treatment', treatment]
+	] as const) {
+		for (const store of sortStoresById(arm.stores)) {
+			for (const product of store.products) {
+				if (!isPinnedTargetProduct(product.productId)) continue;
+				const target = harborTargetFor(product.productId);
+				const holdsTarget = product.reorderThreshold === target && product.targetStock === target;
+				if (armName === 'control') {
+					const par = nativeParDefault(product.productId);
+					if (
+						product.reorderThreshold !== par.reorderThreshold ||
+						product.targetStock !== par.targetStock
+					) {
+						reasons.push(
+							`control arm is not at native Par defaults: ${store.id}/${product.productId}`
+						);
+					}
+				}
+				if (armName === 'treatment' && !holdsTarget) {
+					reasons.push(
+						`matched-start target for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+					);
+				}
+				if (armName === 'control' && holdsTarget) {
+					reasons.push(
+						`control Par default for ${store.id}/${product.productId} equals the treatment target ${target}; the lever would be a no-op`
+					);
+				}
+			}
+		}
+		const healthReason = nativeStockHealthReason(armName, arm);
+		if (healthReason) reasons.push(healthReason);
+	}
+	// Outside the ten pinned fields the arms must be identical: overwrite
+	// those fields with a constant on clones of both and deep-compare.
+	const strippedControl = structuredClone(control);
+	const strippedTreatment = structuredClone(treatment);
+	for (const arm of [strippedControl, strippedTreatment]) {
+		for (const store of arm.stores) {
+			store.stockHealth = 0;
+			for (const product of store.products) {
+				if (!isPinnedTargetProduct(product.productId)) continue;
+				product.reorderThreshold = 0;
+				product.targetStock = 0;
+			}
+		}
+	}
+	if (!isDeepStrictEqual(strippedControl, strippedTreatment)) {
+		reasons.push('matched-start arms differ outside the pinned target/stockHealth fields');
+	}
+	return reasons;
+}
+
 function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStartGate {
 	const founded = createFoundingGame(HARBOR_ARCHETYPE_ID, seed).game;
 	const control = setup(founded, seed).game;
@@ -628,52 +685,8 @@ function evaluateMatchedStartGate(seed: number, setup: HarborSetup): MatchedStar
 		}
 	}
 	const treatment = applyHarborStockTargets(structuredClone(control));
-	for (const [armName, arm] of [
-		['control', control],
-		['treatment', treatment]
-	] as const) {
-		for (const store of sortStoresById(arm.stores)) {
-			for (const product of store.products) {
-				if (!isPinnedTargetProduct(product.productId)) continue;
-				const target = harborTargetFor(product.productId);
-				const holdsTarget = product.reorderThreshold === target && product.targetStock === target;
-				if (armName === 'treatment' && !holdsTarget) {
-					return {
-						ok: false,
-						reason: `matched-start target for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
-					};
-				}
-				if (armName === 'control' && holdsTarget) {
-					return {
-						ok: false,
-						reason: `control Par default for ${store.id}/${product.productId} equals the treatment target ${target}; the lever would be a no-op`
-					};
-				}
-			}
-		}
-		const healthReason = nativeStockHealthReason(armName, arm);
-		if (healthReason) return { ok: false, reason: healthReason };
-	}
-	// Outside the ten pinned fields the arms must be identical: overwrite
-	// those fields with a constant on clones of both and deep-compare.
-	const strippedControl = structuredClone(control);
-	const strippedTreatment = structuredClone(treatment);
-	for (const arm of [strippedControl, strippedTreatment]) {
-		for (const store of arm.stores) {
-			store.stockHealth = 0;
-			for (const product of store.products) {
-				if (!isPinnedTargetProduct(product.productId)) continue;
-				product.reorderThreshold = 0;
-				product.targetStock = 0;
-			}
-		}
-	}
-	if (!isDeepStrictEqual(strippedControl, strippedTreatment)) {
-		return {
-			ok: false,
-			reason: 'matched-start arms differ outside the pinned target/stockHealth fields'
-		};
-	}
+	const reasons = matchedStartStateReasons(control, treatment);
+	if (reasons.length > 0) return { ok: false, reason: reasons[0]! };
 	return { ok: true, preflight: { control, treatment } };
 }
 
@@ -828,15 +841,20 @@ export interface HarborJudgment {
 
 /**
  * Pure verdict aggregation over the judged pairs: INVALID when any invalid
- * reason exists (evidence validity), PASS only when every pair passes, else
- * NO-GO — independent of any live economic result, so a future replay that
- * legitimately lands NO-GO cannot fail the suite.
+ * reason exists or the matrix is not exactly one pair per pinned seed, PASS
+ * only when every pinned pair passes, else NO-GO — independent of any live
+ * economic result, so a future replay that legitimately lands NO-GO cannot
+ * fail the suite.
  */
 export function aggregateHarborVerdict(
 	pairs: PairVerdict[],
 	invalidReasons: string[]
 ): HarborJudgmentVerdict {
 	if (invalidReasons.length > 0) return 'INVALID';
+	const completePinnedMatrix =
+		pairs.length === HARBOR_SEEDS.length &&
+		HARBOR_SEEDS.every((seed) => pairs.filter((pair) => pair.seed === seed).length === 1);
+	if (!completePinnedMatrix) return 'INVALID';
 	return pairs.every((pair) => pair.pass) ? 'PASS' : 'NO-GO';
 }
 
@@ -1028,6 +1046,13 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		...bound,
 		lowerBound: Math.max(0, bound.cumulativeSold - bound.openingFreeUnits - bound.otherFreeUnits)
 	}));
+	for (const bound of paidStockSalesBounds) {
+		if (bound.lowerBound > bound.paidImportUnits) {
+			invalidReasons.push(
+				`store ${bound.storeId} ${bound.productId} paid-stock sales lower bound ${bound.lowerBound} exceeds paid import units ${bound.paidImportUnits}`
+			);
+		}
+	}
 	// Zero new credit: the final loan set must equal the setup receipt's by
 	// (id, original principal) — same count, same ids, same principals.
 	if (setup) {
@@ -1155,6 +1180,11 @@ export function harborSelfFundingVerdict(
 				`${role} arm refinanced principal: ${formatMoney(evidence.refinancedPrincipal)}`
 			);
 		}
+		if (role === 'control' && evidence.unexpectedFreeReceipts !== 0) {
+			invalidReasons.push(
+				`control arm received ${evidence.unexpectedFreeReceipts} unexpected free receipt unit(s) (warehouse or non-paid)`
+			);
+		}
 		for (const reason of evidence.invalidReasons) {
 			invalidReasons.push(`${role} arm: ${reason}`);
 		}
@@ -1164,6 +1194,7 @@ export function harborSelfFundingVerdict(
 	if (controlArm.setup && treatmentArm.setup) {
 		invalidReasons.push(...matchedSetupReceiptReasons(controlArm.setup, treatmentArm.setup));
 	}
+	invalidReasons.push(...matchedStartStateReasons(controlArm.day1, treatmentArm.day1));
 	if (invalidReasons.length > 0) {
 		return {
 			seed: controlArm.seed,

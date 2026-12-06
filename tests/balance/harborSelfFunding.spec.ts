@@ -539,6 +539,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const treatment = cloneCompleteArm(SEED, 'treatment');
 		const storeId = treatment.setup.stores[1]!.id;
 		zeroPairImports(treatment, storeId, 'snacks');
+		zeroPairSales(treatment, storeId, 'snacks');
 
 		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
 		const zeroed = pair.treatment.paidStockSalesBounds.find(
@@ -549,6 +550,22 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(pair.failures).toContain(
 			`store ${storeId} snacks has no paid import receipts (paidImportUnits 0)`
 		);
+	});
+
+	it('judges paid-stock sales above paid imports as invalid evidence', () => {
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		const storeId = treatment.setup.stores[0]!.id;
+		productReportsFor(treatment, storeId, 'bottled-water')[0]!.unitsSold += 100_000;
+
+		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
+		const bound = pair.treatment.paidStockSalesBounds.find(
+			(candidate) => candidate.storeId === storeId && candidate.productId === 'bottled-water'
+		)!;
+		expect(bound.lowerBound).toBeGreaterThan(bound.paidImportUnits);
+		expect(pair.invalidReasons).toContain(
+			`treatment arm: store ${storeId} bottled-water paid-stock sales lower bound ${bound.lowerBound} exceeds paid import units ${bound.paidImportUnits}`
+		);
+		expect(pair.failures).toEqual([]);
 	});
 
 	it('fails a short payroll close 30', () => {
@@ -729,6 +746,34 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.verdict).toBe('INVALID');
 		expect(judged.pairs[0]?.invalidReasons.length).toBeGreaterThan(0);
+	});
+
+	it('judges unequal day-1 starts invalid even when setup receipts match', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		treatment.day1.cash += 1;
+
+		const pair = harborSelfFundingVerdict(control, treatment);
+		expect(pair.invalidReasons).toContain(
+			'matched-start arms differ outside the pinned target/stockHealth fields'
+		);
+		expect(pair.failures).toEqual([]);
+	});
+
+	it('judges a non-pinned day-1 treatment target invalid even though stripped states match', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		const treatment = cloneCompleteArm(SEED, 'treatment');
+		const storeId = treatment.setup.stores[0]!.id;
+		const product = treatment.day1.stores
+			.find((store) => store.id === storeId)!
+			.products.find((candidate) => candidate.productId === 'bottled-water')!;
+		product.targetStock += 1;
+
+		const pair = harborSelfFundingVerdict(control, treatment);
+		expect(pair.invalidReasons).toContain(
+			`matched-start target for ${storeId}/bottled-water is 450/451, expected 450/450`
+		);
+		expect(pair.failures).toEqual([]);
 	});
 
 	it('judges an incomplete CONTROL arm invalid', () => {
@@ -1224,6 +1269,18 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		).toBe(true);
 	});
 
+	it('judges unauthorized control free receipts invalid before the treatment comparison', () => {
+		const control = cloneCompleteArm(SEED, 'control');
+		control.game.reports[20]!.storeReports[0]!.productReports[0]!.warehouseUnits = 10;
+
+		const pair = harborSelfFundingVerdict(control, cloneCompleteArm(SEED, 'treatment'));
+		expect(pair.control.unexpectedFreeReceipts).toBeGreaterThanOrEqual(10);
+		expect(pair.invalidReasons).toContain(
+			'control arm received 10 unexpected free receipt unit(s) (warehouse or non-paid)'
+		);
+		expect(pair.failures).toEqual([]);
+	});
+
 	it('does not treat a failing control as invalid evidence', () => {
 		const arms = clonedMatrix();
 		const control = arms.find(
@@ -1329,17 +1386,35 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			};
 		}
 
-		// Two passing pairs and no invalid reasons ⇒ PASS.
-		expect(aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, true)], [])).toBe(
-			'PASS'
-		);
-		// Any failing pair ⇒ NO-GO (a valid economic result, never a suite failure).
-		expect(aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, false)], [])).toBe(
-			'NO-GO'
-		);
+		// Two passing pinned pairs and no invalid reasons ⇒ PASS.
+		expect(
+			aggregateHarborVerdict(
+				[syntheticPair(HARBOR_SEEDS[0], true), syntheticPair(HARBOR_SEEDS[1], true)],
+				[]
+			)
+		).toBe('PASS');
+		// Any failing pinned pair ⇒ NO-GO (a valid economic result, never a suite failure).
+		expect(
+			aggregateHarborVerdict(
+				[syntheticPair(HARBOR_SEEDS[0], true), syntheticPair(HARBOR_SEEDS[1], false)],
+				[]
+			)
+		).toBe('NO-GO');
+		// Empty, partial and duplicate matrices are missing evidence, never PASS/NO-GO.
+		expect(aggregateHarborVerdict([], [])).toBe('INVALID');
+		expect(aggregateHarborVerdict([syntheticPair(HARBOR_SEEDS[0], true)], [])).toBe('INVALID');
+		expect(
+			aggregateHarborVerdict(
+				[syntheticPair(HARBOR_SEEDS[0], true), syntheticPair(HARBOR_SEEDS[0], true)],
+				[]
+			)
+		).toBe('INVALID');
 		// Any invalid reason ⇒ INVALID, even when every pair passes.
 		expect(
-			aggregateHarborVerdict([syntheticPair(1, true), syntheticPair(2, true)], ['bad evidence'])
+			aggregateHarborVerdict(
+				[syntheticPair(HARBOR_SEEDS[0], true), syntheticPair(HARBOR_SEEDS[1], true)],
+				['bad evidence']
+			)
 		).toBe('INVALID');
 	});
 
