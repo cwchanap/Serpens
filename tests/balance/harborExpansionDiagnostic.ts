@@ -14,6 +14,7 @@
 
 import {
 	HARBOR_SEEDS,
+	HARBOR_TARGET_PRODUCT_IDS,
 	armValidityReasons,
 	collectFixedMatrixSlots,
 	formatMoney,
@@ -26,6 +27,12 @@ import {
 /** Fixed arm order inside each seed: the one-store arm, then the two-store arm. */
 export const EXPANSION_ARMS = ['one', 'two'] as const;
 export type ExpansionArm = (typeof EXPANSION_ARMS)[number];
+
+/** Expected store count per arm: the founding store only, or founding plus the cash-only second store. */
+export const EXPANSION_ARM_STORE_COUNTS: Record<ExpansionArm, number> = {
+	one: 1,
+	two: 2
+};
 
 /** Both arms run the whole window with no upgrade or later discretionary action. */
 export const EXPANSION_UPGRADE_DAY = null;
@@ -68,13 +75,53 @@ export type ExpansionArmEvidence = ExpansionSolvencyEvidence &
 	>;
 
 /**
+ * Criterion 1 coverage: exactly one paid-stock evidence row per expected
+ * store × pinned SKU for the arm's declared store count. Missing or duplicate
+ * pairs are failures — an empty or partial bound list must never read as
+ * solvent because `solvencyFailures` only inspects the bounds it receives.
+ */
+function paidStockCoverageFailures(
+	evidence: Pick<ExpansionSolvencyEvidence, 'paidStockSalesBounds'>,
+	expectedStoreCount: number
+): string[] {
+	const failures: string[] = [];
+	const storeIds = [...new Set(evidence.paidStockSalesBounds.map((bound) => bound.storeId))];
+	if (storeIds.length !== expectedStoreCount) {
+		failures.push(
+			`paid-stock evidence covers ${storeIds.length} store(s), expected ${expectedStoreCount}`
+		);
+	}
+	for (const storeId of storeIds) {
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const rows = evidence.paidStockSalesBounds.filter(
+				(bound) => bound.storeId === storeId && bound.productId === productId
+			);
+			if (rows.length === 0) {
+				failures.push(`store ${storeId} ${productId} is missing paid-stock evidence`);
+			} else if (rows.length > 1) {
+				failures.push(
+					`store ${storeId} ${productId} has ${rows.length} paid-stock evidence rows, expected exactly 1`
+				);
+			}
+		}
+	}
+	return failures;
+}
+
+/**
  * Pure per-arm solvency for an HPA-1091 arm: shared criteria 1–2 plus
  * strictly positive days 31–60 cumulative operating income AND operating cash
- * flow (criterion 3). Returns the failure reasons in order; empty = SOLVENT.
- * Evidence validity is judged separately, before any economics.
+ * flow (criterion 3). Criterion 1 first validates that the evidence covers
+ * every expected store × pinned SKU for the declared store count. Returns the
+ * failure reasons in order; empty = SOLVENT. Evidence validity is judged
+ * separately, before any economics.
  */
-export function evaluateExpansionArmSolvent(evidence: ExpansionSolvencyEvidence): string[] {
-	const failures = solvencyFailures(evidence);
+export function evaluateExpansionArmSolvent(
+	evidence: ExpansionSolvencyEvidence,
+	expectedStoreCount: number
+): string[] {
+	const failures = paidStockCoverageFailures(evidence, expectedStoreCount);
+	failures.push(...solvencyFailures(evidence));
 	if (!(evidence.operatingIncomeDays31To60 > 0)) {
 		failures.push(
 			`criterion 3: days 31-60 operating income ${formatMoney(evidence.operatingIncomeDays31To60)} is not positive`
@@ -152,7 +199,7 @@ export function judgeExpansionFromSummaries(
 				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons });
 				continue;
 			}
-			const failures = evaluateExpansionArmSolvent(evidence);
+			const failures = evaluateExpansionArmSolvent(evidence, EXPANSION_ARM_STORE_COUNTS[arm]);
 			arms.push({ seed, arm, solvent: failures.length === 0, failures, invalidReasons: [] });
 		}
 	}
