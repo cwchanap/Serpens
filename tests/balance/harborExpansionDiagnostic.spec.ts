@@ -14,13 +14,22 @@ import {
 	EXPANSION_UPGRADE_DAY,
 	evaluateExpansionArmSolvent,
 	judgeExpansionFromSummaries,
+	runExpansionMatrix,
+	summarizeExpansionMatrix,
 	type ExpansionArm,
 	type ExpansionArmEvidence,
 	type ExpansionArmSummary
 } from './harborExpansionDiagnostic';
 import {
+	HARBOR_RUN_DAYS,
 	HARBOR_SEEDS,
+	HARBOR_TARGET_PRODUCT_IDS,
 	exitCodeFor,
+	foundingIdentityReasons,
+	harborFoundingIdentity,
+	harborTargetFor,
+	runHarborSelfFundingArm,
+	type ArmResult,
 	type HarborPaidStockSalesBound,
 	type UpgradeReceipt
 } from './harborSelfFunding';
@@ -571,5 +580,165 @@ describe('HPA-1091 CLI exit mapping', () => {
 		expect(exitCodeFor('GO')).toBe(0);
 		expect(exitCodeFor('NO-GO')).toBe(0);
 		expect(exitCodeFor('INVALID')).toBe(1);
+	});
+});
+
+/** The real four-arm matrix, executed exactly once and shared by every live assertion. */
+let expansionLiveMemo: ReturnType<typeof runExpansionMatrix> | undefined;
+function realExpansionMatrix(): ReturnType<typeof runExpansionMatrix> {
+	expansionLiveMemo ??= runExpansionMatrix();
+	return expansionLiveMemo;
+}
+
+/** Same-source HPA-1147 treatment arms (targets + day-62 upgrade), run once. */
+let treatmentLiveMemo: ArmResult[] | undefined;
+function realTreatmentArms(): ArmResult[] {
+	treatmentLiveMemo ??= HARBOR_SEEDS.map((seed) => runHarborSelfFundingArm(seed, 'treatment'));
+	return treatmentLiveMemo;
+}
+
+describe('HPA-1091 live fixed matrix (memoized, native)', () => {
+	it('runs four valid no-upgrade arms with native receipts, continuity and the same-source day 1–61 prefix', () => {
+		const arms = realExpansionMatrix();
+		expect(arms.map(({ seed, arm }) => ({ seed, arm }))).toEqual(EXPANSION_SLOTS);
+
+		for (const result of arms) {
+			expect(result.status, result.status === 'invalid' ? result.reason : '').toBe('complete');
+			if (result.status !== 'complete') continue;
+			const expectedCount = EXPANSION_ARM_STORE_COUNTS[result.arm];
+			const { game, setup, day1 } = result;
+
+			// Day-1 setup only, then 63 ordered native closes (terminal day 64).
+			expect(setup.day).toBe(1);
+			expect(setup.reportsLength).toBe(0);
+			expect(game.day).toBe(1 + HARBOR_RUN_DAYS);
+			expect(game.reports.map((report) => report.day)).toEqual(
+				Array.from({ length: HARBOR_RUN_DAYS }, (_, index) => index + 1)
+			);
+
+			// Declared setup: the exact distinct Harbor level-1 stores with both
+			// pinned SKUs, full coverage, no extra credit/industry/routes/
+			// delegation/claims.
+			expect(setup.stores).toHaveLength(expectedCount);
+			expect(game.stores).toHaveLength(expectedCount);
+			expect(setup.stores.map((store) => store.id)).toEqual(game.stores.map((store) => store.id));
+			expect(new Set(game.stores.map((store) => store.tileId)).size).toBe(expectedCount);
+			for (const store of game.stores) {
+				expect(store.cityId).toBe('harbor-city');
+				expect(store.level).toBe(1);
+				for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+					expect(
+						store.products.some((product) => product.productId === productId),
+						`${store.id} is missing ${productId}`
+					).toBe(true);
+				}
+			}
+			for (const storeReceipt of setup.stores) {
+				expect(storeReceipt.level).toBe(1);
+				expect(storeReceipt.coverage).toBe(100);
+				expect(storeReceipt.shortage).toEqual({ manager: 0, general: 0 });
+				expect(storeReceipt.openingLots.map((lot) => lot.productId).sort()).toEqual(
+					[...HARBOR_TARGET_PRODUCT_IDS].sort()
+				);
+			}
+			expect(setup.loans).toHaveLength(1);
+			expect(setup.loans[0]!.purpose).toBe('founding');
+			expect(setup.industrialBuildings).toBe(0);
+			expect(setup.recurringRoutes).toBe(0);
+			expect(setup.managerDelegations).toBe(0);
+			expect(setup.progressionClaims).toBe(0);
+
+			// Actual target readback (never the echoed TargetsReceipt) and no upgrade.
+			expect(result.upgrade).toBeUndefined();
+			expect(result.targets?.commands).toHaveLength(
+				expectedCount * HARBOR_TARGET_PRODUCT_IDS.length
+			);
+			for (const store of game.stores) {
+				for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+					const product = store.products.find((item) => item.productId === productId);
+					expect(product, `${store.id} is missing ${productId}`).toBeDefined();
+					expect(product!.reorderThreshold).toBe(harborTargetFor(productId));
+					expect(product!.targetStock).toBe(harborTargetFor(productId));
+				}
+			}
+			// The day-1 snapshot is the post-target state; targets moved no cash.
+			expect(day1.cash).toBe(setup.cashAfter);
+
+			// Cash continuity: setup close feeds report 1, each close the next
+			// report's pre-finance boundary, and the final state the last close.
+			const reports = game.reports;
+			expect(reports[0]!.cashBefore).toBe(setup.cashAfter);
+			for (let index = 1; index < reports.length; index += 1) {
+				expect(reports[index]!.cashBefore).toBe(reports[index - 1]!.cashAfter);
+			}
+			expect(game.cash).toBe(reports.at(-1)!.cashAfter);
+		}
+
+		// The shared summary carries no evidence-level defect on any arm.
+		const summaries = summarizeExpansionMatrix(arms);
+		expect(summaries.map(({ seed, arm }) => ({ seed, arm }))).toEqual(EXPANSION_SLOTS);
+		for (const summary of summaries) {
+			expect(summary.status, summary.status === 'invalid' ? summary.reason : '').toBe('complete');
+			if (summary.status !== 'complete') continue;
+			const evidence = summary.evidence;
+			expect(evidence.invalidReasons).toEqual([]);
+			expect(evidence.reportsComplete).toBe(true);
+			expect(evidence.productCatalogUnchanged).toBe(true);
+			expect(evidence.newPrincipalBorrowed).toBe(0);
+			expect(evidence.refinancedPrincipal).toBe(0);
+			expect(evidence.unexpectedSkus).toEqual([]);
+			expect(evidence.unexpectedFreeReceipts).toBe(0);
+			expect(evidence.upgrade).toBeUndefined();
+			expect(summary.expectedStoreIds).toHaveLength(EXPANSION_ARM_STORE_COUNTS[summary.arm]);
+			expect(evidence.paidStockSalesBounds).toHaveLength(
+				EXPANSION_ARM_STORE_COUNTS[summary.arm] * HARBOR_TARGET_PRODUCT_IDS.length
+			);
+		}
+
+		// Same seeded founding identity across the two arms of each seed.
+		for (const seed of HARBOR_SEEDS) {
+			const one = arms.find((entry) => entry.seed === seed && entry.arm === 'one');
+			const two = arms.find((entry) => entry.seed === seed && entry.arm === 'two');
+			expect(one?.status).toBe('complete');
+			expect(two?.status).toBe('complete');
+			if (one?.status !== 'complete' || two?.status !== 'complete') continue;
+			expect(
+				foundingIdentityReasons(
+					harborFoundingIdentity(one.setup),
+					harborFoundingIdentity(two.setup)
+				)
+			).toEqual([]);
+		}
+
+		// Independent per-arm verdicts under the pinned rule: both one-store arms
+		// govern GO, two-store solvency is reported but never changes it.
+		const judged = judgeExpansionFromSummaries(summaries);
+		expect(judged.invalid, judged.invalid.map((entry) => entry.reason).join('; ')).toEqual([]);
+		expect(judged.arms.map(({ seed, arm }) => ({ seed, arm }))).toEqual(EXPANSION_SLOTS);
+		for (const arm of judged.arms) {
+			expect(arm.invalidReasons).toEqual([]);
+			expect(arm.solvent).toBe(arm.failures.length === 0);
+		}
+		const oneStoreSolvent = judged.arms
+			.filter((entry) => entry.arm === 'one')
+			.every((entry) => entry.solvent);
+		expect(judged.verdict).toBe(oneStoreSolvent ? 'GO' : 'NO-GO');
+
+		// Same-source prefix: each no-upgrade two-store arm deep-equals the
+		// HPA-1147 treatment through report 61; the day-62 upgrade hook (before
+		// that tick) is the first legitimate divergence.
+		const treatments = realTreatmentArms();
+		for (const seed of HARBOR_SEEDS) {
+			const twoStore = arms.find((entry) => entry.seed === seed && entry.arm === 'two');
+			const treatment = treatments.find(
+				(entry) => entry.seed === seed && entry.arm === 'treatment'
+			);
+			expect(twoStore?.status).toBe('complete');
+			expect(treatment?.status).toBe('complete');
+			if (twoStore?.status !== 'complete' || treatment?.status !== 'complete') continue;
+			expect(twoStore.game.reports.slice(0, HARBOR_RUN_DAYS - 2)).toEqual(
+				treatment.game.reports.slice(0, HARBOR_RUN_DAYS - 2)
+			);
+		}
 	});
 });
