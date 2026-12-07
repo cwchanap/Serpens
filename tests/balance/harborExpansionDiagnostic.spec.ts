@@ -6,18 +6,23 @@
  * is exercised without any native tick. Historical detailed predicate tests
  * stay in harborSelfFunding.spec.ts.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	EXPANSION_ARM_STORE_COUNTS,
 	EXPANSION_ARMS,
 	EXPANSION_SLOTS,
 	EXPANSION_UPGRADE_DAY,
 	evaluateExpansionArmSolvent,
+	formatExpansionDiagnosticDeltas,
+	formatExpansionDiagnosticTable,
 	judgeExpansionFromSummaries,
+	main,
 	runExpansionMatrix,
 	summarizeExpansionMatrix,
 	type ExpansionArm,
 	type ExpansionArmEvidence,
+	type ExpansionArmRunComplete,
+	type ExpansionArmRunResult,
 	type ExpansionArmSummary
 } from './harborExpansionDiagnostic';
 import {
@@ -30,6 +35,7 @@ import {
 	harborTargetFor,
 	runHarborSelfFundingArm,
 	type ArmResult,
+	type BaseArmEvidence,
 	type HarborPaidStockSalesBound,
 	type UpgradeReceipt
 } from './harborSelfFunding';
@@ -122,6 +128,99 @@ function summariesWith(
 	return EXPANSION_SLOTS.map((slot) =>
 		completeSummary(slot.seed, slot.arm, slot.seed === seed && slot.arm === arm ? overrides : {})
 	);
+}
+
+/** Full shared-core evidence for output-format tests; only displayed fields vary. */
+function baseArmEvidence(overrides: Partial<BaseArmEvidence> = {}): BaseArmEvidence {
+	return {
+		reportsComplete: true,
+		cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: 6_000 },
+		minObservableCash: 5_000,
+		payrollAt: { 30: 1_000, 60: 1_000 },
+		expectedPayroll: 1_000,
+		missedPayments: 0,
+		scheduledPayments: 6,
+		onTimePayments: 6,
+		scheduledPaymentsAtEnd: 8,
+		onTimePaymentsAtEnd: 8,
+		terminalArrears: false,
+		newPrincipalBorrowed: 0,
+		refinancedPrincipal: 0,
+		operatingIncomeDays31To60: 750,
+		operatingCashFlowDays31To60: 750,
+		totalOperatingCashFlow: 1_500,
+		totalFinancingCashFlow: -600,
+		totalImportSpend: 4_000,
+		firstPaidOrder: null,
+		paidStockSalesBounds: paidBounds(1),
+		productCatalogUnchanged: true,
+		unexpectedFreeReceipts: 0,
+		unexpectedSkus: [],
+		invalidReasons: [],
+		debtAdjustedCashAt63: 5_000,
+		...overrides
+	};
+}
+
+/** One complete synthetic run with the arm's declared paid-stock coverage. */
+function completeRun(
+	seed: number,
+	arm: ExpansionArm,
+	setupDebit: number,
+	evidence: Partial<BaseArmEvidence> = {}
+): ExpansionArmRunComplete {
+	return {
+		status: 'complete',
+		seed,
+		arm,
+		expectedStoreIds: expectedStoreIdsFor(arm),
+		setupDebit,
+		evidence: baseArmEvidence({
+			paidStockSalesBounds: paidBounds(EXPANSION_ARM_STORE_COUNTS[arm]),
+			...evidence
+		})
+	};
+}
+
+/**
+ * Four valid runs with pre-computed two-minus-one differences; the cash-flow
+ * fields compose exactly (cash 63 Δ = −setup debit Δ + total OCF Δ + financing Δ).
+ */
+function deltaFixtureRuns(): ExpansionArmRunResult[] {
+	return [
+		completeRun(FIRST_SEED, 'one', 0, {
+			operatingIncomeDays31To60: 750,
+			operatingCashFlowDays31To60: 800,
+			totalOperatingCashFlow: 1_500,
+			totalFinancingCashFlow: -600,
+			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: 6_000 },
+			debtAdjustedCashAt63: 5_000
+		}),
+		completeRun(FIRST_SEED, 'two', 22_000, {
+			operatingIncomeDays31To60: 1_250,
+			operatingCashFlowDays31To60: 1_300,
+			totalOperatingCashFlow: 3_000,
+			totalFinancingCashFlow: -800,
+			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: -14_700 },
+			debtAdjustedCashAt63: -16_000
+		}),
+		completeRun(SECOND_SEED, 'one', 0, {
+			operatingIncomeDays31To60: 100,
+			operatingCashFlowDays31To60: 200,
+			totalOperatingCashFlow: 1_000,
+			totalFinancingCashFlow: -600,
+			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: 5_000 },
+			debtAdjustedCashAt63: 4_900
+		}),
+		completeRun(SECOND_SEED, 'two', 20_000, {
+			operatingIncomeDays31To60: -150,
+			operatingCashFlowDays31To60: -50,
+			totalOperatingCashFlow: 500,
+			totalFinancingCashFlow: 0,
+			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: -14_900 },
+			debtAdjustedCashAt63: 3_000
+		})
+	];
 }
 
 const UPGRADE_RECEIPT: UpgradeReceipt = {
@@ -580,6 +679,113 @@ describe('HPA-1091 CLI exit mapping', () => {
 		expect(exitCodeFor('GO')).toBe(0);
 		expect(exitCodeFor('NO-GO')).toBe(0);
 		expect(exitCodeFor('INVALID')).toBe(1);
+	});
+});
+
+const FIRST_SEED_DELTA_LINES = [
+	`expansion deltas seed ${FIRST_SEED} (two − one)`,
+	'  operating income days 31-60: +500',
+	'  operating cash flow days 31-60: +500',
+	'  actual setup debit: +22,000',
+	'  total operating cash flow: +1,500',
+	'  total financing cash flow: -200',
+	'  cash 63: -20,700',
+	'  debt-adjusted cash 63: -21,000',
+	'  cash 63 = −setup debit Δ + total OCF Δ + financing Δ: (-22,000) + (+1,500) + (-200) = (-20,700)'
+];
+
+const SECOND_SEED_DELTA_LINES = [
+	`expansion deltas seed ${SECOND_SEED} (two − one)`,
+	'  operating income days 31-60: -250',
+	'  operating cash flow days 31-60: -250',
+	'  actual setup debit: +20,000',
+	'  total operating cash flow: -500',
+	'  total financing cash flow: +600',
+	'  cash 63: -19,900',
+	'  debt-adjusted cash 63: -1,900',
+	'  cash 63 = −setup debit Δ + total OCF Δ + financing Δ: (-20,000) + (-500) + (+600) = (-19,900)'
+];
+
+describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
+	it('formats signed two-minus-one deltas from the shared summary', () => {
+		const runs = deltaFixtureRuns();
+		const judged = judgeExpansionFromSummaries(runs);
+
+		expect(judged.invalid).toEqual([]);
+		expect(judged.verdict).toBe('GO');
+		expect(formatExpansionDiagnosticDeltas(judged, runs)).toBe(
+			[...FIRST_SEED_DELTA_LINES, ...SECOND_SEED_DELTA_LINES].join('\n')
+		);
+	});
+
+	it('suppresses numeric deltas and labels the table row for an invalid arm', () => {
+		const runs = deltaFixtureRuns();
+		runs[2] = { status: 'invalid', seed: SECOND_SEED, arm: 'one', reason: 'native setup failed' };
+		const judged = judgeExpansionFromSummaries(runs);
+
+		expect(judged.invalid).toEqual([
+			{ seed: SECOND_SEED, arm: 'one', reason: 'native setup failed' }
+		]);
+		const deltas = formatExpansionDiagnosticDeltas(judged, runs);
+		expect(deltas).toBe(
+			[
+				...FIRST_SEED_DELTA_LINES,
+				`expansion deltas seed ${SECOND_SEED} (two − one)`,
+				'  unavailable: one-store arm native setup failed'
+			].join('\n')
+		);
+		expect(deltas).not.toContain(`expansion deltas seed ${SECOND_SEED} (two − one)\n  operating`);
+
+		const lines = formatExpansionDiagnosticTable(judged, runs).split('\n');
+		expect(lines).toHaveLength(6);
+		const columnCount = lines[0]!.split(' | ').length;
+		for (const line of lines) expect(line.split(' | ')).toHaveLength(columnCount);
+		expect(lines[0]).toContain('debt-adj cash 63');
+		expect(lines[0]).toContain('op cash flow 31-60');
+
+		const solventRow = lines.find((line) => line.startsWith(`| ${FIRST_SEED} | one |`))!;
+		expect(solventRow).toContain(`| SOLVENT | 0 |`);
+
+		const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+		expect(invalidRow).toContain('| INVALID |');
+		expect(invalidRow.endsWith('| native setup failed |')).toBe(true);
+
+		const nonSolventRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | two |`))!;
+		expect(nonSolventRow).toContain('| non-solvent |');
+		expect(nonSolventRow).toContain(
+			'criterion 3: days 31-60 operating income -150 is not positive'
+		);
+		expect(nonSolventRow).toContain(
+			'criterion 3: days 31-60 operating cash flow -50 is not positive'
+		);
+	});
+
+	it('maps the CLI verdict to stdout lines and exit codes', () => {
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const runs = deltaFixtureRuns();
+		const judged = judgeExpansionFromSummaries(runs);
+		expect(judged.verdict).toBe('GO');
+		expect(main(runs)).toBe(0);
+		expect(logSpy.mock.calls.map((call) => call[0])).toEqual([
+			'verdict: GO',
+			formatExpansionDiagnosticTable(judged, runs),
+			formatExpansionDiagnosticDeltas(judged, runs)
+		]);
+		expect(errorSpy).not.toHaveBeenCalled();
+
+		logSpy.mockClear();
+		errorSpy.mockClear();
+		expect(main([])).toBe(1);
+		expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
+		expect(logSpy.mock.calls).toHaveLength(3);
+		expect(errorSpy.mock.calls.map((call) => call[0])).toEqual(
+			EXPANSION_SLOTS.map(
+				({ seed, arm }) =>
+					`harbor-expansion INVALID: seed ${seed} arm ${arm}: missing matrix slot: no arm for seed ${seed} arm ${arm}`
+			)
+		);
 	});
 });
 
