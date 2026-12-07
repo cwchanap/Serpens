@@ -785,6 +785,23 @@ export interface ArmEvidence {
 	debtAdjustedCashAt63: number | null;
 }
 
+/**
+ * Shared evidence face for the HPA-1091 diagnostic arms: the historical
+ * fields with the upgrade receipt optional (the expansion protocol never
+ * upgrades) plus the month-two and full-run cash-flow accumulators collected
+ * by the same single report traversal. Kept separate from the unchanged
+ * historical `ArmEvidence`, whose upgrade receipt is required.
+ */
+export interface BaseArmEvidence extends Omit<ArmEvidence, 'upgrade'> {
+	upgrade?: UpgradeReceipt;
+	/** Operating cash flow accumulated over days 31..60. */
+	operatingCashFlowDays31To60: number;
+	/** Full-run operating cash flow (days 1..63). */
+	totalOperatingCashFlow: number;
+	/** Full-run financing cash flow (days 1..63). */
+	totalFinancingCashFlow: number;
+}
+
 /** Secondary attribution used only when the matched control did not upgrade. */
 export interface HarborAttributionExcludingUpgradeDebit {
 	treatmentDebtAdjustedCashPlusDebit: number;
@@ -852,6 +869,144 @@ export function aggregateHarborVerdict(
 /** Pre-registered day-62 upgrade cost (level 1→2, pinned by the spec). */
 const HARBOR_UPGRADE_COST = 8_000;
 const INCOMPLETE_REPORTS_REASON = 'reports are not the complete ordered days 1..63';
+
+/** Criteria 1–2 face of an arm: the same fields on `ArmEvidence` and `BaseArmEvidence`. */
+export type SolvencyCriterionEvidence = Pick<
+	BaseArmEvidence,
+	| 'paidStockSalesBounds'
+	| 'payrollAt'
+	| 'expectedPayroll'
+	| 'minObservableCash'
+	| 'missedPayments'
+	| 'terminalArrears'
+>;
+
+/**
+ * Shared solvency criteria 1–2 (design §5): positive paid import units and
+ * conservative paid-stock sales bound on every expected (store, SKU); no
+ * negative observable cash, full actual payroll at closes 30/60, no missed
+ * scheduled installment and no terminal arrears. Returns the failure reasons
+ * in the historical order; empty means the shared criteria hold. The matching
+ * arm supplies its own store/SKU set through `paidStockSalesBounds`.
+ */
+export function solvencyFailures(evidence: SolvencyCriterionEvidence): string[] {
+	const failures: string[] = [];
+	for (const bound of evidence.paidStockSalesBounds) {
+		if (bound.paidImportUnits <= 0) {
+			failures.push(
+				`store ${bound.storeId} ${bound.productId} has no paid import receipts (paidImportUnits ${bound.paidImportUnits})`
+			);
+		}
+		if (bound.lowerBound <= 0) {
+			failures.push(
+				`store ${bound.storeId} ${bound.productId} paid-stock sales lower bound is ${bound.lowerBound}`
+			);
+		}
+	}
+	for (const day of [30, 60] as const) {
+		const actual = evidence.payrollAt[day];
+		if (actual !== evidence.expectedPayroll) {
+			failures.push(
+				`payroll at close ${day} was ${formatMoneyOrNull(actual)}, expected full ${formatMoney(evidence.expectedPayroll)}`
+			);
+		}
+	}
+	if (evidence.minObservableCash < 0) {
+		failures.push(`negative observable cash: minimum ${formatMoney(evidence.minObservableCash)}`);
+	}
+	if (evidence.missedPayments !== 0) {
+		failures.push(`${evidence.missedPayments} missed scheduled installment(s) since setup`);
+	}
+	if (evidence.terminalArrears) failures.push('terminal loan arrears');
+	return failures;
+}
+
+/** Structural face of an arm summary needed to decide evidence validity. */
+export interface ArmValidityEvidence {
+	reportsComplete: boolean;
+	newPrincipalBorrowed: number;
+	refinancedPrincipal: number;
+	unexpectedSkus: string[];
+	productCatalogUnchanged: boolean;
+	unexpectedFreeReceipts: number;
+	/** Evidence-level defects recorded while summarizing the arm. */
+	invalidReasons: string[];
+	upgrade?: UpgradeReceipt;
+}
+
+export interface ArmValidityOptions {
+	/** Reason prefix, e.g. `control` produces `control arm ...`. */
+	role: string;
+	/** Required upgrade day; null when the arm must carry no upgrade receipt. */
+	upgradeDay: number | null;
+	/** Founding store the required upgrade must target (ignored without a schedule). */
+	foundingStoreId?: string;
+	/** True when unexpected free receipts invalidate the arm. */
+	freeReceiptsInvalid: boolean;
+	/** True when a day-1 snapshot exists to compare the catalog against. */
+	catalogComparable: boolean;
+}
+
+/**
+ * Shared arm evidence validity in the historical order: the five common
+ * checks, then the mode-specific upgrade/free-receipt reasons (a required
+ * upgrade keeps the historical per-check reasons; a null schedule rejects any
+ * receipt), then the summary's own invalid reasons. A required missing upgrade
+ * stays a summary reason (`missing upgrade receipt`), never a duplicate here.
+ */
+export function armValidityReasons(
+	evidence: ArmValidityEvidence,
+	options: ArmValidityOptions
+): string[] {
+	const { role } = options;
+	const reasons: string[] = [];
+	if (!evidence.reportsComplete) reasons.push(`${role} arm ${INCOMPLETE_REPORTS_REASON}`);
+	if (evidence.newPrincipalBorrowed > 0) {
+		reasons.push(
+			`${role} arm borrowed new principal: ${formatMoney(evidence.newPrincipalBorrowed)}`
+		);
+	}
+	if (evidence.refinancedPrincipal > 0) {
+		reasons.push(`${role} arm refinanced principal: ${formatMoney(evidence.refinancedPrincipal)}`);
+	}
+	if (evidence.unexpectedSkus.length > 0) {
+		reasons.push(
+			`${role} arm has unexpected report SKUs outside the pinned pairs: ${evidence.unexpectedSkus.join(', ')}`
+		);
+	}
+	if (options.catalogComparable && !evidence.productCatalogUnchanged) {
+		reasons.push(`${role} arm store product catalog changed across the run`);
+	}
+	const upgrade = evidence.upgrade;
+	if (options.upgradeDay === null) {
+		if (upgrade) {
+			reasons.push(`${role} arm carries an unexpected upgrade receipt on day ${upgrade.day}`);
+		}
+	} else if (upgrade) {
+		if (upgrade.grantedUnits !== 0) {
+			reasons.push(
+				`${role} arm day-${options.upgradeDay} upgrade granted ${upgrade.grantedUnits} free unit(s) across the store's products`
+			);
+		}
+		if (upgrade.day !== options.upgradeDay) {
+			reasons.push(
+				`${role} arm day-${options.upgradeDay} upgrade receipt records day ${upgrade.day}, expected ${options.upgradeDay}`
+			);
+		}
+		if (options.foundingStoreId && upgrade.storeId !== options.foundingStoreId) {
+			reasons.push(
+				`${role} arm day-${options.upgradeDay} upgrade receipt targets ${upgrade.storeId}, expected founding store ${options.foundingStoreId}`
+			);
+		}
+	}
+	if (options.freeReceiptsInvalid && evidence.unexpectedFreeReceipts !== 0) {
+		reasons.push(
+			`${role} arm received ${evidence.unexpectedFreeReceipts} unexpected free receipt unit(s) (warehouse or non-paid)`
+		);
+	}
+	for (const reason of evidence.invalidReasons) reasons.push(`${role} arm: ${reason}`);
+	return reasons;
+}
 
 function boundKey(storeId: string, productId: ProductId): string {
 	return `${storeId}|${productId}`;
@@ -1208,54 +1363,15 @@ export function harborSelfFundingVerdict(
 		['control', control, controlArm],
 		['treatment', treatment, treatmentArm]
 	] as const) {
-		if (!evidence.reportsComplete) {
-			invalidReasons.push(`${role} arm ${INCOMPLETE_REPORTS_REASON}`);
-		}
-		if (evidence.newPrincipalBorrowed > 0) {
-			invalidReasons.push(
-				`${role} arm borrowed new principal: ${formatMoney(evidence.newPrincipalBorrowed)}`
-			);
-		}
-		if (evidence.refinancedPrincipal > 0) {
-			invalidReasons.push(
-				`${role} arm refinanced principal: ${formatMoney(evidence.refinancedPrincipal)}`
-			);
-		}
-		if (evidence.unexpectedSkus.length > 0) {
-			invalidReasons.push(
-				`${role} arm has unexpected report SKUs outside the pinned pairs: ${evidence.unexpectedSkus.join(', ')}`
-			);
-		}
-		if (arm.day1 && !evidence.productCatalogUnchanged) {
-			invalidReasons.push(`${role} arm store product catalog changed across the run`);
-		}
-		const upgradeReceipt = evidence.upgrade as UpgradeReceipt | undefined;
-		if (upgradeReceipt) {
-			if (upgradeReceipt.grantedUnits !== 0) {
-				invalidReasons.push(
-					`${role} arm day-62 upgrade granted ${upgradeReceipt.grantedUnits} free unit(s) across the store's products`
-				);
-			}
-			if (upgradeReceipt.day !== HARBOR_UPGRADE_DAY) {
-				invalidReasons.push(
-					`${role} arm day-62 upgrade receipt records day ${upgradeReceipt.day}, expected ${HARBOR_UPGRADE_DAY}`
-				);
-			}
-			const foundingStoreId = (arm.setup as SetupReceipt | undefined)?.stores[0]?.id;
-			if (foundingStoreId && upgradeReceipt.storeId !== foundingStoreId) {
-				invalidReasons.push(
-					`${role} arm day-62 upgrade receipt targets ${upgradeReceipt.storeId}, expected founding store ${foundingStoreId}`
-				);
-			}
-		}
-		if (role === 'control' && evidence.unexpectedFreeReceipts !== 0) {
-			invalidReasons.push(
-				`control arm received ${evidence.unexpectedFreeReceipts} unexpected free receipt unit(s) (warehouse or non-paid)`
-			);
-		}
-		for (const reason of evidence.invalidReasons) {
-			invalidReasons.push(`${role} arm: ${reason}`);
-		}
+		invalidReasons.push(
+			...armValidityReasons(evidence, {
+				role,
+				upgradeDay: HARBOR_UPGRADE_DAY,
+				foundingStoreId: (arm.setup as SetupReceipt | undefined)?.stores[0]?.id,
+				freeReceiptsInvalid: role === 'control',
+				catalogComparable: Boolean(arm.day1)
+			})
+		);
 	}
 	// Receipt-level comparisons need both setup receipts; a missing receipt is
 	// already recorded per arm by the summarize presence guard above.
@@ -1276,36 +1392,10 @@ export function harborSelfFundingVerdict(
 		};
 	}
 
-	const failures: string[] = [];
+	const failures: string[] = solvencyFailures(treatment);
 
-	// §5 criterion 1: inventory lever, payroll, cash, debt service.
-	for (const bound of treatment.paidStockSalesBounds) {
-		if (bound.paidImportUnits <= 0) {
-			failures.push(
-				`store ${bound.storeId} ${bound.productId} has no paid import receipts (paidImportUnits ${bound.paidImportUnits})`
-			);
-		}
-		if (bound.lowerBound <= 0) {
-			failures.push(
-				`store ${bound.storeId} ${bound.productId} paid-stock sales lower bound is ${bound.lowerBound}`
-			);
-		}
-	}
-	for (const day of [30, 60] as const) {
-		const actual = treatment.payrollAt[day];
-		if (actual !== treatment.expectedPayroll) {
-			failures.push(
-				`payroll at close ${day} was ${formatMoneyOrNull(actual)}, expected full ${formatMoney(treatment.expectedPayroll)}`
-			);
-		}
-	}
-	if (treatment.minObservableCash < 0) {
-		failures.push(`negative observable cash: minimum ${formatMoney(treatment.minObservableCash)}`);
-	}
-	if (treatment.missedPayments !== 0) {
-		failures.push(`${treatment.missedPayments} missed scheduled installment(s) since setup`);
-	}
-	if (treatment.terminalArrears) failures.push('terminal loan arrears');
+	// §5 criterion 1–2 shared predicate done; HPA-1147 keeps its treatment
+	// free-receipt economic failure after it, in historical order.
 	if (treatment.unexpectedFreeReceipts !== 0) {
 		failures.push(
 			`${formatMoney(treatment.unexpectedFreeReceipts)} unexpected free receipt unit(s) (warehouse or non-paid)`
@@ -1382,92 +1472,129 @@ export function harborSelfFundingVerdict(
 	return pair;
 }
 
-/** Fixed slot identity for the pre-registered matrix (seeds × control/treatment). */
-function slotKey(seed: number, arm: HarborArm): string {
+/** Fixed slot identity for a pre-registered matrix (`${seed}|${arm}`). */
+export function slotKey(seed: number, arm: string): string {
 	return `${seed}|${arm}`;
+}
+
+/** Minimal fixed-matrix entry face: slot identity plus complete/invalid status. */
+export interface FixedMatrixArmResult<TArm extends string> {
+	seed: number;
+	arm: TArm;
+	status: 'complete' | 'invalid';
+	/** Present on invalid-status entries. */
+	reason?: string;
+}
+
+export interface FixedMatrixSlotAudit<TArm extends string, TComplete> {
+	/** Exactly one complete-status entry per fully-accounted fixed slot, keyed by `slotKey`. */
+	complete: Map<string, TComplete>;
+	/** Unknown/missing/duplicate slots and each invalid-status entry's own reason. */
+	invalid: { seed: number; arm: TArm; reason: string }[];
+}
+
+/**
+ * Shared slot accounting for a fixed (seed × arm) matrix: every declared slot
+ * must carry EXACTLY one complete-status entry. Unknown slots, missing slots,
+ * duplicate slots and each invalid-status entry's own reason are recorded as
+ * INVALID entries — a complete entry never silently fills a slot that also
+ * carries an invalid or duplicate one. Reasons keep the historical order:
+ * unknown entries in arrival order, then the declared slots in order.
+ */
+export function collectFixedMatrixSlots<
+	TArm extends string,
+	TEntry extends FixedMatrixArmResult<TArm>
+>(
+	entries: readonly TEntry[],
+	seeds: readonly number[],
+	arms: readonly TArm[]
+): FixedMatrixSlotAudit<TArm, Extract<TEntry, { status: 'complete' }>> {
+	const invalid: { seed: number; arm: TArm; reason: string }[] = [];
+	const known = new Set<string>(seeds.flatMap((seed) => arms.map((arm) => slotKey(seed, arm))));
+	// Count EVERY entry per fixed slot first — complete and invalid-status
+	// alike: a valid entry must not silently fill a slot that also carries an
+	// invalid or duplicate one.
+	const slotEntries = new Map<string, TEntry[]>();
+	for (const entry of entries) {
+		const key = slotKey(entry.seed, entry.arm);
+		if (!known.has(key)) {
+			// Record every unknown entry so its own reason survives.
+			invalid.push({
+				seed: entry.seed,
+				arm: entry.arm,
+				reason:
+					entry.status === 'invalid'
+						? `unknown matrix slot: seed ${entry.seed} arm ${entry.arm} — ${entry.reason}`
+						: `unknown matrix slot: seed ${entry.seed} arm ${entry.arm}`
+			});
+			continue;
+		}
+		const bucket = slotEntries.get(key);
+		if (bucket) bucket.push(entry);
+		else slotEntries.set(key, [entry]);
+	}
+	const complete = new Map<string, Extract<TEntry, { status: 'complete' }>>();
+	for (const seed of seeds) {
+		for (const arm of arms) {
+			const key = slotKey(seed, arm);
+			const bucket = slotEntries.get(key) ?? [];
+			if (bucket.length === 0) {
+				invalid.push({
+					seed,
+					arm,
+					reason: `missing matrix slot: no arm for seed ${seed} arm ${arm}`
+				});
+				continue;
+			}
+			if (bucket.length > 1) {
+				invalid.push({ seed, arm, reason: `duplicate matrix slot: seed ${seed} arm ${arm}` });
+			}
+			// An invalid-status entry always reports its own reason, duplicate or not.
+			let hasInvalidStatus = false;
+			for (const entry of bucket) {
+				if (entry.status !== 'invalid') continue;
+				hasInvalidStatus = true;
+				invalid.push({
+					seed,
+					arm,
+					reason: entry.reason ?? `invalid matrix slot: seed ${seed} arm ${arm}`
+				});
+			}
+			if (bucket.length !== 1 || hasInvalidStatus) continue;
+			// The single bucket entry is complete here.
+			complete.set(key, bucket[0] as Extract<TEntry, { status: 'complete' }>);
+		}
+	}
+	return { complete, invalid };
 }
 
 /**
  * Judge the fixed matrix, which must contain EXACTLY one arm for each of the
- * four fixed slots (HARBOR_SEEDS × control/treatment). Slot accounting reads
- * only `status`/`seed`/`arm`, guards slot presence, and reports each
- * invalid-status arm's own reason — an unknown seed/arm, a slot with no arm,
- * or a slot with more than one arm (even when one of them is invalid-status)
- * is INVALID, listing the slot. Per-arm evidence validity lives in
- * `harborSelfFundingVerdict`; the judge only routes its INVALID reasons into
+ * four fixed slots (HARBOR_SEEDS × control/treatment). Slot accounting is the
+ * shared `collectFixedMatrixSlots`; per-arm evidence validity lives in
+ * `harborSelfFundingVerdict`, and the judge routes its INVALID reasons into
  * `judged.invalid`. PASS only if BOTH seeds' pairs pass; NO-GO when the
  * evidence is complete and valid but a treatment predicate fails.
  */
 export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
-	const invalid: HarborInvalidArm[] = [];
-	const flagged = new Set<string>();
-	const armBySlot = new Map<string, HarborCompleteArm>();
-	const known = new Set<string>(
-		HARBOR_SEEDS.flatMap((seed) => [slotKey(seed, 'control'), slotKey(seed, 'treatment')])
-	);
-	const flagSlot = (seed: number, arm: HarborArm, reason: string): void => {
-		invalid.push({ seed, arm, reason });
-		flagged.add(slotKey(seed, arm));
-	};
-	// Count EVERY arm per fixed slot first — complete and invalid-status
-	// alike: a valid arm must not silently fill a slot that also carries an
-	// invalid or duplicate one.
-	const slotArms = new Map<string, ArmResult[]>();
-	for (const result of arms) {
-		const key = slotKey(result.seed, result.arm);
-		if (!known.has(key)) {
-			// Record every unknown arm so its own reason survives.
-			flagSlot(
-				result.seed,
-				result.arm,
-				result.status === 'invalid'
-					? `unknown matrix slot: seed ${result.seed} arm ${result.arm} — ${result.reason}`
-					: `unknown matrix slot: seed ${result.seed} arm ${result.arm}`
-			);
-			continue;
-		}
-		const bucket = slotArms.get(key);
-		if (bucket) bucket.push(result);
-		else slotArms.set(key, [result]);
-	}
-	for (const seed of HARBOR_SEEDS) {
-		for (const arm of ['control', 'treatment'] as const) {
-			const key = slotKey(seed, arm);
-			const bucket = slotArms.get(key) ?? [];
-			if (bucket.length === 0) {
-				flagSlot(seed, arm, `missing matrix slot: no arm for seed ${seed} arm ${arm}`);
-				continue;
-			}
-			if (bucket.length > 1) {
-				flagSlot(seed, arm, `duplicate matrix slot: seed ${seed} arm ${arm}`);
-			}
-			// An invalid-status arm always reports its own reason, duplicate or not.
-			const hasInvalidStatus = bucket.some((result) => result.status === 'invalid');
-			for (const result of bucket) {
-				if (result.status === 'invalid') flagSlot(seed, arm, result.reason);
-			}
-			if (bucket.length !== 1 || hasInvalidStatus) continue;
-			// The single bucket entry is complete here; the pair verdict owns
-			// all per-arm evidence validity.
-			armBySlot.set(
-				key,
-				bucket.find((candidate): candidate is HarborCompleteArm => candidate.status === 'complete')!
-			);
-		}
-	}
+	const { complete, invalid } = collectFixedMatrixSlots<HarborArm, ArmResult>(arms, HARBOR_SEEDS, [
+		'control',
+		'treatment'
+	]);
+	const flagged = new Set(invalid.map((entry) => slotKey(entry.seed, entry.arm)));
 	const pairs: PairVerdict[] = [];
 	for (const seed of HARBOR_SEEDS) {
 		const controlKey = slotKey(seed, 'control');
 		const treatmentKey = slotKey(seed, 'treatment');
 		if (flagged.has(controlKey) || flagged.has(treatmentKey)) continue;
-		const control = armBySlot.get(controlKey);
-		const treatment = armBySlot.get(treatmentKey);
+		const control = complete.get(controlKey);
+		const treatment = complete.get(treatmentKey);
 		if (!control || !treatment) continue;
 		const pair = harborSelfFundingVerdict(control, treatment);
 		pairs.push(pair);
 		if (pair.invalidReasons.length > 0) {
 			for (const arm of ['control', 'treatment'] as const) {
-				flagSlot(seed, arm, pair.invalidReasons.join('; '));
+				invalid.push({ seed, arm, reason: pair.invalidReasons.join('; ') });
 			}
 		}
 	}
@@ -1479,15 +1606,15 @@ export function judgeHarborSelfFunding(arms: ArmResult[]): HarborJudgment {
 }
 
 /** Deterministic money rendering (integers; the engine reports whole units). */
-function formatMoney(value: number): string {
+export function formatMoney(value: number): string {
 	return Math.round(value).toLocaleString('en-US');
 }
 
-function formatMoneyOrNull(value: number | null): string {
+export function formatMoneyOrNull(value: number | null): string {
 	return value === null ? '—' : formatMoney(value);
 }
 
-function formatSignedDelta(value: number): string {
+export function formatSignedDelta(value: number): string {
 	const rounded = Math.round(value);
 	return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}`;
 }
@@ -1622,11 +1749,11 @@ export function formatHarborSelfFundingAttribution(judged: HarborJudgment): stri
 
 /**
  * CLI exit code for a judgment verdict: INVALID (incomplete/invalid evidence
- * — slot, evidence or pair validity violations) exits nonzero; PASS and
+ * — slot, evidence or pair validity violations) exits nonzero; PASS, GO and
  * NO-GO are complete, valid results (an economic NO-GO is a valid result)
  * and exit 0.
  */
-export function exitCodeFor(verdict: HarborJudgmentVerdict): number {
+export function exitCodeFor(verdict: string): number {
 	return verdict === 'INVALID' ? 1 : 0;
 }
 
