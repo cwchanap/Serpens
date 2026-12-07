@@ -123,7 +123,7 @@ For completeness, implementation-only changes after the first live tick are disc
 
 ## Acceptance
 
-Outcomes measured on the execution revision `3d7f774e` (this docs commit on top; code files untouched, so the executed code SHA is unchanged):
+Outcomes measured on the execution revision `3d7f774e` (these docs commits on top; code files untouched, so the executed code SHA is unchanged):
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts
@@ -156,20 +156,41 @@ $ git diff --check
 DIFF-CHECK-EXIT=0
 ```
 
-The brief's full unit gate, `bun run test:unit -- --run`, exited 1 on this host for environmental reasons only:
+The brief's full unit gate, `bun run test:unit -- --run` (both projects), is **not** green in this environment: the browser (client) project cannot launch, and that acceptance gap is retained rather than explained away. What happened, precisely:
 
-```text
- Test Files  2 failed | 144 passed (225)
-      Tests  3 failed | 4541 passed (4544)
-     Errors  1 error
-   Duration  517.19s
-FULL-EXIT=1
+- The pinned Playwright is 1.59.1 (`bunx playwright --version`; `@playwright/test` and `playwright` `^1.59.1` in `package.json`). Its registry (`node_modules/playwright-core/browsers.json`) requires Chromium revision **1217** for both `chromium` and `chromium-headless-shell`.
+- `/home/opc/.cache/ms-playwright/` contains `chromium-1217` (full build) but **no** `chromium_headless_shell-1217`. The cached headless shells are revisions 1223, 1248 and 1255 — other Playwright revisions that the pinned 1.59.1 registry does not accept. The full `chromium-1217` binary itself works headless (`chromium.launch({ headless: true, channel: 'chromium' })` → Chrome for Testing 147.0.7727.0), so this is a missing artifact for the pinned revision, not a broken browser install.
+- The committed client instance (`vite.config.ts`: `{ browser: 'chromium', headless: true }`) takes Playwright's default headless path, which resolves the missing headless shell. A scoped attempt reproduces the failure before any test runs:
+
+```sh
+$ bun run test:unit -- --run --project client src/lib/vitest-examples/Welcome.svelte.spec.ts
+Error: browserType.launch: Executable doesn't exist at /home/opc/.cache/ms-playwright/chromium_headless_shell-1217/chrome-linux/headless_shell
+ Test Files   (1)
+      Tests  no tests
+CLIENT-SCOPED-EXIT=1
 ```
 
-- The single unhandled error is the browser (client) project failing to launch Playwright Chromium: `Executable doesn't exist at /home/opc/.cache/ms-playwright/chromium_headless_shell-1217/chrome-linux/headless_shell`. The binary is not installed in this environment, so those client tests did not run.
-- The three test failures are pure timeouts in `tests/balance/bots.spec.ts` (2, 10.3–11.0 s against the 10 s limit) and `tests/balance/progressionBots.spec.ts` (1, 30.9 s against the 30 s limit). A re-run of just those two files on the same tree under host load average ≈18.75 on 4 vCPUs (unrelated Chrome headless processes consuming most CPU) produced 4 timeouts, 24 passed (11.8–13.9 s against 10 s; 38.6–38.7 s against 30 s). Those specs import no file this branch changes (the branch touches only `tests/balance/harbor*` and docs), and no timeout or test config was tuned. This is a host-load/environmental concern, not a regression from this work; the affected tests are unrelated to the Harbor harness.
-- Everything else passed, including the unchanged launch scenario calibration contracts in `src/lib/scenarios/runtime.spec.ts` (server project), so no separate redundant scenario run was needed.
+No browser was installed and no test/config file was changed (both out of scope for this evidence round), so the **client/browser project is unverified** and the both-project gate remains a retained gap. This does not depend on the diff: this branch changes only `tests/balance/harbor*` and docs, none of which the client project imports.
+
+The server project, run standalone, **is green** (retry after the first attempt tripped the host load):
+
+```sh
+$ bun run test:unit -- --run --project server
+ Test Files  146 passed (146)
+      Tests  4544 passed (4544)
+   Duration  436.81s (transform 22.11s, setup 0ms, import 85.93s, tests 1123.66s, environment 223ms)
+SERVER-FULL2-EXIT=0
+```
+
+Load context and the first attempt, for an honest record rather than a blanket "environmental" claim:
+
+- First server-only run in the same round: exit 1, 145 files passed / 1 failed, 4542 tests passed / 2 failed (4544); the two failures were 30 s timeouts in `tests/balance/progressionBots.spec.ts` (`claims tier 1 …` 34.9 s; `opens stores only inside its store cap …` 41.0 s). Host load average was 13.92 on 4 vCPUs at start and 17.50 at end (`uptime`), from unrelated sessions on this shared host.
+- Immediately after, the whole `progressionBots.spec.ts` file passed standalone: 12/12, 81.58 s at load 16.81 (`bun run test:unit -- --run --project server tests/balance/progressionBots.spec.ts`, exit 0).
+- The green retry above started at load 10.69 (load rose to 23.41 by the end) and passed all 4544 tests. The earlier both-project invocation (`bun run test:unit -- --run`) failed on the missing client browser plus the same progressionBots timeouts (144 files passed / 2 failed, 4541/4544, exit 1).
+- Those specs import only `$lib/game` modules and `./progressionCalibration`, no file this branch changes; no timeout or test config was tuned. The green standalone server run therefore establishes the suite result; the earlier timeouts are host-contention flakes, while the client project gap is recorded above as unresolved in this environment.
+
+Everything else passed, including the unchanged launch scenario calibration contracts in `src/lib/scenarios/runtime.spec.ts` (part of the 4544 passing server tests), so no separate redundant scenario run was needed.
 
 `git diff --name-only origin/main..HEAD` after this docs commit: the HPA-1091 plan and design docs under `docs/superpowers/`, this evidence doc, and the four `tests/balance/harbor*` files — no `src/**`, no assets, no binary artifacts, no fixture or scenario repins.
 
-No browser, screenshot, backend or native-platform acceptance applies: this is a headless diagnostic with no player-facing UI or runtime change, and a valid GO completes this diagnostic, not wider acceptance.
+No player-facing browser, screenshot, backend or native-platform acceptance applies: this is a headless diagnostic with no player-facing UI or runtime change, and a valid GO completes this diagnostic, not wider acceptance. The only browser involved is the repository's client unit project, whose unverified status is recorded above as a retained environment gap.
