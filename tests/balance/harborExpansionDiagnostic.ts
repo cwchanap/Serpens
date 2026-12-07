@@ -545,16 +545,15 @@ export function formatExpansionDiagnosticDeltas(
 }
 
 /**
- * CLI entrypoint: run the fixed four-arm matrix, summarize it through the
- * shared core, judge the pure fixed-matrix rule, print the verdict line, the
+ * CLI entrypoint: judge the pinned runs, print the verdict line, the
  * deterministic per-arm table and the per-seed numeric deltas. Exit code via
- * `exitCodeFor`; INVALID reasons go to stderr. The matrix parameter is the
- * spec seam; direct CLI execution uses the real fixed matrix.
+ * `exitCodeFor`; INVALID reasons go to stderr. The runs parameter is the spec
+ * seam (synthetic tests pass summaries directly); direct CLI execution runs
+ * and summarizes the real fixed matrix.
  */
 export function main(
-	arms: readonly HarborDiagnosticArmResult<ExpansionArm>[] = runExpansionMatrix()
+	runs: readonly ExpansionArmRunResult[] = summarizeExpansionMatrix(runExpansionMatrix())
 ): number {
-	const runs = summarizeExpansionMatrix(arms);
 	const judged = judgeExpansionFromSummaries(runs);
 	console.log(`verdict: ${judged.verdict}`);
 	console.log(formatExpansionDiagnosticTable(judged, runs));
