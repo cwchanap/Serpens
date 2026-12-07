@@ -1928,4 +1928,54 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 			}).invalidReasons
 		).toEqual([]);
 	});
+
+	it('validates each day-1 store tile and the complete product set against the receipt', () => {
+		const storeId = noUpgradeArm(SEED).day1.stores[0]!.id;
+		const receiptTileId = noUpgradeArm(SEED).setup.stores.find(
+			(entry) => entry.id === storeId
+		)!.tileId;
+
+		// A store moved to a different tile than the setup receipt records.
+		const changedTile = noUpgradeArm(SEED);
+		changedTile.day1.stores.find((candidate) => candidate.id === storeId)!.tileId =
+			`${receiptTileId}-moved`;
+		expect(
+			summarizeHarborDiagnosticArm(changedTile, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`day-1 store ${storeId} is on tile ${receiptTileId}-moved, setup receipt records ${receiptTileId}`
+		);
+
+		// An extra day-1 SKU the setup receipt never recorded.
+		const extraProduct = noUpgradeArm(SEED);
+		const extraStore = extraProduct.day1.stores.find((candidate) => candidate.id === storeId)!;
+		const unrecorded = {
+			...structuredClone(extraStore.products[0]!),
+			productId: 'produce' as const
+		};
+		extraStore.products.push(unrecorded);
+		expect(
+			summarizeHarborDiagnosticArm(extraProduct, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`day-1 store ${storeId} has SKU produce (stock ${getStoreProductStock(unrecorded)}) that the setup receipt does not record`
+		);
+
+		// The other direction: a recorded setup SKU missing from the day-1 state.
+		const missingProduct = noUpgradeArm(SEED);
+		const missingStore = missingProduct.day1.stores.find((candidate) => candidate.id === storeId)!;
+		missingStore.products = missingStore.products.filter(
+			(product) => product.productId !== 'snacks'
+		);
+		expect(
+			summarizeHarborDiagnosticArm(missingProduct, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(`day-1 store ${storeId} is missing setup SKU snacks`);
+	});
 });

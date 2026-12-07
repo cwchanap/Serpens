@@ -1277,9 +1277,10 @@ function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean
 
 /**
  * Completed day-1 snapshot against the setup receipt it claims: cash, store
- * identities and opening lots, the pinned targets actually read back on every
- * store, and native `stockHealth`. The TargetsReceipt echoes constants, so
- * only this state comparison proves the targets landed.
+ * identities (id, tile), the complete opening product/quantity set, the pinned
+ * targets actually read back on every store, and native `stockHealth`. The
+ * TargetsReceipt echoes constants, so only this state comparison proves the
+ * targets landed.
  */
 function day1SnapshotReasons(
 	setup: SetupReceipt | undefined,
@@ -1311,18 +1312,33 @@ function day1SnapshotReasons(
 			reasons.push(`day-1 state is missing setup store ${storeReceipt.id}`);
 			continue;
 		}
+		if (store.tileId !== storeReceipt.tileId) {
+			reasons.push(
+				`day-1 store ${store.id} is on tile ${store.tileId}, setup receipt records ${storeReceipt.tileId}`
+			);
+		}
+		// Compare the COMPLETE product/quantity set in both directions: a
+		// missing lot, a changed quantity, a duplicated SKU and an unrecorded
+		// extra SKU are all receipt discrepancies.
 		for (const lot of storeReceipt.openingLots) {
-			const product = store.products.find((candidate) => candidate.productId === lot.productId);
-			if (!product) {
+			const matches = store.products.filter((product) => product.productId === lot.productId);
+			if (matches.length === 0) {
 				reasons.push(`day-1 store ${store.id} is missing setup SKU ${lot.productId}`);
-				continue;
-			}
-			const stock = getStoreProductStock(product);
-			if (stock !== lot.quantity) {
+			} else if (matches.length > 1) {
 				reasons.push(
-					`day-1 store ${store.id} ${lot.productId} stock ${stock} does not match the setup receipt lot ${lot.quantity}`
+					`day-1 store ${store.id} lists ${matches.length} ${lot.productId} products, setup receipt records 1`
+				);
+			} else if (getStoreProductStock(matches[0]!) !== lot.quantity) {
+				reasons.push(
+					`day-1 store ${store.id} ${lot.productId} stock ${getStoreProductStock(matches[0]!)} does not match the setup receipt lot ${lot.quantity}`
 				);
 			}
+		}
+		for (const product of store.products) {
+			if (storeReceipt.openingLots.some((lot) => lot.productId === product.productId)) continue;
+			reasons.push(
+				`day-1 store ${store.id} has SKU ${product.productId} (stock ${getStoreProductStock(product)}) that the setup receipt does not record`
+			);
 		}
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
 			const product = store.products.find((candidate) => candidate.productId === productId);
@@ -1336,42 +1352,6 @@ function day1SnapshotReasons(
 		}
 	}
 	reasons.push(...stockHealthReasons(day1));
-	return reasons;
-}
-
-/**
- * Strict no-upgrade cash continuity: setup close feeds report 1, every close
- * feeds the next report's pre-finance boundary, and the final state cash is
- * the last close. Historical arms keep their day-61/62 upgrade boundary checks
- * instead, because an upgrade legitimately changes cash between reports.
- */
-function cashContinuityReasons(
-	setup: SetupReceipt | undefined,
-	result: GameState,
-	reports: DailyReport[]
-): string[] {
-	const reasons: string[] = [];
-	const first = reports[0];
-	if (setup && first && first.cashBefore !== setup.cashAfter) {
-		reasons.push(
-			`cash continuity: setup cashAfter ${formatMoney(setup.cashAfter)} does not match report ${first.day} cashBefore ${formatMoney(first.cashBefore)}`
-		);
-	}
-	for (let index = 1; index < reports.length; index += 1) {
-		const previous = reports[index - 1]!;
-		const current = reports[index]!;
-		if (current.cashBefore !== previous.cashAfter) {
-			reasons.push(
-				`cash continuity: report ${current.day} cashBefore ${formatMoney(current.cashBefore)} does not match report ${previous.day} cashAfter ${formatMoney(previous.cashAfter)}`
-			);
-		}
-	}
-	const last = reports.at(-1);
-	if (last && result.cash !== last.cashAfter) {
-		reasons.push(
-			`cash continuity: final state cash ${formatMoney(result.cash)} does not match report ${last.day} cashAfter ${formatMoney(last.cashAfter)}`
-		);
-	}
 	return reasons;
 }
 
@@ -1489,8 +1469,28 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 	let totalImportSpend = 0;
 	let firstPaidOrder: HarborFirstPaidOrder | null = null;
 	let unexpectedFreeReceipts = 0;
+	// Strict no-upgrade cash continuity, accumulated in this same traversal:
+	// setup close feeds report 1, each close feeds the next report's
+	// pre-finance boundary. Historical arms rely on their upgrade boundary
+	// checks instead, because an upgrade legitimately moves cash between
+	// reports.
+	let previousReport: DailyReport | undefined;
+	const cashContinuityReasons: string[] = [];
 	for (const [index, report] of reports.entries()) {
 		if (report.day !== index + 1) reportsOrdered = false;
+		if (!expectUpgrade) {
+			if (index === 0 && setup && report.cashBefore !== setup.cashAfter) {
+				cashContinuityReasons.push(
+					`cash continuity: setup cashAfter ${formatMoney(setup.cashAfter)} does not match report ${report.day} cashBefore ${formatMoney(report.cashBefore)}`
+				);
+			}
+			if (previousReport && report.cashBefore !== previousReport.cashAfter) {
+				cashContinuityReasons.push(
+					`cash continuity: report ${report.day} cashBefore ${formatMoney(report.cashBefore)} does not match report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)}`
+				);
+			}
+		}
+		previousReport = report;
 		switch (report.day) {
 			case 7:
 				cashAt[7] = report.cashAfter;
@@ -1655,8 +1655,13 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 		// first close, between closes, or between the last close and the state.
 		// Every no-upgrade arm applies the paid targets, so the day-1 snapshot
 		// is read back against them here as well.
+		if (previousReport && result.game.cash !== previousReport.cashAfter) {
+			cashContinuityReasons.push(
+				`cash continuity: final state cash ${formatMoney(result.game.cash)} does not match report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)}`
+			);
+		}
 		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount));
-		invalidReasons.push(...cashContinuityReasons(setup, result.game, reports));
+		invalidReasons.push(...cashContinuityReasons);
 	}
 	return {
 		reportsComplete,
