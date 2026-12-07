@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+	EXPANSION_ARM_STORE_COUNTS,
 	EXPANSION_ARMS,
 	EXPANSION_SLOTS,
 	EXPANSION_UPGRADE_DAY,
@@ -43,8 +44,20 @@ function paidBound(
 	};
 }
 
+/** The pinned bounds for an arm's declared store count: every store × both SKUs. */
+function paidBounds(storeCount: number): HarborPaidStockSalesBound[] {
+	return Array.from({ length: storeCount }, (_, index) =>
+		(['bottled-water', 'snacks'] as const).map((productId) =>
+			paidBound(`store-${index + 1}`, productId)
+		)
+	).flat();
+}
+
 /** A solvent arm's narrow evidence; overrides isolate one predicate at a time. */
-function armEvidence(overrides: Partial<ExpansionArmEvidence> = {}): ExpansionArmEvidence {
+function armEvidence(
+	arm: ExpansionArm,
+	overrides: Partial<ExpansionArmEvidence> = {}
+): ExpansionArmEvidence {
 	return {
 		reportsComplete: true,
 		newPrincipalBorrowed: 0,
@@ -53,7 +66,7 @@ function armEvidence(overrides: Partial<ExpansionArmEvidence> = {}): ExpansionAr
 		productCatalogUnchanged: true,
 		unexpectedFreeReceipts: 0,
 		invalidReasons: [],
-		paidStockSalesBounds: [paidBound('store-1', 'bottled-water'), paidBound('store-1', 'snacks')],
+		paidStockSalesBounds: paidBounds(EXPANSION_ARM_STORE_COUNTS[arm]),
 		payrollAt: { 30: 1_000, 60: 1_000 },
 		expectedPayroll: 1_000,
 		minObservableCash: 5_000,
@@ -70,7 +83,7 @@ function completeSummary(
 	arm: ExpansionArm,
 	overrides: Partial<ExpansionArmEvidence> = {}
 ): ExpansionArmSummary {
-	return { seed, arm, status: 'complete', evidence: armEvidence(overrides) };
+	return { seed, arm, status: 'complete', evidence: armEvidence(arm, overrides) };
 }
 
 function allSolventSummaries(): ExpansionArmSummary[] {
@@ -104,6 +117,7 @@ const UPGRADE_RECEIPT: UpgradeReceipt = {
 describe('HPA-1091 expansion protocol pins', () => {
 	it('pins one/two order on the reused Harbor seeds with a null upgrade schedule', () => {
 		expect(EXPANSION_ARMS).toEqual(['one', 'two']);
+		expect(EXPANSION_ARM_STORE_COUNTS).toEqual({ one: 1, two: 2 });
 		expect(EXPANSION_UPGRADE_DAY).toBeNull();
 		expect(EXPANSION_SLOTS).toEqual([
 			{ seed: FIRST_SEED, arm: 'one' },
@@ -116,39 +130,42 @@ describe('HPA-1091 expansion protocol pins', () => {
 
 describe('HPA-1091 per-arm solvency (shared criteria plus income/OCF)', () => {
 	it('scores a fully solvent arm with no failures', () => {
-		expect(evaluateExpansionArmSolvent(armEvidence())).toEqual([]);
+		expect(evaluateExpansionArmSolvent(armEvidence('one'), 1)).toEqual([]);
+		expect(evaluateExpansionArmSolvent(armEvidence('two'), 2)).toEqual([]);
 	});
 
 	it('requires strictly positive month-two operating income', () => {
-		expect(evaluateExpansionArmSolvent(armEvidence({ operatingIncomeDays31To60: 0 }))).toEqual([
-			'criterion 3: days 31-60 operating income 0 is not positive'
-		]);
-		expect(evaluateExpansionArmSolvent(armEvidence({ operatingIncomeDays31To60: -250 }))).toEqual([
-			'criterion 3: days 31-60 operating income -250 is not positive'
-		]);
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: 0 }), 1)
+		).toEqual(['criterion 3: days 31-60 operating income 0 is not positive']);
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: -250 }), 1)
+		).toEqual(['criterion 3: days 31-60 operating income -250 is not positive']);
 	});
 
 	it('requires strictly positive month-two operating cash flow', () => {
 		// Positive income alone is not enough: OCF is judged independently.
-		expect(evaluateExpansionArmSolvent(armEvidence({ operatingCashFlowDays31To60: 0 }))).toEqual([
-			'criterion 3: days 31-60 operating cash flow 0 is not positive'
-		]);
-		expect(evaluateExpansionArmSolvent(armEvidence({ operatingCashFlowDays31To60: -1 }))).toEqual([
-			'criterion 3: days 31-60 operating cash flow -1 is not positive'
-		]);
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: 0 }), 1)
+		).toEqual(['criterion 3: days 31-60 operating cash flow 0 is not positive']);
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: -1 }), 1)
+		).toEqual(['criterion 3: days 31-60 operating cash flow -1 is not positive']);
 	});
 
 	it('reuses the shared criteria 1–2 predicate and reason order', () => {
 		const failures = evaluateExpansionArmSolvent(
-			armEvidence({
+			armEvidence('one', {
 				paidStockSalesBounds: [
-					{ ...paidBound('store-1', 'bottled-water'), paidImportUnits: 0, lowerBound: 0 }
+					{ ...paidBound('store-1', 'bottled-water'), paidImportUnits: 0, lowerBound: 0 },
+					paidBound('store-1', 'snacks')
 				],
 				payrollAt: { 30: 500, 60: null },
 				minObservableCash: -10,
 				missedPayments: 2,
 				terminalArrears: true
-			})
+			}),
+			1
 		);
 		expect(failures).toEqual([
 			'store store-1 bottled-water has no paid import receipts (paidImportUnits 0)',
@@ -159,6 +176,67 @@ describe('HPA-1091 per-arm solvency (shared criteria plus income/OCF)', () => {
 			'2 missed scheduled installment(s) since setup',
 			'terminal loan arrears'
 		]);
+	});
+});
+
+describe('HPA-1091 paid-stock evidence coverage (criterion 1)', () => {
+	it('fails an arm whose evidence misses an expected store/SKU pair', () => {
+		expect(
+			evaluateExpansionArmSolvent(
+				armEvidence('one', { paidStockSalesBounds: [paidBound('store-1', 'bottled-water')] }),
+				1
+			)
+		).toEqual(['store store-1 snacks is missing paid-stock evidence']);
+
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('one', { paidStockSalesBounds: [] }), 1)
+		).toEqual(['paid-stock evidence covers 0 store(s), expected 1']);
+
+		// A two-store arm carrying only one store's bounds must not read as solvent.
+		expect(
+			evaluateExpansionArmSolvent(armEvidence('two', { paidStockSalesBounds: paidBounds(1) }), 2)
+		).toEqual(['paid-stock evidence covers 1 store(s), expected 2']);
+	});
+
+	it('fails a duplicated (store, SKU) evidence row instead of reading it as solvent', () => {
+		expect(
+			evaluateExpansionArmSolvent(
+				armEvidence('one', {
+					paidStockSalesBounds: [
+						paidBound('store-1', 'bottled-water'),
+						paidBound('store-1', 'bottled-water'),
+						paidBound('store-1', 'snacks')
+					]
+				}),
+				1
+			)
+		).toEqual(['store store-1 bottled-water has 2 paid-stock evidence rows, expected exactly 1']);
+	});
+
+	it('does not return GO when a one-store arm is missing a paid-stock pair', () => {
+		const judged = judgeExpansionFromSummaries(
+			summariesWith(FIRST_SEED, 'one', {
+				paidStockSalesBounds: [paidBound('store-1', 'bottled-water')]
+			})
+		);
+
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.invalid).toEqual([]);
+		const oneStore = judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'one')!;
+		expect(oneStore.solvent).toBe(false);
+		expect(oneStore.failures).toEqual(['store store-1 snacks is missing paid-stock evidence']);
+	});
+
+	it('reports a two-store arm whose evidence covers only one store without changing GO', () => {
+		const judged = judgeExpansionFromSummaries(
+			summariesWith(FIRST_SEED, 'two', { paidStockSalesBounds: paidBounds(1) })
+		);
+
+		expect(judged.verdict).toBe('GO');
+		expect(judged.invalid).toEqual([]);
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'two')!.failures
+		).toEqual(['paid-stock evidence covers 1 store(s), expected 2']);
 	});
 });
 
@@ -213,15 +291,16 @@ describe('HPA-1091 fixed-matrix verdict', () => {
 		).toEqual(['criterion 3: days 31-60 operating cash flow -400 is not positive']);
 	});
 
-	it('INVALID takes precedence over a NO-GO economic result', () => {
-		const judged = judgeExpansionFromSummaries(
-			summariesWith(FIRST_SEED, 'two', { newPrincipalBorrowed: 5_000 })
+	it('INVALID takes precedence over a NO-GO economic result in the same matrix', () => {
+		const summaries = summariesWith(FIRST_SEED, 'two', { newPrincipalBorrowed: 5_000 });
+		const oneStoreIndex = summaries.findIndex(
+			(summary) => summary.seed === FIRST_SEED && summary.arm === 'one'
 		);
-		// Same matrix with a one-store economic failure: still INVALID.
-		const noGo = judgeExpansionFromSummaries(
-			summariesWith(FIRST_SEED, 'one', { operatingIncomeDays31To60: 0 })
-		);
-		expect(noGo.verdict).toBe('NO-GO');
+		summaries[oneStoreIndex] = completeSummary(FIRST_SEED, 'one', {
+			operatingIncomeDays31To60: 0
+		});
+
+		const judged = judgeExpansionFromSummaries(summaries);
 
 		expect(judged.verdict).toBe('INVALID');
 		expect(judged.invalid).toEqual([
@@ -231,6 +310,10 @@ describe('HPA-1091 fixed-matrix verdict', () => {
 				reason: 'two-store arm borrowed new principal: 5,000'
 			}
 		]);
+		// The NO-GO economics are present in the SAME matrix; INVALID still wins.
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'one')!.solvent
+		).toBe(false);
 	});
 });
 

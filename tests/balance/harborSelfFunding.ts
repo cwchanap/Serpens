@@ -47,7 +47,11 @@ const HARBOR_ARCHETYPE_ID = 'convenience' as const;
 /** Convenience level-1 catalog prefix order: bottled-water, then snacks. */
 const HARBOR_WATER_PRODUCT_ID = 'bottled-water';
 const HARBOR_SNACKS_PRODUCT_ID = 'snacks';
-const HARBOR_TARGET_PRODUCT_IDS = [HARBOR_WATER_PRODUCT_ID, HARBOR_SNACKS_PRODUCT_ID] as const;
+/** The pinned expected SKUs of every diagnostic arm, in protocol order. */
+export const HARBOR_TARGET_PRODUCT_IDS = [
+	HARBOR_WATER_PRODUCT_ID,
+	HARBOR_SNACKS_PRODUCT_ID
+] as const;
 const HARBOR_WATER_TARGET = 450;
 const HARBOR_SNACKS_TARGET = 400;
 
