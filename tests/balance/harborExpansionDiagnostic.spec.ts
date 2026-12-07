@@ -30,6 +30,7 @@ import {
 	HARBOR_SEEDS,
 	HARBOR_TARGET_PRODUCT_IDS,
 	exitCodeFor,
+	formatMoney,
 	foundingIdentityReasons,
 	harborFoundingIdentity,
 	harborTargetFor,
@@ -680,6 +681,9 @@ describe('HPA-1091 CLI exit mapping', () => {
 		expect(exitCodeFor('GO')).toBe(0);
 		expect(exitCodeFor('NO-GO')).toBe(0);
 		expect(exitCodeFor('INVALID')).toBe(1);
+		expect(exitCodeFor('PASS')).toBe(0);
+		// @ts-expect-error — the verdict contract is the supported literal union.
+		exitCodeFor('INVAILD');
 	});
 });
 
@@ -977,5 +981,42 @@ describe('HPA-1091 live fixed matrix (memoized, native)', () => {
 				treatment.game.reports.slice(0, HARBOR_RUN_DAYS - 2)
 			);
 		}
+	});
+});
+
+describe('HPA-1091 founding identity across the fixed-matrix arms', () => {
+	it('judges a seed whose two-store setup debit is mutated INVALID and suppresses its deltas', () => {
+		const arms = realExpansionMatrix();
+		const index = arms.findIndex((arm) => arm.seed === FIRST_SEED && arm.arm === 'two');
+		const mutated = structuredClone(arms[index]!);
+		const one = arms.find((arm) => arm.seed === FIRST_SEED && arm.arm === 'one');
+		expect(mutated.status).toBe('complete');
+		expect(one?.status).toBe('complete');
+		if (mutated.status !== 'complete' || one?.status !== 'complete') return;
+
+		// The arch-review $1 debit mutation: same receipt lineage, off-by-$1 founding cash.
+		const expectedCash = harborFoundingIdentity(one.setup).foundingCash;
+		mutated.setup.debit += 1;
+		const mutatedCash = harborFoundingIdentity(mutated.setup).foundingCash;
+		expect(mutatedCash).toBe(expectedCash + 1);
+
+		const runs = summarizeExpansionMatrix(
+			arms.map((arm, position) => (position === index ? mutated : arm))
+		);
+		const two = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'two');
+		expect(two?.status).toBe('invalid');
+		if (two?.status !== 'invalid') return;
+		const reason = `two-store arm founding identity does not match the one-store arm: founding cash ${formatMoney(mutatedCash)} does not match ${formatMoney(expectedCash)}`;
+		expect(two.reason).toBe(reason);
+
+		const judged = judgeExpansionFromSummaries(runs);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([{ seed: FIRST_SEED, arm: 'two', reason }]);
+
+		const deltas = formatExpansionDiagnosticDeltas(judged, runs);
+		expect(deltas).toContain(
+			`expansion deltas seed ${FIRST_SEED} (two − one)\n  unavailable: two-store arm ${reason}`
+		);
+		expect(deltas).not.toContain(`expansion deltas seed ${FIRST_SEED} (two − one)\n  operating`);
 	});
 });

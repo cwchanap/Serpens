@@ -114,6 +114,8 @@ Next bounded action under the decision rule: GO opens a **separately scoped expa
 
 For completeness, implementation-only changes after the first live tick are disclosed with their effect: the cash-composition line's signed terms were parenthesized (formatting only; values, verdict and protocol unchanged), `e3a1f04e` changed the CLI `main` seam's input type (from raw arm results to summarized runs, for synthetic output tests) and added output/CLI tests, and `3d7f774e` changed synthetic test fixtures/column assertions only. The latter two were verified to leave live stdout byte-identical and the GO verdict unchanged, and the live evidence here was re-executed on the final revision (`3d7f774e`) above. No authorization ledger, separate lock ceremony or additional manual replay was used; determinism is covered by the two byte-identical CLI runs and the memoized integration test.
 
+**Final fix wave (wiring only; no effect on the recorded GO).** After code HEAD `37286287`, three review findings were fixed without touching the protocol, seeds, targets, evidence fields, predicates or production code: (1) `summarizeExpansionMatrix` now compares every seed's one-store and two-store setup receipts' founding identity (cash, founding tile, founding loan) and invalidates the two-store arm with that reason, suppressing the pair's deltas (previously a forged $1 debit still printed GO with an off-by-$1 cash equation); (2) the shared runner's declared-store-count guard now applies to the no-upgrade protocol only, so the historical HPA-1147 matched-start rejection order and reason are preserved; (3) `exitCodeFor` accepts only the supported verdict literals (`PASS | GO | NO-GO | INVALID`), so a typo cannot map to exit 0. Re-running `bun tests/balance/harborExpansionDiagnostic.ts` after these fixes produced stdout byte-identical to the recorded evidence above (sha256 `4def4c35…`, exit 0, empty stderr, identical across two runs): the live arms' founding identities match, so no printed value or verdict changed. The historical CLI remained byte-identical to its frozen reference, and each fix has a test that fails without it.
+
 ## Limitations
 
 - **Native RNG/events divergence.** Both arms use the same seeded founding recipe, but the two-store arm opens a second store on day 1, so the native RNG stream and event draws diverge from the one-store arm from that point. The contrast is a fixed-protocol policy contrast, not a controlled per-event effect; this diagnostic has no separate event-analysis pipeline and makes no causal claim about an individual event. The only byte-level cross-harness equivalence claimed is the no-upgrade two-store arm versus the same-source HPA-1147 treatment through report 61 (before its day-62 upgrade hook), which passed.
@@ -123,7 +125,7 @@ For completeness, implementation-only changes after the first live tick are disc
 
 ## Acceptance
 
-Outcomes measured on the execution revision `3d7f774e` (these docs commits on top; code files untouched, so the executed code SHA is unchanged):
+Outcomes measured on the execution revision `3d7f774e` (docs commits and the later wiring-only test-harness fixes on top; no seed, target, arm, predicate or printed value changed, and stdout was re-verified byte-identical after the fixes):
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts
@@ -154,6 +156,29 @@ LINT-EXIT=0
 
 $ git diff --check
 DIFF-CHECK-EXIT=0
+```
+
+Re-run after the final wiring-only fix wave (same commands, same outputs relevant to acceptance):
+
+```sh
+$ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
+ Test Files  2 passed (2)
+      Tests  97 passed (97)   # 30 expansion + 67 historical
+BOTH-SPECS-EXIT=0
+
+$ bun tests/balance/harborExpansionDiagnostic.ts   # run 1 and run 2 after the fixes
+CLI1-EXIT=0
+CLI2-EXIT=0
+STDOUT-BYTE-IDENTICAL-TO-RECORDED   # sha256 4def4c35…; runs identical to each other and to the fence above
+STDERR-IDENTICAL   # both empty, 0 bytes
+
+$ diff -u <frozen HPA-1147 CLI block> <(bun tests/balance/harborSelfFunding.ts)
+HIST-CLI-DIFF-EXIT=0
+
+$ bun run check && bun run lint
+svelte-check found 0 errors and 0 warnings
+All matched files use Prettier code style!
+CHECK-EXIT=0 / LINT-EXIT=0
 ```
 
 The brief's full unit gate, `bun run test:unit -- --run` (both projects), is **not** green in this environment: the browser (client) project cannot launch, and that acceptance gap is retained rather than explained away. What happened, precisely:

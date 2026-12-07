@@ -19,9 +19,11 @@ import {
 	armValidityReasons,
 	collectFixedMatrixSlots,
 	exitCodeFor,
+	foundingIdentityReasons,
 	formatMoney,
 	formatMoneyOrNull,
 	formatSignedDelta,
+	harborFoundingIdentity,
 	openSecondHarborStore,
 	runHarborDiagnosticArm,
 	setupSingleHarborStore,
@@ -329,11 +331,35 @@ export function summarizeExpansionArm(
 export function summarizeExpansionMatrix(
 	results: readonly HarborDiagnosticArmResult<ExpansionArm>[]
 ): ExpansionArmRunResult[] {
-	return results.map((result) =>
-		result.status === 'complete'
-			? summarizeExpansionArm(result)
-			: { status: 'invalid', seed: result.seed, arm: result.arm, reason: result.reason }
-	);
+	// Both arms must preserve the same seeded founding face (cash, tile,
+	// founding loan); a mismatch means the pair's setup was not shared, so the
+	// derived two-store arm is invalid and its deltas are suppressed.
+	const foundingReasons = new Map<string, string>();
+	for (const seed of HARBOR_SEEDS) {
+		const one = results.find((result) => result.seed === seed && result.arm === 'one');
+		const two = results.find((result) => result.seed === seed && result.arm === 'two');
+		if (one?.status !== 'complete' || two?.status !== 'complete') continue;
+		const reasons = foundingIdentityReasons(
+			harborFoundingIdentity(one.setup),
+			harborFoundingIdentity(two.setup)
+		);
+		if (reasons.length > 0) {
+			foundingReasons.set(
+				slotKey(seed, 'two'),
+				`two-store arm founding identity does not match the one-store arm: ${reasons.join('; ')}`
+			);
+		}
+	}
+	return results.map((result) => {
+		if (result.status !== 'complete') {
+			return { status: 'invalid', seed: result.seed, arm: result.arm, reason: result.reason };
+		}
+		const foundingReason = foundingReasons.get(slotKey(result.seed, result.arm));
+		if (foundingReason) {
+			return { status: 'invalid', seed: result.seed, arm: result.arm, reason: foundingReason };
+		}
+		return summarizeExpansionArm(result);
+	});
 }
 
 const EXPANSION_TABLE_HEADER = [
