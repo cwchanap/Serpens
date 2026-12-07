@@ -18,20 +18,30 @@ import { createFoundingGame } from './bots';
 import {
 	HARBOR_SEEDS,
 	aggregateHarborVerdict,
+	applyHarborStockTargets,
+	armValidityReasons,
 	exitCodeFor,
 	formatHarborSelfFundingAttribution,
 	formatHarborSelfFundingTable,
+	formatMoney,
+	foundingIdentityReasons,
+	harborFoundingIdentity,
 	harborSelfFundingVerdict,
 	judgeHarborSelfFunding,
 	main,
 	openSecondHarborStore,
+	runHarborDiagnosticArm,
 	runHarborSelfFundingArm,
 	runHarborSelfFundingMatrix,
+	setupSingleHarborStore,
 	summarizeHarborArm,
+	summarizeHarborDiagnosticArm,
+	targetStateReasons,
 	type ArmEvidence,
 	type ArmResult,
 	type HarborArm,
 	type HarborCompleteArm,
+	type HarborDiagnosticCompleteArm,
 	type HarborJudgment,
 	type PairVerdict
 } from './harborSelfFunding';
@@ -1680,5 +1690,242 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		expect(exitCodeFor('PASS')).toBe(0);
 		expect(exitCodeFor('NO-GO')).toBe(0);
 		expect(exitCodeFor('INVALID')).toBe(1);
+	});
+});
+
+describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
+	const SEED = HARBOR_SEEDS[0]!;
+
+	function cloneCompleteArm(seed: number, arm: HarborArm): HarborCompleteArm {
+		const result = realMatrix().find(
+			(candidate) => candidate.seed === seed && candidate.arm === arm
+		);
+		expect(result?.status).toBe('complete');
+		return structuredClone(result) as HarborCompleteArm;
+	}
+
+	/**
+	 * Real two-store treatment evidence re-read as a no-upgrade arm: the upgrade
+	 * receipt is dropped and the day-62 cash boundary repaired (the upgrade hook
+	 * legitimately moved cash between reports 61 and 62).
+	 */
+	function noUpgradeArm(seed: number): HarborDiagnosticCompleteArm<HarborArm> {
+		const arm = cloneCompleteArm(seed, 'treatment');
+		const report61 = arm.game.reports.find((report) => report.day === 61)!;
+		const report62 = arm.game.reports.find((report) => report.day === 62)!;
+		report62.cashBefore = report61.cashAfter;
+		return { ...arm, upgrade: undefined };
+	}
+
+	it('sets up the one-store arm as a fully staffed founding store on the shared receipt', () => {
+		const founded = createFoundingGame('convenience', SEED).game;
+		const { game, receipt } = setupSingleHarborStore(founded, SEED);
+
+		expect(game.day).toBe(1);
+		expect(game.reports).toHaveLength(0);
+		expect(game.stores).toHaveLength(1);
+		const staffing = summarizeStoreStaffing(game, game.stores[0]!);
+		expect(staffing.shortage).toEqual({ manager: 0, general: 0 });
+		expect(staffing.coverage).toBe(100);
+		expect(receipt.day).toBe(1);
+		expect(receipt.cashAfter).toBe(game.cash);
+		expect(receipt.debit).toBe(founded.cash - game.cash);
+		expect(receipt.stores).toHaveLength(1);
+		expect(receipt.stores[0]!.tileId).toBe(founded.stores[0]!.tileId);
+		expect(receipt.monthlyPayroll).toBe(calculateMonthlyPayroll(game.staff));
+		expect(receipt.loans).toHaveLength(1);
+		expect(receipt.loans[0]!.purpose).toBe('founding');
+
+		// Founding identity is compared from the existing receipt fields only
+		// (debit + cashAfter, stores[0].tileId, founding loan) and matches the
+		// two-store setup for the same seed.
+		const twoStore = openSecondHarborStore(createFoundingGame('convenience', SEED).game, SEED);
+		expect(
+			foundingIdentityReasons(
+				harborFoundingIdentity(twoStore.receipt),
+				harborFoundingIdentity(receipt)
+			)
+		).toEqual([]);
+		const identity = harborFoundingIdentity(receipt);
+		expect(
+			foundingIdentityReasons(identity, { ...identity, foundingCash: identity.foundingCash + 1 })
+		).toEqual([
+			`founding cash ${formatMoney(identity.foundingCash + 1)} does not match ${formatMoney(identity.foundingCash)}`
+		]);
+	});
+
+	it('rejects a declared store count that disagrees with the setup', () => {
+		const tooFew = runHarborDiagnosticArm({
+			seed: SEED,
+			arm: 'one',
+			setup: openSecondHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: true,
+			upgradeDay: null
+		});
+		expect(tooFew.status).toBe('invalid');
+		if (tooFew.status === 'invalid') {
+			expect(tooFew.reportsAtFailure).toBe(0);
+			expect(tooFew.reason).toBe('setup produced 2 store(s) and a 2-store receipt, expected 1');
+		}
+
+		const tooMany = runHarborDiagnosticArm({
+			seed: SEED,
+			arm: 'two',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 2,
+			applyTargets: true,
+			upgradeDay: null
+		});
+		expect(tooMany.status).toBe('invalid');
+		if (tooMany.status === 'invalid') {
+			expect(tooMany.reportsAtFailure).toBe(0);
+			expect(tooMany.reason).toBe('setup produced 1 store(s) and a 1-store receipt, expected 2');
+		}
+
+		// The summarizer honours the declared count on forged evidence too.
+		const declaredOne = summarizeHarborDiagnosticArm(noUpgradeArm(SEED), {
+			expectedStoreCount: 1,
+			expectUpgrade: false
+		});
+		expect(declaredOne.invalidReasons).toContain('setup receipt lists 2 store(s), expected 1');
+		expect(declaredOne.invalidReasons).toContain('day-1 state holds 2 store(s), expected 1');
+	});
+
+	it('keeps a required missing upgrade INVALID and rejects a no-upgrade receipt', () => {
+		const unupgraded = noUpgradeArm(SEED);
+
+		const required = summarizeHarborDiagnosticArm(unupgraded, {
+			expectedStoreCount: 2,
+			expectUpgrade: true
+		});
+		expect(required.invalidReasons).toContain('missing upgrade receipt');
+
+		// The same repaired evidence is valid in no-upgrade mode.
+		const noUpgrade = summarizeHarborDiagnosticArm(unupgraded, {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+		expect(noUpgrade.invalidReasons).toEqual([]);
+		expect(noUpgrade.upgrade).toBeUndefined();
+
+		// An unexpected receipt is INVALID through the shared validity helper,
+		// never silently tolerated.
+		const unexpectedReceipt = summarizeHarborDiagnosticArm(
+			{ ...unupgraded, upgrade: cloneCompleteArm(SEED, 'treatment').upgrade },
+			{ expectedStoreCount: 2, expectUpgrade: false }
+		);
+		expect(unexpectedReceipt.invalidReasons).toEqual([]);
+		expect(
+			armValidityReasons(unexpectedReceipt, {
+				role: 'two-store',
+				upgradeDay: null,
+				freeReceiptsInvalid: true,
+				catalogComparable: true
+			})
+		).toContain('two-store arm carries an unexpected upgrade receipt on day 62');
+	});
+
+	it('validates the actual target readback and grants no stock', () => {
+		const opened = openSecondHarborStore(createFoundingGame('convenience', SEED).game, SEED).game;
+		const targeted = applyHarborStockTargets(opened, 2);
+
+		expect(targetStateReasons(opened, targeted)).toEqual([]);
+		// Only the eight pinned target fields moved: stock quantities and the
+		// native health derivation are what the readback claims.
+		for (const store of targeted.stores) {
+			const before = opened.stores.find((candidate) => candidate.id === store.id)!;
+			expect(store.products.map((product) => getStoreProductStock(product))).toEqual(
+				before.products.map((product) => getStoreProductStock(product))
+			);
+			expect(store.stockHealth).toBe(calculateStockHealth(store.products));
+		}
+
+		const firstStoreId = targeted.stores[0]!.id;
+		const wrongTarget = structuredClone(targeted);
+		wrongTarget.stores[0]!.products.find(
+			(product) => product.productId === 'bottled-water'
+		)!.targetStock = 449;
+		expect(targetStateReasons(opened, wrongTarget)).toContain(
+			`target readback for ${firstStoreId}/bottled-water is 450/449, expected 450/450`
+		);
+
+		const wrongHealth = structuredClone(targeted);
+		wrongHealth.stores[0]!.stockHealth += 1;
+		expect(
+			targetStateReasons(opened, wrongHealth).some((reason) => reason.includes('stockHealth'))
+		).toBe(true);
+
+		const granted = structuredClone(targeted);
+		granted.stores[0]!.products[0]!.lots[0]!.quantity += 1;
+		expect(targetStateReasons(opened, granted)).toContain(
+			'target commands changed state outside the pinned target/stockHealth fields'
+		);
+	});
+
+	it('requires strict cash continuity only in no-upgrade mode', () => {
+		const evidence = summarizeHarborDiagnosticArm(noUpgradeArm(SEED), {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+		expect(evidence.reportsComplete).toBe(true);
+		expect(evidence.invalidReasons).toEqual([]);
+		expect(evidence.operatingCashFlowDays31To60).toBe(
+			noUpgradeArm(SEED)
+				.game.reports.filter((report) => report.day >= 31 && report.day <= 60)
+				.reduce((total, report) => total + report.operatingCashFlow, 0)
+		);
+		expect(evidence.totalOperatingCashFlow).toBe(
+			noUpgradeArm(SEED).game.reports.reduce((total, report) => total + report.operatingCashFlow, 0)
+		);
+		expect(evidence.totalFinancingCashFlow).toBe(
+			noUpgradeArm(SEED).game.reports.reduce((total, report) => total + report.financingCashFlow, 0)
+		);
+
+		const setupCashAfter = noUpgradeArm(SEED).setup.cashAfter;
+		const brokenFirst = noUpgradeArm(SEED);
+		brokenFirst.game.reports[0]!.cashBefore += 1;
+		expect(
+			summarizeHarborDiagnosticArm(brokenFirst, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`cash continuity: setup cashAfter ${formatMoney(setupCashAfter)} does not match report 1 cashBefore ${formatMoney(brokenFirst.game.reports[0]!.cashBefore)}`
+		);
+
+		const brokenDay = noUpgradeArm(SEED);
+		const report40 = brokenDay.game.reports.find((report) => report.day === 40)!;
+		const report39 = brokenDay.game.reports.find((report) => report.day === 39)!;
+		report40.cashBefore += 1;
+		expect(
+			summarizeHarborDiagnosticArm(brokenDay, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`cash continuity: report 40 cashBefore ${formatMoney(report40.cashBefore)} does not match report 39 cashAfter ${formatMoney(report39.cashAfter)}`
+		);
+
+		const brokenFinal = noUpgradeArm(SEED);
+		brokenFinal.game.cash += 1;
+		const report63 = brokenFinal.game.reports.find((report) => report.day === 63)!;
+		expect(
+			summarizeHarborDiagnosticArm(brokenFinal, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`cash continuity: final state cash ${formatMoney(brokenFinal.game.cash)} does not match report 63 cashAfter ${formatMoney(report63.cashAfter)}`
+		);
+
+		// Historical mode keeps its upgrade boundary checks and accepts the
+		// legitimate day-62 cash step instead of flagging continuity.
+		expect(
+			summarizeHarborDiagnosticArm(cloneCompleteArm(SEED, 'treatment'), {
+				expectedStoreCount: 2,
+				expectUpgrade: true
+			}).invalidReasons
+		).toEqual([]);
 	});
 });

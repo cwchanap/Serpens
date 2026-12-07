@@ -13,8 +13,12 @@
  * native reports and receipts, `harborSelfFundingVerdict`/`judgeHarborSelfFunding`
  * decide PASS/NO-GO/INVALID against the matched control, and
  * `formatHarborSelfFundingTable` renders the deterministic Markdown table.
- * Importing the module runs nothing and prints nothing; only direct
- * execution (`bun tests/balance/harborSelfFunding.ts`) runs the fixed matrix.
+ * The same scaffolding is the shared HPA-1091 core: a one-store setup,
+ * count-parameterized targets/invariants, the generic
+ * `runHarborDiagnosticArm`/`summarizeHarborDiagnosticArm` pair (optional
+ * upgrade) and the target/day-1/cash-continuity readbacks. Importing the
+ * module runs nothing and prints nothing; only direct execution
+ * (`bun tests/balance/harborSelfFunding.ts`) runs the fixed matrix.
  */
 
 import { pathToFileURL } from 'node:url';
@@ -23,7 +27,7 @@ import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '
 import { getStoreUpgradeCost } from '$lib/game/leveling';
 import { calculateStockHealth, createStoreProduct, getStoreProductStock } from '$lib/game/stock';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
-import type { GameState, ProductId, Store } from '$lib/game/types';
+import type { DailyReport, GameState, ProductId, Store } from '$lib/game/types';
 import { applyGameCommand } from '$lib/scenarios/runtime';
 import {
 	bestExpansionCandidate,
@@ -163,6 +167,37 @@ function harborTargetFor(productId: ProductId): number {
 	return productId === HARBOR_WATER_PRODUCT_ID ? HARBOR_WATER_TARGET : HARBOR_SNACKS_TARGET;
 }
 
+/** Local typed action ledger for the setup staffing playbook (state is re-verified). */
+function harborSetupLedger(seed: number, game: GameState): BotLedger {
+	return {
+		seed,
+		archetypeId: HARBOR_ARCHETYPE_ID,
+		bot: 'idle',
+		foundingTileId: game.stores[0]!.tileId,
+		foundingCash: game.cash,
+		openings: [],
+		actions: []
+	};
+}
+
+/**
+ * Run the existing staffing playbook over every store and require full role
+ * coverage. The playbook only records into a local typed ledger; coverage is
+ * verified against the resulting native state, so an idempotent no-op is fine.
+ */
+function staffHarborStores(game: GameState, seed: number): GameState {
+	const staffed = runStaffingPlaybook(game, harborSetupLedger(seed, game), game.day);
+	for (const store of sortStoresById(staffed.stores)) {
+		const summary = summarizeStoreStaffing(staffed, store);
+		if (summary.shortage.manager > 0 || summary.shortage.general > 0) {
+			throw new Error(
+				`store ${store.id} not fully staffed after playbook (manager shortage ${summary.shortage.manager}, general shortage ${summary.shortage.general})`
+			);
+		}
+	}
+	return staffed;
+}
+
 /**
  * Consume a native founded game at day 1: open the best legal Harbor City
  * expansion tile cash-only, then run the existing staffing playbook over both
@@ -203,39 +238,43 @@ export function openSecondHarborStore(
 	if (!opened.changed) {
 		throw new Error(`openStore on tile ${candidate.tile.id} did not change the game`);
 	}
-	// Local typed action ledger: the staffing playbook only records into it;
-	// full coverage is verified against the resulting state below.
-	const ledger: BotLedger = {
-		seed,
-		archetypeId: HARBOR_ARCHETYPE_ID,
-		bot: 'idle',
-		foundingTileId: game.stores[0]!.tileId,
-		foundingCash: game.cash,
-		openings: [],
-		actions: []
-	};
-	const staffed = runStaffingPlaybook(opened.game, ledger, game.day);
-	for (const store of sortStoresById(staffed.stores)) {
-		const summary = summarizeStoreStaffing(staffed, store);
-		if (summary.shortage.manager > 0 || summary.shortage.general > 0) {
-			throw new Error(
-				`store ${store.id} not fully staffed after playbook (manager shortage ${summary.shortage.manager}, general shortage ${summary.shortage.general})`
-			);
-		}
-	}
-	assertPostSetupInvariants(staffed);
+	const staffed = staffHarborStores(opened.game, seed);
+	assertPostSetupInvariants(staffed, 2);
 	return { game: staffed, receipt: buildSetupReceipt(cashBefore, staffed) };
 }
 
-function assertPostSetupInvariants(game: GameState): void {
+/**
+ * Single-store day-1 setup: the native founding store only, staffed through the
+ * existing staffing playbook (idempotent when founding staff already covers
+ * it). Mirrors `openSecondHarborStore`'s receipt contract; nothing is opened.
+ */
+export function setupSingleHarborStore(
+	game: GameState,
+	seed: number
+): { game: GameState; receipt: SetupReceipt } {
+	if (game.day !== 1) {
+		throw new Error(`setup expects a day-1 founded game, got day ${game.day}`);
+	}
+	if (game.stores.length !== 1) {
+		throw new Error(`setup expects the single founding store, got ${game.stores.length} stores`);
+	}
+	const cashBefore = game.cash;
+	const staffed = staffHarborStores(game, seed);
+	assertPostSetupInvariants(staffed, 1);
+	return { game: staffed, receipt: buildSetupReceipt(cashBefore, staffed) };
+}
+
+function assertPostSetupInvariants(game: GameState, expectedStoreCount: 1 | 2 = 2): void {
 	if (game.day !== 1) {
 		throw new Error(`setup advanced the day to ${game.day}`);
 	}
 	if (game.reports.length !== 0) {
 		throw new Error(`setup produced ${game.reports.length} reports`);
 	}
-	if (game.stores.length !== 2) {
-		throw new Error(`setup expected exactly 2 stores, got ${game.stores.length}`);
+	if (game.stores.length !== expectedStoreCount) {
+		throw new Error(
+			`setup expected exactly ${expectedStoreCount} stores, got ${game.stores.length}`
+		);
 	}
 	const tileIds = new Set<string>();
 	for (const store of game.stores) {
@@ -274,7 +313,7 @@ function assertPostSetupInvariants(game: GameState): void {
 	}
 }
 
-function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
+export function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
 	return {
 		day: game.day,
 		debit: cashBefore - game.cash,
@@ -312,13 +351,71 @@ function buildSetupReceipt(cashBefore: number, game: GameState): SetupReceipt {
 }
 
 /**
- * Treatment-only inventory protocol: raise bottled-water and snacks to
- * 450/400 (reorder threshold = target) in both Harbor stores, preserving all
+ * Founding identity a setup receipt preserves: founding cash (`debit +
+ * cashAfter`), the founding store's tile, and the founding loan's identity and
+ * original principal. Expansion legitimately changes staffing, lots, cash and
+ * RNG, so only this face is compared across arms — never a repeated
+ * determinism preflight or matching staff.
+ */
+export interface HarborFoundingIdentity {
+	foundingCash: number;
+	foundingTileId: string;
+	foundingLoan: { id: string; originalPrincipal: number } | null;
+}
+
+export function harborFoundingIdentity(receipt: SetupReceipt): HarborFoundingIdentity {
+	const loan = receipt.loans[0];
+	return {
+		foundingCash: receipt.cashAfter + receipt.debit,
+		foundingTileId: receipt.stores[0]?.tileId ?? '',
+		foundingLoan: loan ? { id: loan.id, originalPrincipal: loan.originalPrincipal } : null
+	};
+}
+
+/** Actual founding receipt fields against the expected founding identity, in order. */
+export function foundingIdentityReasons(
+	expected: HarborFoundingIdentity,
+	actual: HarborFoundingIdentity
+): string[] {
+	const reasons: string[] = [];
+	if (actual.foundingCash !== expected.foundingCash) {
+		reasons.push(
+			`founding cash ${formatMoney(actual.foundingCash)} does not match ${formatMoney(expected.foundingCash)}`
+		);
+	}
+	if (actual.foundingTileId !== expected.foundingTileId) {
+		reasons.push(
+			`founding tile ${actual.foundingTileId} does not match ${expected.foundingTileId}`
+		);
+	}
+	if (actual.foundingLoan?.id !== expected.foundingLoan?.id) {
+		reasons.push(
+			`founding loan ${actual.foundingLoan?.id ?? 'none'} does not match ${expected.foundingLoan?.id ?? 'none'}`
+		);
+	} else if (
+		actual.foundingLoan &&
+		expected.foundingLoan &&
+		actual.foundingLoan.originalPrincipal !== expected.foundingLoan.originalPrincipal
+	) {
+		reasons.push(
+			`founding loan ${actual.foundingLoan.id} original principal ${formatMoney(actual.foundingLoan.originalPrincipal)} does not match ${formatMoney(expected.foundingLoan.originalPrincipal)}`
+		);
+	}
+	return reasons;
+}
+
+/**
+ * Paid-target protocol: raise bottled-water and snacks to 450/400 (reorder
+ * threshold = target) in the declared number of Harbor stores, preserving all
  * other state. Throws if any native command is not applied and effective.
  */
-export function applyHarborStockTargets(game: GameState): GameState {
-	if (game.stores.length !== 2) {
-		throw new Error(`stock targets expect the two Harbor stores, got ${game.stores.length}`);
+export function applyHarborStockTargets(game: GameState, expectedStoreCount: 1 | 2 = 2): GameState {
+	if (game.stores.length !== expectedStoreCount) {
+		throw new Error(
+			expectedStoreCount === 2
+				? `stock targets expect the two Harbor stores, got ${game.stores.length}`
+				: `stock targets expect ${expectedStoreCount} Harbor store, got ${game.stores.length}`
+		);
 	}
 	let next = game;
 	for (const store of sortStoresById(next.stores)) {
@@ -419,27 +516,70 @@ function upgradeFoundingStore(state: GameState): { game: GameState; receipt: Upg
 }
 
 /** Narrow seam for failure injection: the day-1 setup a run/matrix consumes. */
-type HarborSetup = typeof openSecondHarborStore;
+export type HarborSetup = typeof openSecondHarborStore;
+
+/** Complete arm of any fixed diagnostic matrix. `upgrade` stays optional: the no-upgrade protocol never issues one. */
+export interface HarborDiagnosticCompleteArm<TArm extends string> {
+	status: 'complete';
+	seed: number;
+	arm: TArm;
+	game: GameState;
+	setup: SetupReceipt;
+	/** Day-1 state captured by the arm's own hook (post-setup, post-targets when applied). */
+	day1: GameState;
+	targets?: TargetsReceipt;
+	upgrade?: UpgradeReceipt;
+}
+
+/** Invalid arm of any fixed diagnostic matrix, carrying the reports closed at failure. */
+export interface HarborDiagnosticInvalidArm<TArm extends string> {
+	status: 'invalid';
+	seed: number;
+	arm: TArm;
+	reason: string;
+	reportsAtFailure: number | null;
+}
+
+export type HarborDiagnosticArmResult<TArm extends string> =
+	| HarborDiagnosticCompleteArm<TArm>
+	| HarborDiagnosticInvalidArm<TArm>;
+
+export interface HarborDiagnosticArmOptions<TArm extends string> {
+	seed: number;
+	arm: TArm;
+	/** Day-1 setup over the founded game (one or two stores). */
+	setup: HarborSetup;
+	/** Declared post-setup store count: 1 (founding only) or 2 (founding plus the opened second store). */
+	expectedStoreCount: 1 | 2;
+	/** Apply the paid water 450 / snacks 400 targets to every declared store after setup. */
+	applyTargets: boolean;
+	/** Day the founding-store upgrade runs, or null for a never-upgraded arm. */
+	upgradeDay: 62 | null;
+	/**
+	 * Optional pre-tick seam for the historical matched-start pair harness:
+	 * receives each staged day-1 state before the first tick and may throw a
+	 * `HarborIntegrityError` to invalidate the arm with zero ticks.
+	 */
+	checkStartState?: (stage: 'post-setup' | 'post-targets', state: GameState) => void;
+}
 
 /**
- * One fixed native run: `runBot('idle', 'convenience', seed, 63, onDay)` —
- * day 1 runs the setup helper (plus the treatment targets), validates the
- * resulting states against the optional `expected` matched-start snapshots
- * (hook runs before `advanceDay`, so a mismatch fails the arm with zero
- * ticks), and captures the post-setup day-1 snapshot; day 62 issues the
- * founding-store upgrade unconditionally. A thrown setup/integrity failure is
- * caught and returned as `{ status: 'invalid', reason, reportsAtFailure }`;
- * `reportsAtFailure` is `null` only when no count was captured (the post-run
- * missing-hook guard does capture one). The `setup` parameter is a narrow
- * test seam (defaults to the real helper); the `expected` parameter is the
- * preflight seam the matrix hands in; no other injection exists.
+ * One fixed native run shared by every diagnostic arm:
+ * `runBot('idle', 'convenience', seed, 63, onDay)` — day 1 runs the declared
+ * setup, guards the declared store count, applies the paid targets when the
+ * arm's policy says so and validates their actual readback, then captures the
+ * day-1 snapshot; `upgradeDay` issues the founding-store upgrade (never when
+ * null). A thrown setup/integrity failure is caught and returned as
+ * `{ status: 'invalid', reason, reportsAtFailure }`; `reportsAtFailure` is
+ * `null` only when no count was captured (the post-run missing-hook guard does
+ * capture one). Hook failures land before `advanceDay`, so a day-1 defect
+ * fails with zero ticks.
  */
-export function runHarborSelfFundingArm(
-	seed: number,
-	arm: HarborArm,
-	setup: HarborSetup = openSecondHarborStore,
-	expected?: MatchedStartPreflight
-): ArmResult {
+export function runHarborDiagnosticArm<TArm extends string>(
+	options: HarborDiagnosticArmOptions<TArm>
+): HarborDiagnosticArmResult<TArm> {
+	const { seed, arm, setup, expectedStoreCount, applyTargets, upgradeDay, checkStartState } =
+		options;
 	try {
 		let setupReceipt: SetupReceipt | undefined;
 		let day1: GameState | undefined;
@@ -450,23 +590,35 @@ export function runHarborSelfFundingArm(
 				if (day === 1) {
 					const opened = setup(state, seed);
 					setupReceipt = opened.receipt;
-					let staged = opened.game;
-					// Pre-tick integrity: both arms' post-setup state must equal the
-					// expected control snapshot; the throw lands before advanceDay.
-					if (expected) {
-						assertHookStateMatches(seed, arm, 'post-setup', staged, expected.control);
+					if (
+						opened.game.stores.length !== expectedStoreCount ||
+						opened.receipt.stores.length !== expectedStoreCount
+					) {
+						throw new HarborIntegrityError(
+							`setup produced ${opened.game.stores.length} store(s) and a ${opened.receipt.stores.length}-store receipt, expected ${expectedStoreCount}`,
+							state.reports.length
+						);
 					}
-					if (arm === 'treatment') {
-						staged = applyHarborStockTargets(staged);
-						targets = buildTargetsReceipt(staged);
-						if (expected) {
-							assertHookStateMatches(seed, arm, 'post-targets', staged, expected.treatment);
+					let staged = opened.game;
+					// Pre-tick integrity (historical pair harness): the staged state
+					// must equal its expected snapshot; the throw lands before advanceDay.
+					checkStartState?.('post-setup', staged);
+					if (applyTargets) {
+						const preTargets = staged;
+						staged = applyHarborStockTargets(staged, expectedStoreCount);
+						// The TargetsReceipt echoes constants; only the post-command
+						// state proves the targets (and nothing else) changed.
+						const targetReasons = targetStateReasons(preTargets, staged);
+						if (targetReasons.length > 0) {
+							throw new HarborIntegrityError(targetReasons[0]!, state.reports.length);
 						}
+						targets = buildTargetsReceipt(staged);
+						checkStartState?.('post-targets', staged);
 					}
 					day1 = staged;
 					return staged;
 				}
-				if (day === HARBOR_UPGRADE_DAY) {
+				if (upgradeDay !== null && day === upgradeDay) {
 					const attempt = upgradeFoundingStore(state);
 					upgrade = attempt.receipt;
 					return attempt.game;
@@ -482,9 +634,11 @@ export function runHarborSelfFundingArm(
 				);
 			}
 		});
-		if (!setupReceipt || !day1 || !upgrade) {
+		if (!setupReceipt || !day1 || (upgradeDay !== null && !upgrade)) {
 			throw new HarborIntegrityError(
-				'day-1 setup or day-62 upgrade hook did not run',
+				upgradeDay === null
+					? 'day-1 setup hook did not run'
+					: 'day-1 setup or day-62 upgrade hook did not run',
 				game.reports.length
 			);
 		}
@@ -496,7 +650,7 @@ export function runHarborSelfFundingArm(
 			setup: setupReceipt,
 			day1,
 			...(targets ? { targets } : {}),
-			upgrade
+			...(upgrade ? { upgrade } : {})
 		};
 	} catch (error) {
 		return {
@@ -507,6 +661,50 @@ export function runHarborSelfFundingArm(
 			reportsAtFailure: error instanceof HarborIntegrityError ? error.reportsAtFailure : null
 		};
 	}
+}
+
+/**
+ * Historical HPA-1147 wrapper: two stores, treatment-only targets, the
+ * unconditional day-62 upgrade, and the optional positional matched-start
+ * preflight seam. The historical contracts stay non-optional: a complete arm
+ * always carries its upgrade receipt (a missing hook is invalid evidence).
+ */
+export function runHarborSelfFundingArm(
+	seed: number,
+	arm: HarborArm,
+	setup: HarborSetup = openSecondHarborStore,
+	expected?: MatchedStartPreflight
+): ArmResult {
+	const result = runHarborDiagnosticArm<HarborArm>({
+		seed,
+		arm,
+		setup,
+		expectedStoreCount: 2,
+		applyTargets: arm === 'treatment',
+		upgradeDay: HARBOR_UPGRADE_DAY,
+		checkStartState: expected
+			? (stage, state) =>
+					assertHookStateMatches(
+						seed,
+						arm,
+						stage,
+						state,
+						stage === 'post-targets' ? expected.treatment : expected.control
+					)
+			: undefined
+	});
+	if (result.status === 'invalid') return result;
+	if (!result.upgrade) {
+		// Unreachable with a non-null upgrade schedule (the core already returns
+		// invalid); narrows the core's optional receipt for the historical type.
+		return invalidArm(
+			seed,
+			arm,
+			'day-1 setup or day-62 upgrade hook did not run',
+			result.game.reports.length
+		);
+	}
+	return { ...result, upgrade: result.upgrade };
 }
 
 /**
@@ -582,14 +780,67 @@ function nativeParDefault(productId: ProductId) {
 	return createStoreProduct(productId);
 }
 
-function nativeStockHealthReason(armName: string, arm: GameState): string | null {
-	for (const store of arm.stores) {
+function stockHealthReasons(state: GameState): string[] {
+	const reasons: string[] = [];
+	for (const store of state.stores) {
 		const expectedHealth = calculateStockHealth(store.products);
 		if (store.stockHealth !== expectedHealth) {
-			return `arm ${armName} store ${store.id} stockHealth ${store.stockHealth} does not equal calculateStockHealth (${expectedHealth})`;
+			reasons.push(
+				`store ${store.id} stockHealth ${store.stockHealth} does not equal calculateStockHealth (${expectedHealth})`
+			);
 		}
 	}
-	return null;
+	return reasons;
+}
+
+function nativeStockHealthReason(armName: string, arm: GameState): string | null {
+	const [reason] = stockHealthReasons(arm);
+	return reason ? `arm ${armName} ${reason}` : null;
+}
+
+/**
+ * A copy of the state with only the fields the pinned target protocol may
+ * change flattened to constants: the eight pinned target fields and derived
+ * `stockHealth`.
+ */
+function stripPinnedTargetState(state: GameState): GameState {
+	const stripped = structuredClone(state);
+	for (const store of stripped.stores) {
+		store.stockHealth = 0;
+		for (const product of store.products) {
+			if (!isPinnedTargetProduct(product.productId)) continue;
+			product.reorderThreshold = 0;
+			product.targetStock = 0;
+		}
+	}
+	return stripped;
+}
+
+/**
+ * Day-1 target-command readback for every arm that applies the paid targets:
+ * the ACTUAL post-command state must carry the pinned water 450 / snacks 400
+ * targets in every store, `stockHealth` must equal the native derivation, and
+ * nothing outside the eight target fields and derived health may change (so a
+ * grant or any other side effect is caught).
+ */
+export function targetStateReasons(before: GameState, after: GameState): string[] {
+	const reasons: string[] = [];
+	for (const store of sortStoresById(after.stores)) {
+		for (const product of store.products) {
+			if (!isPinnedTargetProduct(product.productId)) continue;
+			const target = harborTargetFor(product.productId);
+			if (product.reorderThreshold !== target || product.targetStock !== target) {
+				reasons.push(
+					`target readback for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+				);
+			}
+		}
+	}
+	reasons.push(...stockHealthReasons(after));
+	if (!isDeepStrictEqual(stripPinnedTargetState(before), stripPinnedTargetState(after))) {
+		reasons.push('target commands changed state outside the pinned target/stockHealth fields');
+	}
+	return reasons;
 }
 
 /**
@@ -640,18 +891,8 @@ function matchedStartStateReasons(control: GameState, treatment: GameState): str
 	}
 	// Outside the ten pinned fields the arms must be identical: overwrite
 	// those fields with a constant on clones of both and deep-compare.
-	const strippedControl = structuredClone(control);
-	const strippedTreatment = structuredClone(treatment);
-	for (const arm of [strippedControl, strippedTreatment]) {
-		for (const store of arm.stores) {
-			store.stockHealth = 0;
-			for (const product of store.products) {
-				if (!isPinnedTargetProduct(product.productId)) continue;
-				product.reorderThreshold = 0;
-				product.targetStock = 0;
-			}
-		}
-	}
+	const strippedControl = stripPinnedTargetState(control);
+	const strippedTreatment = stripPinnedTargetState(treatment);
 	if (!isDeepStrictEqual(strippedControl, strippedTreatment)) {
 		reasons.push('matched-start arms differ outside the pinned target/stockHealth fields');
 	}
@@ -1035,40 +1276,159 @@ function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean
 }
 
 /**
+ * Completed day-1 snapshot against the setup receipt it claims: cash, store
+ * identities and opening lots, the pinned targets actually read back on every
+ * store, and native `stockHealth`. The TargetsReceipt echoes constants, so
+ * only this state comparison proves the targets landed.
+ */
+function day1SnapshotReasons(
+	setup: SetupReceipt | undefined,
+	day1: GameState | undefined,
+	expectedStoreCount: 1 | 2
+): string[] {
+	if (!setup || !day1) return [];
+	const reasons: string[] = [];
+	if (day1.stores.length !== expectedStoreCount) {
+		reasons.push(
+			`day-1 state holds ${day1.stores.length} store(s), expected ${expectedStoreCount}`
+		);
+	}
+	if (day1.cash !== setup.cashAfter) {
+		reasons.push(
+			`day-1 cash ${formatMoney(day1.cash)} does not match setup cashAfter ${formatMoney(setup.cashAfter)}`
+		);
+	}
+	const day1Ids = sortStoresById(day1.stores).map((store) => store.id);
+	const setupIds = setup.stores.map((store) => store.id);
+	if (!isDeepStrictEqual(day1Ids, setupIds)) {
+		reasons.push(
+			`day-1 store ids [${day1Ids.join(', ')}] do not match setup receipt [${setupIds.join(', ')}]`
+		);
+	}
+	for (const storeReceipt of setup.stores) {
+		const store = day1.stores.find((candidate) => candidate.id === storeReceipt.id);
+		if (!store) {
+			reasons.push(`day-1 state is missing setup store ${storeReceipt.id}`);
+			continue;
+		}
+		for (const lot of storeReceipt.openingLots) {
+			const product = store.products.find((candidate) => candidate.productId === lot.productId);
+			if (!product) {
+				reasons.push(`day-1 store ${store.id} is missing setup SKU ${lot.productId}`);
+				continue;
+			}
+			const stock = getStoreProductStock(product);
+			if (stock !== lot.quantity) {
+				reasons.push(
+					`day-1 store ${store.id} ${lot.productId} stock ${stock} does not match the setup receipt lot ${lot.quantity}`
+				);
+			}
+		}
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const product = store.products.find((candidate) => candidate.productId === productId);
+			if (!product) continue;
+			const target = harborTargetFor(productId);
+			if (product.reorderThreshold !== target || product.targetStock !== target) {
+				reasons.push(
+					`day-1 target for ${store.id}/${productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+				);
+			}
+		}
+	}
+	reasons.push(...stockHealthReasons(day1));
+	return reasons;
+}
+
+/**
+ * Strict no-upgrade cash continuity: setup close feeds report 1, every close
+ * feeds the next report's pre-finance boundary, and the final state cash is
+ * the last close. Historical arms keep their day-61/62 upgrade boundary checks
+ * instead, because an upgrade legitimately changes cash between reports.
+ */
+function cashContinuityReasons(
+	setup: SetupReceipt | undefined,
+	result: GameState,
+	reports: DailyReport[]
+): string[] {
+	const reasons: string[] = [];
+	const first = reports[0];
+	if (setup && first && first.cashBefore !== setup.cashAfter) {
+		reasons.push(
+			`cash continuity: setup cashAfter ${formatMoney(setup.cashAfter)} does not match report ${first.day} cashBefore ${formatMoney(first.cashBefore)}`
+		);
+	}
+	for (let index = 1; index < reports.length; index += 1) {
+		const previous = reports[index - 1]!;
+		const current = reports[index]!;
+		if (current.cashBefore !== previous.cashAfter) {
+			reasons.push(
+				`cash continuity: report ${current.day} cashBefore ${formatMoney(current.cashBefore)} does not match report ${previous.day} cashAfter ${formatMoney(previous.cashAfter)}`
+			);
+		}
+	}
+	const last = reports.at(-1);
+	if (last && result.cash !== last.cashAfter) {
+		reasons.push(
+			`cash continuity: final state cash ${formatMoney(result.cash)} does not match report ${last.day} cashAfter ${formatMoney(last.cashAfter)}`
+		);
+	}
+	return reasons;
+}
+
+/** Mode options: declared store count, and whether the protocol issues a day-62 upgrade. */
+export interface HarborDiagnosticSummaryOptions {
+	/** Declared post-setup store count: 1 (founding only) or 2 (founding plus the opened second store). */
+	expectedStoreCount: 1 | 2;
+	/**
+	 * True for the historical HPA-1147 protocol: a required upgrade receipt
+	 * with its day-61/62 cash boundary checks. False for HPA-1091: no upgrade
+	 * (an unexpected receipt is INVALID through the shared validity helper) and
+	 * strict setup-to-final cash continuity instead.
+	 */
+	expectUpgrade: boolean;
+}
+
+/**
  * Read one completed arm in ONE pass over its native reports (plus the
  * setup/upgrade receipts): completeness, checkpoints, cash boundaries,
- * payroll, repayment deltas, borrow/refinance sums, import receipts, the four
- * pinned per-pair paid-stock bounds and the upgrade receipt. No `measureRun`,
- * no second ledger, no per-debit ordering — report fields and native finance
+ * payroll, repayment deltas, borrow/refinance sums, import receipts, the
+ * declared store count's pinned per-pair paid-stock bounds, month-two/full-run
+ * operating and financing cash flow, and the upgrade receipt. No `measureRun`,
+ * no second ledger, no redundant summation — report fields and native finance
  * helpers only.
  */
-export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
+export function summarizeHarborDiagnosticArm<TArm extends string>(
+	result: HarborDiagnosticCompleteArm<TArm>,
+	options: HarborDiagnosticSummaryOptions
+): BaseArmEvidence {
+	const { expectedStoreCount, expectUpgrade } = options;
 	const reports = result.game.reports;
 	const invalidReasons: string[] = [];
-	// Runtime presence guard: the complete variant types both receipts as
-	// required, so only a forged/mutated object can lack one. Record invalid
-	// evidence instead of dereferencing into a throw.
+	// Runtime presence guards: only a forged/mutated object can lack these.
+	// Record invalid evidence instead of dereferencing into a throw.
 	const setup = result.setup as SetupReceipt | undefined;
 	const upgrade = result.upgrade as UpgradeReceipt | undefined;
 	const day1: GameState | undefined = result.day1;
 	if (!setup) invalidReasons.push('missing setup receipt');
-	if (!upgrade) invalidReasons.push('missing upgrade receipt');
+	if (expectUpgrade && !upgrade) invalidReasons.push('missing upgrade receipt');
 	if (!day1) invalidReasons.push('missing day-1 snapshot');
 	const setupStores = setup?.stores ?? [];
-	// The pinned bounds need exactly two DISTINCT store receipts: duplicate
-	// rows would collapse the four (store, SKU) keys into fewer.
+	// The pinned bounds need exactly the declared count of DISTINCT store
+	// receipts: duplicate rows would collapse the declared (store, SKU) keys.
 	if (setup) {
-		if (setupStores.length !== 2) {
-			invalidReasons.push(`setup receipt lists ${setupStores.length} store(s), expected 2`);
+		if (setupStores.length !== expectedStoreCount) {
+			invalidReasons.push(
+				`setup receipt lists ${setupStores.length} store(s), expected ${expectedStoreCount}`
+			);
 		}
 		const storeIds = setupStores.map((store) => store.id);
-		if (new Set(storeIds).size !== 2) {
+		if (new Set(storeIds).size !== expectedStoreCount) {
 			invalidReasons.push(
-				`setup receipt does not carry two distinct store ids: [${storeIds.join(', ')}]`
+				`setup receipt does not carry ${expectedStoreCount === 2 ? 'two' : expectedStoreCount} distinct store ids: [${storeIds.join(', ')}]`
 			);
 		}
 	}
-	// The pinned four: each setup store × {water, snacks}, keyed by the store
+	// The pinned pairs: each setup store × {water, snacks}, keyed by the store
 	// ids and opening lots recorded in the setup receipt. A missing opening
 	// lot is invalid evidence — never a substituted zero that would inflate
 	// the paid-sales bound.
@@ -1123,6 +1483,9 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	let newPrincipalBorrowed = 0;
 	let refinancedPrincipal = 0;
 	let operatingIncomeDays31To60 = 0;
+	let operatingCashFlowDays31To60 = 0;
+	let totalOperatingCashFlow = 0;
+	let totalFinancingCashFlow = 0;
 	let totalImportSpend = 0;
 	let firstPaidOrder: HarborFirstPaidOrder | null = null;
 	let unexpectedFreeReceipts = 0;
@@ -1155,8 +1518,11 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		);
 		newPrincipalBorrowed += report.principalBorrowed;
 		refinancedPrincipal += report.refinancedPrincipal;
+		totalOperatingCashFlow += report.operatingCashFlow;
+		totalFinancingCashFlow += report.financingCashFlow;
 		if (report.day >= 31 && report.day <= 60) {
 			operatingIncomeDays31To60 += report.operatingIncome;
+			operatingCashFlowDays31To60 += report.operatingCashFlow;
 		}
 		totalImportSpend += report.importSpend;
 		for (const storeReport of report.storeReports) {
@@ -1205,7 +1571,7 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 			}
 		}
 	}
-	if (upgrade) {
+	if (expectUpgrade && upgrade) {
 		const report61 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY - 1);
 		const report62 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY);
 		if (report61 && upgrade.cashBefore !== report61.cashAfter) {
@@ -1284,6 +1650,14 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 	}
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
+	if (!expectUpgrade) {
+		// HPA-1091: no discretionary action may move cash between setup and the
+		// first close, between closes, or between the last close and the state.
+		// Every no-upgrade arm applies the paid targets, so the day-1 snapshot
+		// is read back against them here as well.
+		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount));
+		invalidReasons.push(...cashContinuityReasons(setup, result.game, reports));
+	}
 	return {
 		reportsComplete,
 		cashAt,
@@ -1305,6 +1679,9 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		newPrincipalBorrowed,
 		refinancedPrincipal,
 		operatingIncomeDays31To60,
+		operatingCashFlowDays31To60,
+		totalOperatingCashFlow,
+		totalFinancingCashFlow,
 		totalImportSpend,
 		firstPaidOrder,
 		paidStockSalesBounds,
@@ -1315,6 +1692,20 @@ export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
 		upgrade: result.upgrade,
 		debtAdjustedCashAt63: cash63 === null ? null : cash63 - getTotalAmountDue(result.game)
 	};
+}
+
+/**
+ * Historical HPA-1147 wrapper: the fixed two-store count, the required day-62
+ * upgrade receipt and its unchanged upgrade boundary checks. The required
+ * upgrade stays non-optional in the exported evidence contract; a missing one
+ * is `missing upgrade receipt` invalid evidence, never a substituted receipt.
+ */
+export function summarizeHarborArm(result: HarborCompleteArm): ArmEvidence {
+	const evidence = summarizeHarborDiagnosticArm(result, {
+		expectedStoreCount: 2,
+		expectUpgrade: true
+	});
+	return { ...evidence, upgrade: evidence.upgrade as UpgradeReceipt };
 }
 
 /**
