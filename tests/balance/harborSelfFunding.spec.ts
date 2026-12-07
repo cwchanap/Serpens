@@ -225,6 +225,27 @@ describe('HPA-1147 Harbor self-funding fixed run', () => {
 		}
 	});
 
+	it('keeps the historical matched-start reason for a wrong-store-count setup', () => {
+		const seed = HARBOR_SEEDS[0];
+		const control = realMatrix().find((result) => result.seed === seed && result.arm === 'control');
+		expect(control?.status).toBe('complete');
+		if (control?.status !== 'complete') return;
+
+		// A one-store result through the historical seam: the matched-start hook
+		// fires before the no-upgrade count guard, so the historical rejection
+		// reason and order are preserved.
+		const result = runHarborSelfFundingArm(seed, 'control', setupSingleHarborStore, {
+			control: control.day1,
+			treatment: control.day1
+		});
+
+		expect(result.status).toBe('invalid');
+		if (result.status !== 'invalid') return;
+		expect(result.reason).toContain('post-setup state diverges from the matched-start expectation');
+		expect(result.reason).not.toContain('setup produced');
+		expect(result.reportsAtFailure).toBe(0);
+	});
+
 	it('fails the seed gate when a control reorder field is not at native Par defaults', () => {
 		const seed = HARBOR_SEEDS[0];
 		let mutatedStoreId = '';
@@ -1688,6 +1709,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 
 	it('maps the verdict to the CLI exit code', () => {
 		expect(exitCodeFor('PASS')).toBe(0);
+		expect(exitCodeFor('GO')).toBe(0);
 		expect(exitCodeFor('NO-GO')).toBe(0);
 		expect(exitCodeFor('INVALID')).toBe(1);
 	});

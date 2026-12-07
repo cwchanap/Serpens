@@ -567,10 +567,11 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
 /**
  * One fixed native run shared by every diagnostic arm:
  * `runBot('idle', 'convenience', seed, 63, onDay)` — day 1 runs the declared
- * setup, guards the declared store count, applies the paid targets when the
- * arm's policy says so and validates their actual readback, then captures the
- * day-1 snapshot; `upgradeDay` issues the founding-store upgrade (never when
- * null). A thrown setup/integrity failure is caught and returned as
+ * setup (guarding the declared store count on the no-upgrade protocol), applies
+ * the paid targets when the arm's policy says so and validates their actual
+ * readback, then captures the day-1 snapshot; `upgradeDay` issues the
+ * founding-store upgrade (never when null). A thrown setup/integrity failure
+ * is caught and returned as
  * `{ status: 'invalid', reason, reportsAtFailure }`; `reportsAtFailure` is
  * `null` only when no count was captured (the post-run missing-hook guard does
  * capture one). Hook failures land before `advanceDay`, so a day-1 defect
@@ -591,9 +592,12 @@ export function runHarborDiagnosticArm<TArm extends string>(
 				if (day === 1) {
 					const opened = setup(state, seed);
 					setupReceipt = opened.receipt;
+					// The count guard belongs to the no-upgrade protocol: the historical
+					// pair harness keeps its matched-start rejection order.
 					if (
-						opened.game.stores.length !== expectedStoreCount ||
-						opened.receipt.stores.length !== expectedStoreCount
+						upgradeDay === null &&
+						(opened.game.stores.length !== expectedStoreCount ||
+							opened.receipt.stores.length !== expectedStoreCount)
 					) {
 						throw new HarborIntegrityError(
 							`setup produced ${opened.game.stores.length} store(s) and a ${opened.receipt.stores.length}-store receipt, expected ${expectedStoreCount}`,
@@ -2152,9 +2156,10 @@ export function formatHarborSelfFundingAttribution(judged: HarborJudgment): stri
  * CLI exit code for a judgment verdict: INVALID (incomplete/invalid evidence
  * — slot, evidence or pair validity violations) exits nonzero; PASS, GO and
  * NO-GO are complete, valid results (an economic NO-GO is a valid result)
- * and exit 0.
+ * and exit 0. The verdict is the supported literal union, so a typo cannot
+ * map to exit 0 silently.
  */
-export function exitCodeFor(verdict: string): number {
+export function exitCodeFor(verdict: 'PASS' | 'GO' | 'NO-GO' | 'INVALID'): number {
 	return verdict === 'INVALID' ? 1 : 0;
 }
 
