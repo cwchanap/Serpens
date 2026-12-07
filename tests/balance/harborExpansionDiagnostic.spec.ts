@@ -183,7 +183,8 @@ function completeRun(
 }
 
 /**
- * Four valid runs with pre-computed two-minus-one differences; the cash-flow
+ * Four valid runs with pre-computed two-minus-one differences; income and
+ * operating-cash-flow deltas differ so a field swap cannot pass. The cash-flow
  * fields compose exactly (cash 63 Δ = −setup debit Δ + total OCF Δ + financing Δ).
  */
 function deltaFixtureRuns(): ExpansionArmRunResult[] {
@@ -198,7 +199,7 @@ function deltaFixtureRuns(): ExpansionArmRunResult[] {
 		}),
 		completeRun(FIRST_SEED, 'two', 22_000, {
 			operatingIncomeDays31To60: 1_250,
-			operatingCashFlowDays31To60: 1_300,
+			operatingCashFlowDays31To60: 1_450,
 			totalOperatingCashFlow: 3_000,
 			totalFinancingCashFlow: -800,
 			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: -14_700 },
@@ -214,7 +215,7 @@ function deltaFixtureRuns(): ExpansionArmRunResult[] {
 		}),
 		completeRun(SECOND_SEED, 'two', 20_000, {
 			operatingIncomeDays31To60: -150,
-			operatingCashFlowDays31To60: -50,
+			operatingCashFlowDays31To60: -80,
 			totalOperatingCashFlow: 500,
 			totalFinancingCashFlow: 0,
 			cashAt: { 7: 10_000, 30: 9_000, 60: 8_000, 62: 7_000, 63: -14_900 },
@@ -685,7 +686,7 @@ describe('HPA-1091 CLI exit mapping', () => {
 const FIRST_SEED_DELTA_LINES = [
 	`expansion deltas seed ${FIRST_SEED} (two − one)`,
 	'  operating income days 31-60: +500',
-	'  operating cash flow days 31-60: +500',
+	'  operating cash flow days 31-60: +650',
 	'  actual setup debit: +22,000',
 	'  total operating cash flow: +1,500',
 	'  total financing cash flow: -200',
@@ -697,7 +698,7 @@ const FIRST_SEED_DELTA_LINES = [
 const SECOND_SEED_DELTA_LINES = [
 	`expansion deltas seed ${SECOND_SEED} (two − one)`,
 	'  operating income days 31-60: -250',
-	'  operating cash flow days 31-60: -250',
+	'  operating cash flow days 31-60: -280',
 	'  actual setup debit: +20,000',
 	'  total operating cash flow: -500',
 	'  total financing cash flow: +600',
@@ -705,6 +706,35 @@ const SECOND_SEED_DELTA_LINES = [
 	'  debt-adjusted cash 63: -1,900',
 	'  cash 63 = −setup debit Δ + total OCF Δ + financing Δ: (-20,000) + (-500) + (+600) = (-19,900)'
 ];
+
+/** Expected literal table header; a removed/merged column fails regardless of the renderer. */
+const EXPECTED_TABLE_COLUMNS = [
+	'| seed',
+	'arm',
+	'arm verdict',
+	'setup debit',
+	'cash 7',
+	'cash 30',
+	'cash 60',
+	'cash 63',
+	'min cash',
+	'paid-stock bounds (store×sku: lower bound)',
+	'payroll 30',
+	'payroll 60',
+	'payroll expected',
+	'missed (Δ since setup)',
+	'on-time/scheduled (lifetime)',
+	'terminal arrears',
+	'new borrow/refi',
+	'op income 31-60',
+	'op cash flow 31-60',
+	'total OCF',
+	'total financing',
+	'debt-adj cash 63',
+	'reason |'
+];
+
+const EXPECTED_TABLE_COLUMN_COUNT = 23;
 
 describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 	it('formats signed two-minus-one deltas from the shared summary', () => {
@@ -738,10 +768,11 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 
 		const lines = formatExpansionDiagnosticTable(judged, runs).split('\n');
 		expect(lines).toHaveLength(6);
-		const columnCount = lines[0]!.split(' | ').length;
-		for (const line of lines) expect(line.split(' | ')).toHaveLength(columnCount);
-		expect(lines[0]).toContain('debt-adj cash 63');
-		expect(lines[0]).toContain('op cash flow 31-60');
+		expect(EXPECTED_TABLE_COLUMNS).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		expect(lines[0]!.split(' | ')).toEqual(EXPECTED_TABLE_COLUMNS);
+		for (const line of lines) {
+			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		}
 
 		const solventRow = lines.find((line) => line.startsWith(`| ${FIRST_SEED} | one |`))!;
 		expect(solventRow).toContain(`| SOLVENT | 0 |`);
@@ -756,7 +787,7 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 			'criterion 3: days 31-60 operating income -150 is not positive'
 		);
 		expect(nonSolventRow).toContain(
-			'criterion 3: days 31-60 operating cash flow -50 is not positive'
+			'criterion 3: days 31-60 operating cash flow -80 is not positive'
 		);
 	});
 
