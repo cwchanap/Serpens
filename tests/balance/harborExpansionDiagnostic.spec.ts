@@ -78,12 +78,26 @@ function armEvidence(
 	};
 }
 
+/** Deterministic setup store ids for the synthetic matrix: founding store, plus a second store for `two`. */
+function expectedStoreIdsFor(arm: ExpansionArm): string[] {
+	return Array.from(
+		{ length: EXPANSION_ARM_STORE_COUNTS[arm] },
+		(_, index) => `store-${index + 1}`
+	);
+}
+
 function completeSummary(
 	seed: number,
 	arm: ExpansionArm,
 	overrides: Partial<ExpansionArmEvidence> = {}
 ): ExpansionArmSummary {
-	return { seed, arm, status: 'complete', evidence: armEvidence(arm, overrides) };
+	return {
+		seed,
+		arm,
+		status: 'complete',
+		expectedStoreIds: expectedStoreIdsFor(arm),
+		evidence: armEvidence(arm, overrides)
+	};
 }
 
 function allSolventSummaries(): ExpansionArmSummary[] {
@@ -130,26 +144,26 @@ describe('HPA-1091 expansion protocol pins', () => {
 
 describe('HPA-1091 per-arm solvency (shared criteria plus income/OCF)', () => {
 	it('scores a fully solvent arm with no failures', () => {
-		expect(evaluateExpansionArmSolvent(armEvidence('one'), 1)).toEqual([]);
-		expect(evaluateExpansionArmSolvent(armEvidence('two'), 2)).toEqual([]);
+		expect(evaluateExpansionArmSolvent(armEvidence('one'))).toEqual([]);
+		expect(evaluateExpansionArmSolvent(armEvidence('two'))).toEqual([]);
 	});
 
 	it('requires strictly positive month-two operating income', () => {
 		expect(
-			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: 0 }), 1)
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: 0 }))
 		).toEqual(['criterion 3: days 31-60 operating income 0 is not positive']);
 		expect(
-			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: -250 }), 1)
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingIncomeDays31To60: -250 }))
 		).toEqual(['criterion 3: days 31-60 operating income -250 is not positive']);
 	});
 
 	it('requires strictly positive month-two operating cash flow', () => {
 		// Positive income alone is not enough: OCF is judged independently.
 		expect(
-			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: 0 }), 1)
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: 0 }))
 		).toEqual(['criterion 3: days 31-60 operating cash flow 0 is not positive']);
 		expect(
-			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: -1 }), 1)
+			evaluateExpansionArmSolvent(armEvidence('one', { operatingCashFlowDays31To60: -1 }))
 		).toEqual(['criterion 3: days 31-60 operating cash flow -1 is not positive']);
 	});
 
@@ -164,8 +178,7 @@ describe('HPA-1091 per-arm solvency (shared criteria plus income/OCF)', () => {
 				minObservableCash: -10,
 				missedPayments: 2,
 				terminalArrears: true
-			}),
-			1
+			})
 		);
 		expect(failures).toEqual([
 			'store store-1 bottled-water has no paid import receipts (paidImportUnits 0)',
@@ -179,64 +192,126 @@ describe('HPA-1091 per-arm solvency (shared criteria plus income/OCF)', () => {
 	});
 });
 
-describe('HPA-1091 paid-stock evidence coverage (criterion 1)', () => {
-	it('fails an arm whose evidence misses an expected store/SKU pair', () => {
-		expect(
-			evaluateExpansionArmSolvent(
-				armEvidence('one', { paidStockSalesBounds: [paidBound('store-1', 'bottled-water')] }),
-				1
-			)
-		).toEqual(['store store-1 snacks is missing paid-stock evidence']);
-
-		expect(
-			evaluateExpansionArmSolvent(armEvidence('one', { paidStockSalesBounds: [] }), 1)
-		).toEqual(['paid-stock evidence covers 0 store(s), expected 1']);
-
-		// A two-store arm carrying only one store's bounds must not read as solvent.
-		expect(
-			evaluateExpansionArmSolvent(armEvidence('two', { paidStockSalesBounds: paidBounds(1) }), 2)
-		).toEqual(['paid-stock evidence covers 1 store(s), expected 2']);
-	});
-
-	it('fails a duplicated (store, SKU) evidence row instead of reading it as solvent', () => {
-		expect(
-			evaluateExpansionArmSolvent(
-				armEvidence('one', {
-					paidStockSalesBounds: [
-						paidBound('store-1', 'bottled-water'),
-						paidBound('store-1', 'bottled-water'),
-						paidBound('store-1', 'snacks')
-					]
-				}),
-				1
-			)
-		).toEqual(['store store-1 bottled-water has 2 paid-stock evidence rows, expected exactly 1']);
-	});
-
-	it('does not return GO when a one-store arm is missing a paid-stock pair', () => {
+describe('HPA-1091 paid-stock evidence coverage (validity before economics)', () => {
+	it('judges a missing (store, SKU) pair INVALID before any economics', () => {
 		const judged = judgeExpansionFromSummaries(
 			summariesWith(FIRST_SEED, 'one', {
 				paidStockSalesBounds: [paidBound('store-1', 'bottled-water')]
 			})
 		);
 
-		expect(judged.verdict).toBe('NO-GO');
-		expect(judged.invalid).toEqual([]);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: FIRST_SEED,
+				arm: 'one',
+				reason: 'one-store arm is missing paid-stock evidence for store store-1 snacks'
+			}
+		]);
+		// No economic verdict is produced for an uninterpretable arm.
 		const oneStore = judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'one')!;
 		expect(oneStore.solvent).toBe(false);
-		expect(oneStore.failures).toEqual(['store store-1 snacks is missing paid-stock evidence']);
+		expect(oneStore.failures).toEqual([]);
 	});
 
-	it('reports a two-store arm whose evidence covers only one store without changing GO', () => {
+	it('judges empty paid-stock evidence INVALID', () => {
+		const judged = judgeExpansionFromSummaries(
+			summariesWith(FIRST_SEED, 'one', { paidStockSalesBounds: [] })
+		);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid.map((entry) => entry.reason)).toEqual([
+			'one-store arm is missing paid-stock evidence for store store-1 bottled-water',
+			'one-store arm is missing paid-stock evidence for store store-1 snacks'
+		]);
+	});
+
+	it('judges a two-store arm covering only one store INVALID, never GO', () => {
 		const judged = judgeExpansionFromSummaries(
 			summariesWith(FIRST_SEED, 'two', { paidStockSalesBounds: paidBounds(1) })
 		);
 
-		expect(judged.verdict).toBe('GO');
-		expect(judged.invalid).toEqual([]);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: FIRST_SEED,
+				arm: 'two',
+				reason: 'two-store arm is missing paid-stock evidence for store store-2 bottled-water'
+			},
+			{
+				seed: FIRST_SEED,
+				arm: 'two',
+				reason: 'two-store arm is missing paid-stock evidence for store store-2 snacks'
+			}
+		]);
 		expect(
-			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'two')!.failures
-		).toEqual(['paid-stock evidence covers 1 store(s), expected 2']);
+			judged.arms.find((entry) => entry.arm === 'two' && entry.seed === FIRST_SEED)!.failures
+		).toEqual([]);
+	});
+
+	it('judges a duplicated (store, SKU) row INVALID', () => {
+		const judged = judgeExpansionFromSummaries(
+			summariesWith(FIRST_SEED, 'one', {
+				paidStockSalesBounds: [
+					paidBound('store-1', 'bottled-water'),
+					paidBound('store-1', 'bottled-water'),
+					paidBound('store-1', 'snacks')
+				]
+			})
+		);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: FIRST_SEED,
+				arm: 'one',
+				reason:
+					'one-store arm has 2 paid-stock evidence rows for store store-1 bottled-water, expected exactly 1'
+			}
+		]);
+	});
+
+	it('judges rows for the wrong store INVALID even when the row count matches', () => {
+		const judged = judgeExpansionFromSummaries(
+			summariesWith(FIRST_SEED, 'one', {
+				paidStockSalesBounds: [
+					paidBound('store-9', 'bottled-water'),
+					paidBound('store-9', 'snacks')
+				]
+			})
+		);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid.map((entry) => entry.reason)).toEqual([
+			'one-store arm is missing paid-stock evidence for store store-1 bottled-water',
+			'one-store arm is missing paid-stock evidence for store store-1 snacks',
+			'one-store arm has paid-stock evidence outside the expected stores/SKUs: store-9 bottled-water',
+			'one-store arm has paid-stock evidence outside the expected stores/SKUs: store-9 snacks'
+		]);
+	});
+
+	it('judges a declared store-count mismatch against the arm identity INVALID', () => {
+		const summaries = summariesWith(FIRST_SEED, 'two', {});
+		const twoIndex = summaries.findIndex(
+			(summary) => summary.seed === FIRST_SEED && summary.arm === 'two'
+		);
+		summaries[twoIndex] = {
+			seed: FIRST_SEED,
+			arm: 'two',
+			status: 'complete',
+			expectedStoreIds: ['store-1'],
+			evidence: armEvidence('two', { paidStockSalesBounds: paidBounds(1) })
+		};
+		const judged = judgeExpansionFromSummaries(summaries);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: FIRST_SEED,
+				arm: 'two',
+				reason: 'two-store arm declares 1 distinct store id(s), expected 2'
+			}
+		]);
 	});
 });
 

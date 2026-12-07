@@ -75,53 +75,64 @@ export type ExpansionArmEvidence = ExpansionSolvencyEvidence &
 	>;
 
 /**
- * Criterion 1 coverage: exactly one paid-stock evidence row per expected
- * store × pinned SKU for the arm's declared store count. Missing or duplicate
- * pairs are failures — an empty or partial bound list must never read as
- * solvent because `solvencyFailures` only inspects the bounds it receives.
+ * Paid-stock evidence coverage (criterion 1 evidence): exactly one row per
+ * ACTUAL expected setup store id × pinned SKU for the arm's declared store
+ * count. The expected ids come from the setup receipt, never from the report
+ * rows themselves. Missing, duplicate, extra or wrong-store rows are INVALID
+ * evidence — never a silent skip or an economic NO-GO.
  */
-function paidStockCoverageFailures(
+function paidStockCoverageReasons(
 	evidence: Pick<ExpansionSolvencyEvidence, 'paidStockSalesBounds'>,
-	expectedStoreCount: number
+	expectedStoreIds: readonly string[],
+	expectedStoreCount: number,
+	role: string
 ): string[] {
-	const failures: string[] = [];
-	const storeIds = [...new Set(evidence.paidStockSalesBounds.map((bound) => bound.storeId))];
+	const reasons: string[] = [];
+	const storeIds = [...new Set(expectedStoreIds)];
 	if (storeIds.length !== expectedStoreCount) {
-		failures.push(
-			`paid-stock evidence covers ${storeIds.length} store(s), expected ${expectedStoreCount}`
+		reasons.push(
+			`${role} arm declares ${storeIds.length} distinct store id(s), expected ${expectedStoreCount}`
 		);
 	}
+	const bounds = evidence.paidStockSalesBounds;
 	for (const storeId of storeIds) {
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-			const rows = evidence.paidStockSalesBounds.filter(
+			const rows = bounds.filter(
 				(bound) => bound.storeId === storeId && bound.productId === productId
 			);
 			if (rows.length === 0) {
-				failures.push(`store ${storeId} ${productId} is missing paid-stock evidence`);
+				reasons.push(
+					`${role} arm is missing paid-stock evidence for store ${storeId} ${productId}`
+				);
 			} else if (rows.length > 1) {
-				failures.push(
-					`store ${storeId} ${productId} has ${rows.length} paid-stock evidence rows, expected exactly 1`
+				reasons.push(
+					`${role} arm has ${rows.length} paid-stock evidence rows for store ${storeId} ${productId}, expected exactly 1`
 				);
 			}
 		}
 	}
-	return failures;
+	for (const bound of bounds) {
+		const expectedPair =
+			storeIds.includes(bound.storeId) &&
+			(HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(bound.productId);
+		if (!expectedPair) {
+			reasons.push(
+				`${role} arm has paid-stock evidence outside the expected stores/SKUs: ${bound.storeId} ${bound.productId}`
+			);
+		}
+	}
+	return reasons;
 }
 
 /**
  * Pure per-arm solvency for an HPA-1091 arm: shared criteria 1–2 plus
  * strictly positive days 31–60 cumulative operating income AND operating cash
- * flow (criterion 3). Criterion 1 first validates that the evidence covers
- * every expected store × pinned SKU for the declared store count. Returns the
- * failure reasons in order; empty = SOLVENT. Evidence validity is judged
- * separately, before any economics.
+ * flow (criterion 3). Returns the failure reasons in order; empty = SOLVENT.
+ * Evidence validity (including paid-stock coverage against the expected setup
+ * stores) is judged separately, before any economics.
  */
-export function evaluateExpansionArmSolvent(
-	evidence: ExpansionSolvencyEvidence,
-	expectedStoreCount: number
-): string[] {
-	const failures = paidStockCoverageFailures(evidence, expectedStoreCount);
-	failures.push(...solvencyFailures(evidence));
+export function evaluateExpansionArmSolvent(evidence: ExpansionSolvencyEvidence): string[] {
+	const failures = solvencyFailures(evidence);
 	if (!(evidence.operatingIncomeDays31To60 > 0)) {
 		failures.push(
 			`criterion 3: days 31-60 operating income ${formatMoney(evidence.operatingIncomeDays31To60)} is not positive`
@@ -137,7 +148,18 @@ export function evaluateExpansionArmSolvent(
 
 /** One slot as the runner/summarizer hands it to the pure verdict. */
 export type ExpansionArmSummary =
-	| { seed: number; arm: ExpansionArm; status: 'complete'; evidence: ExpansionArmEvidence }
+	| {
+			seed: number;
+			arm: ExpansionArm;
+			status: 'complete';
+			/**
+			 * Actual setup store ids the arm must cover: the founding store for
+			 * `one`, the founding store plus the cash-only second Harbor store for
+			 * `two`. Taken from the setup receipt, never derived from report rows.
+			 */
+			expectedStoreIds: readonly string[];
+			evidence: ExpansionArmEvidence;
+	  }
 	| { seed: number; arm: ExpansionArm; status: 'invalid'; reason: string };
 
 export interface ExpansionArmJudgment {
@@ -161,11 +183,14 @@ export interface ExpansionJudgment {
 
 /**
  * Pure fixed-matrix verdict: INVALID when the four pinned slots are not
- * exactly one complete arm each or any arm's evidence is invalid (incomplete
- * reports, new credit/refinance, unexpected SKUs, catalog change, free
- * receipts, any upgrade receipt); otherwise GO iff BOTH one-store arms are
- * solvent, else NO-GO. Two-store solvency is reported in `arms` but never
- * changes the verdict. INVALID takes precedence over an economic NO-GO.
+ * exactly one complete arm each, any arm's reports/receipts evidence is
+ * invalid (incomplete reports, new credit/refinance, unexpected SKUs, catalog
+ * change, free receipts, any upgrade receipt), or its paid-stock evidence does
+ * not cover exactly the actual expected setup stores × pinned SKUs (missing,
+ * duplicate or wrong-store rows). Validity precedes economics. Otherwise GO
+ * iff BOTH one-store arms are solvent, else NO-GO. Two-store solvency is
+ * reported in `arms` but never changes the verdict. INVALID takes precedence
+ * over an economic NO-GO.
  */
 export function judgeExpansionFromSummaries(
 	summaries: readonly ExpansionArmSummary[]
@@ -180,26 +205,36 @@ export function judgeExpansionFromSummaries(
 		for (const arm of EXPANSION_ARMS) {
 			const summary = complete.get(slotKey(seed, arm));
 			if (!summary) continue;
-			// Runtime presence guard: only a forged summary can lack evidence.
+			const role = ARM_ROLES[arm];
+			// Runtime presence guards: only a forged summary can lack these.
 			const evidence = summary.evidence as ExpansionArmEvidence | undefined;
 			if (!evidence) {
-				const reason = `${ARM_ROLES[arm]} arm carried no solvency evidence`;
+				const reason = `${role} arm carried no solvency evidence`;
 				invalid.push({ seed, arm, reason });
 				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons: [reason] });
 				continue;
 			}
-			const invalidReasons = armValidityReasons(evidence, {
-				role: ARM_ROLES[arm],
-				upgradeDay: EXPANSION_UPGRADE_DAY,
-				freeReceiptsInvalid: true,
-				catalogComparable: true
-			});
+			const expectedStoreIds = (summary.expectedStoreIds ?? []) as readonly string[];
+			const invalidReasons = [
+				...armValidityReasons(evidence, {
+					role,
+					upgradeDay: EXPANSION_UPGRADE_DAY,
+					freeReceiptsInvalid: true,
+					catalogComparable: true
+				}),
+				...paidStockCoverageReasons(
+					evidence,
+					expectedStoreIds,
+					EXPANSION_ARM_STORE_COUNTS[arm],
+					role
+				)
+			];
 			if (invalidReasons.length > 0) {
 				for (const reason of invalidReasons) invalid.push({ seed, arm, reason });
 				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons });
 				continue;
 			}
-			const failures = evaluateExpansionArmSolvent(evidence, EXPANSION_ARM_STORE_COUNTS[arm]);
+			const failures = evaluateExpansionArmSolvent(evidence);
 			arms.push({ seed, arm, solvent: failures.length === 0, failures, invalidReasons: [] });
 		}
 	}
