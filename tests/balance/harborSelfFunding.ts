@@ -42,7 +42,7 @@ export type HarborArm = 'control' | 'treatment';
 export const HARBOR_SEEDS = [20260503, 20260515] as const;
 
 /** Fixed diagnostic window: native ticks close reports 1..63. */
-const HARBOR_RUN_DAYS = 63;
+export const HARBOR_RUN_DAYS = 63;
 /** Both arms unconditionally attempt the founding-store upgrade on this day. */
 const HARBOR_UPGRADE_DAY = 62;
 
@@ -163,7 +163,8 @@ function sortStoresById(stores: Store[]): Store[] {
 	return [...stores].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
-function harborTargetFor(productId: ProductId): number {
+/** Pinned paid-target value for one protocol SKU (water 450 / snacks 400). */
+export function harborTargetFor(productId: ProductId): number {
 	return productId === HARBOR_WATER_PRODUCT_ID ? HARBOR_WATER_TARGET : HARBOR_SNACKS_TARGET;
 }
 

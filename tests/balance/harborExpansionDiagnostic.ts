@@ -1,26 +1,37 @@
 /**
- * HPA-1091 Harbor opening solvency and marginal expansion diagnostic — pure
- * fixed decision rule. Four pinned slots (each declared Harbor seed × a
- * one-store arm and a two-store arm) run 63 native idle days with the paid
- * stock targets and NO upgrade; both stores' staffing comes from the native
- * policy, so expansion side effects are part of the contrast. Two-store
- * economics are reported independently and never change the GO verdict.
+ * HPA-1091 Harbor opening solvency and marginal expansion diagnostic. Four
+ * pinned slots (each declared Harbor seed × a one-store arm and a two-store
+ * arm) run 63 native idle days with the paid stock targets and NO upgrade;
+ * both stores' staffing comes from the native policy, so expansion side
+ * effects are part of the contrast. Two-store economics are reported
+ * independently and never change the GO verdict.
  *
- * This module holds only the pinned protocol choices and the pure verdict
- * layer. The native one/two runner and report wrapper come later and feed
- * `judgeExpansionFromSummaries`; importing this module runs nothing and
- * prints nothing.
+ * The module holds the pinned protocol choices, the pure verdict layer, the
+ * thin native one/two runner + summary wired to the shared Harbor core, the
+ * deterministic per-arm table and numeric two-minus-one deltas, and the CLI
+ * entrypoint. Importing this module runs nothing and prints nothing.
  */
 
+import { pathToFileURL } from 'node:url';
 import {
 	HARBOR_SEEDS,
 	HARBOR_TARGET_PRODUCT_IDS,
 	armValidityReasons,
 	collectFixedMatrixSlots,
+	exitCodeFor,
 	formatMoney,
+	formatMoneyOrNull,
+	formatSignedDelta,
+	openSecondHarborStore,
+	runHarborDiagnosticArm,
+	setupSingleHarborStore,
 	slotKey,
 	solvencyFailures,
+	summarizeHarborDiagnosticArm,
 	type BaseArmEvidence,
+	type HarborDiagnosticArmResult,
+	type HarborDiagnosticCompleteArm,
+	type SetupReceipt,
 	type SolvencyCriterionEvidence
 } from './harborSelfFunding';
 
@@ -29,7 +40,7 @@ export const EXPANSION_ARMS = ['one', 'two'] as const;
 export type ExpansionArm = (typeof EXPANSION_ARMS)[number];
 
 /** Expected store count per arm: the founding store only, or founding plus the cash-only second store. */
-export const EXPANSION_ARM_STORE_COUNTS: Record<ExpansionArm, number> = {
+export const EXPANSION_ARM_STORE_COUNTS: Record<ExpansionArm, 1 | 2> = {
 	one: 1,
 	two: 2
 };
@@ -244,4 +255,320 @@ export function judgeExpansionFromSummaries(
 	const verdict: ExpansionVerdict =
 		invalid.length > 0 ? 'INVALID' : oneStoreSolvent ? 'GO' : 'NO-GO';
 	return { verdict, arms, invalid };
+}
+
+/**
+ * Native runner for one pinned slot: both arms share the same seeded founding
+ * recipe through `runBot`/`createFoundingGame`; `one` runs the founding-store
+ * staffing playbook, `two` opens the cash-only best legal Harbor candidate on
+ * day 1. Both apply the paid targets and run 63 native idle closes with no
+ * upgrade. The shared core guards the declared store count and the target
+ * readback before the first tick; a native failure is an invalid arm, never a
+ * fallback.
+ */
+export function runExpansionArm(
+	seed: number,
+	arm: ExpansionArm
+): HarborDiagnosticArmResult<ExpansionArm> {
+	return runHarborDiagnosticArm<ExpansionArm>({
+		seed,
+		arm,
+		setup: arm === 'one' ? setupSingleHarborStore : openSecondHarborStore,
+		expectedStoreCount: EXPANSION_ARM_STORE_COUNTS[arm],
+		applyTargets: true,
+		upgradeDay: EXPANSION_UPGRADE_DAY
+	});
+}
+
+/** The four pinned slots in protocol order. */
+export function runExpansionMatrix(): HarborDiagnosticArmResult<ExpansionArm>[] {
+	return EXPANSION_SLOTS.map((slot) => runExpansionArm(slot.seed, slot.arm));
+}
+
+/** One pinned arm summarized for the pure verdict, plus its display-only setup debit. */
+export interface ExpansionArmRunComplete extends Extract<
+	ExpansionArmSummary,
+	{ status: 'complete' }
+> {
+	/** Full shared-core evidence; the pure verdict reads only its narrow pick. */
+	evidence: BaseArmEvidence;
+	/** Actual setup cash debit from the setup receipt; deltas read it, no report re-summing. */
+	setupDebit: number;
+}
+
+export type ExpansionArmRunResult =
+	| ExpansionArmRunComplete
+	| Extract<ExpansionArmSummary, { status: 'invalid' }>;
+
+/**
+ * Thin summary over the shared core: the single report traversal supplies all
+ * evidence fields (including the month-two/full-run cash flows), the declared
+ * count selects the no-upgrade mode, and the expected store ids come from the
+ * ACTUAL setup receipt so the pure coverage gate validates real identities.
+ */
+export function summarizeExpansionArm(
+	result: HarborDiagnosticCompleteArm<ExpansionArm>
+): ExpansionArmRunComplete {
+	// Runtime presence guard, mirroring the shared summarizer: only a forged
+	// complete arm can lack its receipt, and that is recorded invalid there.
+	const setup = result.setup as SetupReceipt | undefined;
+	return {
+		status: 'complete',
+		seed: result.seed,
+		arm: result.arm,
+		expectedStoreIds: setup?.stores.map((store) => store.id) ?? [],
+		setupDebit: setup?.debit ?? 0,
+		evidence: summarizeHarborDiagnosticArm(result, {
+			expectedStoreCount: EXPANSION_ARM_STORE_COUNTS[result.arm],
+			expectUpgrade: EXPANSION_UPGRADE_DAY !== null
+		})
+	};
+}
+
+/** Summarize the fixed matrix in run order; invalid arms pass their own reason through. */
+export function summarizeExpansionMatrix(
+	results: readonly HarborDiagnosticArmResult<ExpansionArm>[]
+): ExpansionArmRunResult[] {
+	return results.map((result) =>
+		result.status === 'complete'
+			? summarizeExpansionArm(result)
+			: { status: 'invalid', seed: result.seed, arm: result.arm, reason: result.reason }
+	);
+}
+
+const EXPANSION_TABLE_HEADER = [
+	'seed',
+	'arm',
+	'arm verdict',
+	'setup debit',
+	'cash 7',
+	'cash 30',
+	'cash 60',
+	'cash 63',
+	'min cash',
+	'paid-stock bounds (store×sku: lower bound)',
+	'payroll 30',
+	'payroll 60',
+	'payroll expected',
+	'missed (Δ since setup)',
+	'on-time/scheduled (lifetime)',
+	'terminal arrears',
+	'new borrow/refi',
+	'op income 31-60',
+	'op cash flow 31-60',
+	'total OCF',
+	'total financing',
+	'debt-adj cash 63',
+	'reason'
+] as const;
+
+function findRun(
+	runs: readonly ExpansionArmRunResult[],
+	seed: number,
+	arm: ExpansionArm
+): ExpansionArmRunResult | undefined {
+	return runs.find((run) => run.seed === seed && run.arm === arm);
+}
+
+function expansionInvalidRow(cells: string[], reason: string): string[] {
+	return [
+		...cells,
+		...Array<string>(EXPANSION_TABLE_HEADER.length - cells.length - 1).fill('—'),
+		reason
+	];
+}
+
+/**
+ * Deterministic Markdown evidence table: one row per pinned slot in protocol
+ * order, every displayed value read from the shared summary (no report
+ * re-summing). A valid non-solvent arm shows its failure reasons; an invalid
+ * arm shows its own INVALID reasons. Two-store rows are reported separately
+ * and never carry the matrix verdict.
+ */
+export function formatExpansionDiagnosticTable(
+	judged: ExpansionJudgment,
+	runs: readonly ExpansionArmRunResult[]
+): string {
+	const header = [...EXPANSION_TABLE_HEADER];
+	const rows: string[][] = [header, header.map(() => '---')];
+	for (const { seed, arm } of EXPANSION_SLOTS) {
+		const run = findRun(runs, seed, arm);
+		const judgedArm = judged.arms.find((entry) => entry.seed === seed && entry.arm === arm);
+		if (!run || run.status !== 'complete' || !judgedArm) {
+			const reason =
+				run?.status === 'invalid'
+					? run.reason
+					: (judged.invalid.find((entry) => entry.seed === seed && entry.arm === arm)?.reason ??
+						'unjudged arm');
+			rows.push(expansionInvalidRow([String(seed), arm, 'INVALID'], reason));
+			continue;
+		}
+		const evidence = run.evidence;
+		rows.push([
+			String(seed),
+			arm,
+			judgedArm.invalidReasons.length > 0
+				? 'INVALID'
+				: judgedArm.solvent
+					? 'SOLVENT'
+					: 'non-solvent',
+			formatMoney(run.setupDebit),
+			formatMoneyOrNull(evidence.cashAt[7]),
+			formatMoneyOrNull(evidence.cashAt[30]),
+			formatMoneyOrNull(evidence.cashAt[60]),
+			formatMoneyOrNull(evidence.cashAt[63]),
+			formatMoney(evidence.minObservableCash),
+			evidence.paidStockSalesBounds
+				.map((bound) => `${bound.storeId}×${bound.productId}: ${formatMoney(bound.lowerBound)}`)
+				.join('; '),
+			formatMoneyOrNull(evidence.payrollAt[30]),
+			formatMoneyOrNull(evidence.payrollAt[60]),
+			formatMoney(evidence.expectedPayroll),
+			String(evidence.missedPayments),
+			`${evidence.onTimePaymentsAtEnd}/${evidence.scheduledPaymentsAtEnd}`,
+			evidence.terminalArrears ? 'YES' : 'no',
+			`${formatMoney(evidence.newPrincipalBorrowed)}/${formatMoney(evidence.refinancedPrincipal)}`,
+			formatMoney(evidence.operatingIncomeDays31To60),
+			formatMoney(evidence.operatingCashFlowDays31To60),
+			formatMoney(evidence.totalOperatingCashFlow),
+			formatMoney(evidence.totalFinancingCashFlow),
+			formatMoneyOrNull(evidence.debtAdjustedCashAt63),
+			judgedArm.invalidReasons.length > 0
+				? judgedArm.invalidReasons.join('; ')
+				: judgedArm.failures.join('; ')
+		]);
+	}
+	return rows.map((row) => `| ${row.join(' | ')} |`).join('\n');
+}
+
+interface ExpansionNumericDeltas {
+	operatingIncomeDays31To60: number;
+	operatingCashFlowDays31To60: number;
+	setupDebit: number;
+	totalOperatingCashFlow: number;
+	totalFinancingCashFlow: number;
+	cashAt63: number | null;
+	debtAdjustedCashAt63: number | null;
+}
+
+function expansionDeltas(
+	judged: ExpansionJudgment,
+	runs: readonly ExpansionArmRunResult[],
+	seed: number
+): { deltas: ExpansionNumericDeltas } | { unavailable: string } {
+	const one = findRun(runs, seed, 'one');
+	const two = findRun(runs, seed, 'two');
+	const oneJudged = judged.arms.find((entry) => entry.seed === seed && entry.arm === 'one');
+	const twoJudged = judged.arms.find((entry) => entry.seed === seed && entry.arm === 'two');
+	const complete: Partial<Record<ExpansionArm, ExpansionArmRunComplete>> = {};
+	for (const [arm, run, judgedArm] of [
+		['one', one, oneJudged],
+		['two', two, twoJudged]
+	] as const) {
+		if (!run || run.status !== 'complete') {
+			return {
+				unavailable: `${arm}-store arm ${run?.status === 'invalid' ? run.reason : 'missing'}`
+			};
+		}
+		if (!judgedArm || judgedArm.invalidReasons.length > 0) {
+			return {
+				unavailable: `${arm}-store arm INVALID${judgedArm ? `: ${judgedArm.invalidReasons.join('; ')}` : ''}`
+			};
+		}
+		complete[arm] = run;
+	}
+	// Both arms are complete and valid above.
+	const oneRun = complete.one!;
+	const twoRun = complete.two!;
+	const oneEvidence = oneRun.evidence;
+	const twoEvidence = twoRun.evidence;
+	const oneCash = oneEvidence.cashAt[63];
+	const twoCash = twoEvidence.cashAt[63];
+	const oneDebt = oneEvidence.debtAdjustedCashAt63;
+	const twoDebt = twoEvidence.debtAdjustedCashAt63;
+	return {
+		deltas: {
+			operatingIncomeDays31To60:
+				twoEvidence.operatingIncomeDays31To60 - oneEvidence.operatingIncomeDays31To60,
+			operatingCashFlowDays31To60:
+				twoEvidence.operatingCashFlowDays31To60 - oneEvidence.operatingCashFlowDays31To60,
+			setupDebit: twoRun.setupDebit - oneRun.setupDebit,
+			totalOperatingCashFlow:
+				twoEvidence.totalOperatingCashFlow - oneEvidence.totalOperatingCashFlow,
+			totalFinancingCashFlow:
+				twoEvidence.totalFinancingCashFlow - oneEvidence.totalFinancingCashFlow,
+			cashAt63: oneCash === null || twoCash === null ? null : twoCash - oneCash,
+			debtAdjustedCashAt63: oneDebt === null || twoDebt === null ? null : twoDebt - oneDebt
+		}
+	};
+}
+
+/**
+ * Per-seed numeric two-minus-one differences from the shared summary fields
+ * only (no report slicing). The final line shows the cash composition
+ * `cash 63 Δ = −setup debit Δ + total OCF Δ + financing Δ` for interpretation;
+ * it is not a verdict or gate, and no payback label is claimed.
+ */
+export function formatExpansionDiagnosticDeltas(
+	judged: ExpansionJudgment,
+	runs: readonly ExpansionArmRunResult[]
+): string {
+	const lines: string[] = [];
+	for (const seed of HARBOR_SEEDS) {
+		lines.push(`expansion deltas seed ${seed} (two − one)`);
+		const result = expansionDeltas(judged, runs, seed);
+		if ('unavailable' in result) {
+			lines.push(`  unavailable: ${result.unavailable}`);
+			continue;
+		}
+		const deltas = result.deltas;
+		lines.push(
+			`  operating income days 31-60: ${formatSignedDelta(deltas.operatingIncomeDays31To60)}`
+		);
+		lines.push(
+			`  operating cash flow days 31-60: ${formatSignedDelta(deltas.operatingCashFlowDays31To60)}`
+		);
+		lines.push(`  actual setup debit: ${formatSignedDelta(deltas.setupDebit)}`);
+		lines.push(`  total operating cash flow: ${formatSignedDelta(deltas.totalOperatingCashFlow)}`);
+		lines.push(`  total financing cash flow: ${formatSignedDelta(deltas.totalFinancingCashFlow)}`);
+		lines.push(`  cash 63: ${deltas.cashAt63 === null ? '—' : formatSignedDelta(deltas.cashAt63)}`);
+		lines.push(
+			`  debt-adjusted cash 63: ${deltas.debtAdjustedCashAt63 === null ? '—' : formatSignedDelta(deltas.debtAdjustedCashAt63)}`
+		);
+		if (deltas.cashAt63 !== null) {
+			lines.push(
+				`  cash 63 = −setup debit Δ + total OCF Δ + financing Δ: (${formatSignedDelta(-deltas.setupDebit)}) + (${formatSignedDelta(deltas.totalOperatingCashFlow)}) + (${formatSignedDelta(deltas.totalFinancingCashFlow)}) = (${formatSignedDelta(deltas.cashAt63)})`
+			);
+		}
+	}
+	return lines.join('\n');
+}
+
+/**
+ * CLI entrypoint: run the fixed four-arm matrix, summarize it through the
+ * shared core, judge the pure fixed-matrix rule, print the verdict line, the
+ * deterministic per-arm table and the per-seed numeric deltas. Exit code via
+ * `exitCodeFor`; INVALID reasons go to stderr. The matrix parameter is the
+ * spec seam; direct CLI execution uses the real fixed matrix.
+ */
+export function main(
+	arms: readonly HarborDiagnosticArmResult<ExpansionArm>[] = runExpansionMatrix()
+): number {
+	const runs = summarizeExpansionMatrix(arms);
+	const judged = judgeExpansionFromSummaries(runs);
+	console.log(`verdict: ${judged.verdict}`);
+	console.log(formatExpansionDiagnosticTable(judged, runs));
+	console.log(formatExpansionDiagnosticDeltas(judged, runs));
+	if (judged.verdict === 'INVALID') {
+		for (const entry of judged.invalid) {
+			console.error(
+				`harbor-expansion INVALID: seed ${entry.seed} arm ${entry.arm}: ${entry.reason}`
+			);
+		}
+	}
+	return exitCodeFor(judged.verdict);
+}
+
+if (import.meta.url === (process.argv[1] ? pathToFileURL(process.argv[1]).href : '')) {
+	process.exit(main());
 }
