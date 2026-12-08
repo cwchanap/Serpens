@@ -278,6 +278,7 @@ export function runExpansionArm(
 		setup: arm === 'one' ? setupSingleHarborStore : openSecondHarborStore,
 		expectedStoreCount: EXPANSION_ARM_STORE_COUNTS[arm],
 		applyTargets: true,
+		validateTargetReadback: true,
 		upgradeDay: EXPANSION_UPGRADE_DAY
 	});
 }
@@ -322,7 +323,8 @@ export function summarizeExpansionArm(
 		setupDebit: setup?.debit ?? 0,
 		evidence: summarizeHarborDiagnosticArm(result, {
 			expectedStoreCount: EXPANSION_ARM_STORE_COUNTS[result.arm],
-			expectUpgrade: EXPANSION_UPGRADE_DAY !== null
+			expectUpgrade: EXPANSION_UPGRADE_DAY !== null,
+			expectTargets: true
 		})
 	};
 }
@@ -348,10 +350,11 @@ export function summarizeExpansionMatrix(
 			harborFoundingIdentity(two.setup)
 		);
 		if (reasons.length > 0) {
-			foundingReasons.set(
-				slotKey(seed, 'two'),
-				`two-store arm founding identity does not match the one-store arm: ${reasons.join('; ')}`
-			);
+			// The comparison cannot prove which side was corrupted without a
+			// duplicate founding preflight, so the pair-level mismatch invalidates both.
+			const reason = `founding identity does not match between the one-store and two-store arms: ${reasons.join('; ')}`;
+			foundingReasons.set(slotKey(seed, 'one'), reason);
+			foundingReasons.set(slotKey(seed, 'two'), reason);
 		}
 	}
 	return results.map((result) => {
@@ -402,7 +405,10 @@ function findRun(
 
 /** Serialize one Markdown table cell without letting its text split columns or rows. */
 function markdownTableCell(value: string): string {
-	return value.replaceAll('|', '\\|').replace(/\r\n?|\n/g, '<br>');
+	return value
+		.replaceAll('\\', '\\\\')
+		.replaceAll('|', '\\|')
+		.replace(/\r\n?|\n/g, '<br>');
 }
 
 function expansionInvalidRow(cells: string[], reason: string): string[] {

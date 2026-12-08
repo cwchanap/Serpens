@@ -795,8 +795,9 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 		);
 	});
 
-	it('escapes Markdown table separators and newlines without changing stderr reasons', () => {
-		const reason = 'target rejected | stock unchanged\nsecond line';
+	it('escapes Markdown table separators, backslashes and newlines without changing stderr reasons', () => {
+		const backslash = String.fromCharCode(92);
+		const reason = `target rejected | stock unchanged\nsecond line ${backslash}|`;
 		const runs = deltaFixtureRuns();
 		runs[2] = { status: 'invalid', seed: SECOND_SEED, arm: 'one', reason };
 		const judged = judgeExpansionFromSummaries(runs);
@@ -807,7 +808,9 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
 		}
 		const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
-		expect(invalidRow).toContain('target rejected \\| stock unchanged<br>second line');
+		expect(invalidRow).toContain(
+			`target rejected ${backslash}| stock unchanged<br>second line ${backslash.repeat(3)}|`
+		);
 		expect(invalidRow).not.toContain(reason);
 
 		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -1028,21 +1031,51 @@ describe('HPA-1091 founding identity across the fixed-matrix arms', () => {
 		const runs = summarizeExpansionMatrix(
 			arms.map((arm, position) => (position === index ? mutated : arm))
 		);
-		const two = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'two');
-		expect(two?.status).toBe('invalid');
-		if (two?.status !== 'invalid') return;
-		const reason = `two-store arm founding identity does not match the one-store arm: founding cash ${formatMoney(mutatedCash)} does not match ${formatMoney(expectedCash)}`;
-		expect(two.reason).toBe(reason);
+		const oneRun = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'one');
+		const twoRun = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'two');
+		expect(oneRun?.status).toBe('invalid');
+		expect(twoRun?.status).toBe('invalid');
+		if (oneRun?.status !== 'invalid' || twoRun?.status !== 'invalid') return;
+		const reason = `founding identity does not match between the one-store and two-store arms: founding cash ${formatMoney(mutatedCash)} does not match ${formatMoney(expectedCash)}`;
+		expect(oneRun.reason).toBe(reason);
+		expect(twoRun.reason).toBe(reason);
 
 		const judged = judgeExpansionFromSummaries(runs);
 		expect(judged.verdict).toBe('INVALID');
-		expect(judged.invalid).toEqual([{ seed: FIRST_SEED, arm: 'two', reason }]);
+		expect(judged.invalid).toEqual([
+			{ seed: FIRST_SEED, arm: 'one', reason },
+			{ seed: FIRST_SEED, arm: 'two', reason }
+		]);
 
 		const deltas = formatExpansionDiagnosticDeltas(judged, runs);
 		expect(deltas).toContain(
-			`expansion deltas seed ${FIRST_SEED} (two − one)\n  unavailable: two-store arm ${reason}`
+			`expansion deltas seed ${FIRST_SEED} (two − one)\n  unavailable: one-store arm ${reason}`
 		);
+		expect(deltas).not.toContain('one-store arm one-store arm');
+		expect(deltas).not.toContain('two-store arm two-store arm');
 		expect(deltas).not.toContain(`expansion deltas seed ${FIRST_SEED} (two − one)\n  operating`);
+	});
+
+	it('does not blame the two-store arm when the one-store founding identity is mutated', () => {
+		const arms = realExpansionMatrix();
+		const index = arms.findIndex((arm) => arm.seed === FIRST_SEED && arm.arm === 'one');
+		const mutated = structuredClone(arms[index]!);
+		expect(mutated.status).toBe('complete');
+		if (mutated.status !== 'complete') return;
+		mutated.setup.debit += 1;
+
+		const runs = summarizeExpansionMatrix(
+			arms.map((arm, position) => (position === index ? mutated : arm))
+		);
+		const seedRuns = runs.filter((run) => run.seed === FIRST_SEED);
+		expect(seedRuns.map((run) => run.status)).toEqual(['invalid', 'invalid']);
+		for (const run of seedRuns) {
+			if (run.status !== 'invalid') continue;
+			expect(run.reason).toContain(
+				'founding identity does not match between the one-store and two-store arms:'
+			);
+			expect(run.reason).not.toContain('two-store arm founding identity');
+		}
 	});
 
 	it('records a forged complete arm with no setup receipt INVALID instead of throwing', () => {
