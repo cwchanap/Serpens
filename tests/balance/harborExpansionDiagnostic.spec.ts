@@ -1019,4 +1019,29 @@ describe('HPA-1091 founding identity across the fixed-matrix arms', () => {
 		);
 		expect(deltas).not.toContain(`expansion deltas seed ${FIRST_SEED} (two − one)\n  operating`);
 	});
+
+	it('records a forged complete arm with no setup receipt INVALID instead of throwing', () => {
+		const arms = realExpansionMatrix();
+		const index = arms.findIndex((arm) => arm.seed === FIRST_SEED && arm.arm === 'two');
+		const mutated = structuredClone(arms[index]!);
+		expect(mutated.status).toBe('complete');
+		if (mutated.status !== 'complete') return;
+
+		// Only a forged object can lack its receipt; the CLI runner always produces one.
+		mutated.setup = undefined as never;
+
+		let runs: ExpansionArmRunResult[];
+		expect(() => {
+			runs = summarizeExpansionMatrix(
+				arms.map((arm, position) => (position === index ? mutated : arm))
+			);
+		}).not.toThrow();
+
+		const judged = judgeExpansionFromSummaries(runs!);
+		expect(judged.verdict).toBe('INVALID');
+		const reasons = judged.invalid
+			.filter((item) => item.seed === FIRST_SEED && item.arm === 'two')
+			.map((item) => item.reason);
+		expect(reasons.some((reason) => reason.includes('missing setup receipt'))).toBe(true);
+	});
 });
