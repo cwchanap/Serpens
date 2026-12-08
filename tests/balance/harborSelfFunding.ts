@@ -840,12 +840,18 @@ function stripPinnedTargetState(state: GameState): GameState {
 export function targetStateReasons(before: GameState, after: GameState): string[] {
 	const reasons: string[] = [];
 	for (const store of sortStoresById(after.stores)) {
-		for (const product of store.products) {
-			if (!isPinnedTargetProduct(product.productId)) continue;
-			const target = harborTargetFor(product.productId);
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const product = store.products.find((candidate) => candidate.productId === productId);
+			const target = harborTargetFor(productId);
+			if (!product) {
+				reasons.push(
+					`target readback for ${store.id}/${productId} is missing, expected ${target}/${target}`
+				);
+				continue;
+			}
 			if (product.reorderThreshold !== target || product.targetStock !== target) {
 				reasons.push(
-					`target readback for ${store.id}/${product.productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+					`target readback for ${store.id}/${productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
 				);
 			}
 		}
@@ -1289,18 +1295,38 @@ function catalogUnchangedAcrossRun(before: GameState, after: GameState): boolean
 	);
 }
 
+/** Day-1 pinned target readback for one store; the receipt echoes constants, so only state proves they landed. */
+function targetReadbackReasons(store: GameState['stores'][number]): string[] {
+	const reasons: string[] = [];
+	for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+		const product = store.products.find((candidate) => candidate.productId === productId);
+		if (!product) continue;
+		const target = harborTargetFor(productId);
+		if (product.reorderThreshold !== target || product.targetStock !== target) {
+			reasons.push(
+				`day-1 target for ${store.id}/${productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
+			);
+		}
+	}
+	return reasons;
+}
+
+/** Day-1 pinned target readback across the actual state, independent of the upgrade schedule. */
+function day1TargetReadbackReasons(day1: GameState | undefined): string[] {
+	if (!day1) return [];
+	return sortStoresById(day1.stores).flatMap((store) => targetReadbackReasons(store));
+}
+
 /**
  * Completed day-1 snapshot against the setup receipt it claims: cash, store
- * identities (id, tile), the complete opening product/quantity set, native
- * `stockHealth`, and — only for target-protocol arms — the pinned target
- * readback. The TargetsReceipt echoes constants, so only this state comparison
- * proves the targets landed.
+ * identities (id, tile), the complete opening product/quantity set and native
+ * `stockHealth`. Target-protocol readback is checked separately because it is
+ * independent of the upgrade schedule.
  */
 function day1SnapshotReasons(
 	setup: SetupReceipt | undefined,
 	day1: GameState | undefined,
-	expectedStoreCount: 1 | 2,
-	expectTargets: boolean
+	expectedStoreCount: 1 | 2
 ): string[] {
 	if (!setup || !day1) return [];
 	const reasons: string[] = [];
@@ -1354,17 +1380,6 @@ function day1SnapshotReasons(
 			reasons.push(
 				`day-1 store ${store.id} has SKU ${product.productId} (stock ${getStoreProductStock(product)}) that the setup receipt does not record`
 			);
-		}
-		if (!expectTargets) continue;
-		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-			const product = store.products.find((candidate) => candidate.productId === productId);
-			if (!product) continue;
-			const target = harborTargetFor(productId);
-			if (product.reorderThreshold !== target || product.targetStock !== target) {
-				reasons.push(
-					`day-1 target for ${store.id}/${productId} is ${product.reorderThreshold}/${product.targetStock}, expected ${target}/${target}`
-				);
-			}
 		}
 	}
 	reasons.push(...stockHealthReasons(day1));
@@ -1668,6 +1683,7 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 	}
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
+	if (expectTargets) invalidReasons.push(...day1TargetReadbackReasons(day1));
 	if (!expectUpgrade) {
 		// HPA-1091: no discretionary action may move cash between setup and the
 		// first close, between closes, or between the last close and the state.
@@ -1692,7 +1708,7 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 				);
 			}
 		}
-		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount, expectTargets));
+		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
 	}
 	return {

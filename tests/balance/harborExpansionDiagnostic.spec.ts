@@ -1,10 +1,8 @@
 /**
- * HPA-1091 synthetic verdict pins: no live runner in this commit. Every case
- * is a hand-built narrow evidence pick over the four pinned slots, so the
- * decision rule (validity precedence, shared criteria, positive month-two
- * income and OCF, two-store independence, slot accounting and exit mapping)
- * is exercised without any native tick. Historical detailed predicate tests
- * stay in harborSelfFunding.spec.ts.
+ * HPA-1091 expansion diagnostic pins: synthetic cases exercise the decision
+ * rule and output formatting without native ticks; the memoized live cases run
+ * the fixed matrix once and compare its same-source prefix. Historical
+ * detailed predicate tests stay in harborSelfFunding.spec.ts.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -37,6 +35,7 @@ import {
 	runHarborSelfFundingArm,
 	type ArmResult,
 	type BaseArmEvidence,
+	type HarborDiagnosticArmResult,
 	type HarborPaidStockSalesBound,
 	type UpgradeReceipt
 } from './harborSelfFunding';
@@ -795,6 +794,47 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 		);
 	});
 
+	it('normalizes forged non-complete and empty-reason runner entries to a deterministic INVALID reason', () => {
+		const fallback = `invalid matrix slot: seed ${FIRST_SEED} arm one`;
+		const forgedEntries = [
+			{ status: 'running', seed: FIRST_SEED, arm: 'one' },
+			{ status: 'invalid', seed: FIRST_SEED, arm: 'one', reason: '' }
+		] as unknown as HarborDiagnosticArmResult<ExpansionArm>[];
+
+		for (const forged of forgedEntries) {
+			expect(summarizeExpansionMatrix([forged])).toEqual([
+				{ status: 'invalid', seed: FIRST_SEED, arm: 'one', reason: fallback }
+			]);
+		}
+	});
+
+	it('formats a reasonless invalid arm from the judged INVALID reason instead of throwing', () => {
+		const runs = deltaFixtureRuns();
+		runs[2] = { status: 'invalid', seed: SECOND_SEED, arm: 'one' } as ExpansionArmRunResult;
+		const fallback = `invalid matrix slot: seed ${SECOND_SEED} arm one`;
+		const judged = judgeExpansionFromSummaries(runs);
+
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([{ seed: SECOND_SEED, arm: 'one', reason: fallback }]);
+
+		let table = '';
+		expect(() => {
+			table = formatExpansionDiagnosticTable(judged, runs);
+		}).not.toThrow();
+		const invalidRow = table
+			.split('\n')
+			.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+		expect(invalidRow).toContain('| INVALID |');
+		expect(invalidRow.endsWith(`| ${fallback} |`)).toBe(true);
+		expect(table).not.toContain('undefined');
+
+		const deltas = formatExpansionDiagnosticDeltas(judged, runs);
+		expect(deltas).toContain(
+			`expansion deltas seed ${SECOND_SEED} (two − one)\n  unavailable: one-store arm ${fallback}`
+		);
+		expect(deltas).not.toContain('undefined');
+	});
+
 	it('escapes Markdown table separators, backslashes and newlines without changing stderr reasons', () => {
 		const backslash = String.fromCharCode(92);
 		const reason = `target rejected | stock unchanged\nsecond line ${backslash}|`;
@@ -815,40 +855,47 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 
 		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-		expect(main(runs)).toBe(1);
-		expect(errorSpy).toHaveBeenCalledWith(
-			`harbor-expansion INVALID: seed ${SECOND_SEED} arm one: ${reason}`
-		);
-		logSpy.mockRestore();
-		errorSpy.mockRestore();
+		try {
+			expect(main(runs)).toBe(1);
+			expect(errorSpy).toHaveBeenCalledWith(
+				`harbor-expansion INVALID: seed ${SECOND_SEED} arm one: ${reason}`
+			);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
 	});
 
 	it('maps the CLI verdict to stdout lines and exit codes', () => {
 		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const runs = deltaFixtureRuns();
+			const judged = judgeExpansionFromSummaries(runs);
+			expect(judged.verdict).toBe('GO');
+			expect(main(runs)).toBe(0);
+			expect(logSpy.mock.calls.map((call) => call[0])).toEqual([
+				'verdict: GO',
+				formatExpansionDiagnosticTable(judged, runs),
+				formatExpansionDiagnosticDeltas(judged, runs)
+			]);
+			expect(errorSpy).not.toHaveBeenCalled();
 
-		const runs = deltaFixtureRuns();
-		const judged = judgeExpansionFromSummaries(runs);
-		expect(judged.verdict).toBe('GO');
-		expect(main(runs)).toBe(0);
-		expect(logSpy.mock.calls.map((call) => call[0])).toEqual([
-			'verdict: GO',
-			formatExpansionDiagnosticTable(judged, runs),
-			formatExpansionDiagnosticDeltas(judged, runs)
-		]);
-		expect(errorSpy).not.toHaveBeenCalled();
-
-		logSpy.mockClear();
-		errorSpy.mockClear();
-		expect(main([])).toBe(1);
-		expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
-		expect(logSpy.mock.calls).toHaveLength(3);
-		expect(errorSpy.mock.calls.map((call) => call[0])).toEqual(
-			EXPANSION_SLOTS.map(
-				({ seed, arm }) =>
-					`harbor-expansion INVALID: seed ${seed} arm ${arm}: missing matrix slot: no arm for seed ${seed} arm ${arm}`
-			)
-		);
+			logSpy.mockClear();
+			errorSpy.mockClear();
+			expect(main([])).toBe(1);
+			expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
+			expect(logSpy.mock.calls).toHaveLength(3);
+			expect(errorSpy.mock.calls.map((call) => call[0])).toEqual(
+				EXPANSION_SLOTS.map(
+					({ seed, arm }) =>
+						`harbor-expansion INVALID: seed ${seed} arm ${arm}: missing matrix slot: no arm for seed ${seed} arm ${arm}`
+				)
+			);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
 	});
 });
 

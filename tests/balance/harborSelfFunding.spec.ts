@@ -1955,6 +1955,31 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 		).toBe(true);
 	});
 
+	it('keeps the day-1 target expectation independent of the upgrade schedule', () => {
+		const upgraded = cloneCompleteArm(SEED, 'treatment');
+		const store = upgraded.day1.stores[0]!;
+		const product = store.products.find((candidate) => candidate.productId === 'bottled-water')!;
+		product.reorderThreshold = 1;
+		product.targetStock = 1;
+		store.stockHealth = calculateStockHealth(store.products);
+
+		const withoutTargets = summarizeHarborDiagnosticArm(upgraded, {
+			expectedStoreCount: 2,
+			expectUpgrade: true,
+			expectTargets: false
+		});
+		expect(withoutTargets.invalidReasons).toEqual([]);
+
+		const withTargets = summarizeHarborDiagnosticArm(upgraded, {
+			expectedStoreCount: 2,
+			expectUpgrade: true,
+			expectTargets: true
+		});
+		expect(withTargets.invalidReasons).toContain(
+			`day-1 target for ${store.id}/bottled-water is 1/1, expected 450/450`
+		);
+	});
+
 	it('does not invent a catalog change when the day-1 snapshot is missing', () => {
 		const noDay1 = {
 			...noUpgradeArm(SEED),
@@ -1998,6 +2023,15 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 		)!.targetStock = 449;
 		expect(targetStateReasons(opened, wrongTarget)).toContain(
 			`target readback for ${firstStoreId}/bottled-water is 450/449, expected 450/450`
+		);
+
+		const missingSku = structuredClone(targeted);
+		missingSku.stores[0]!.products = missingSku.stores[0]!.products.filter(
+			(product) => product.productId !== 'snacks'
+		);
+		missingSku.stores[0]!.stockHealth = calculateStockHealth(missingSku.stores[0]!.products);
+		expect(targetStateReasons(opened, missingSku)).toContain(
+			`target readback for ${firstStoreId}/snacks is missing, expected 400/400`
 		);
 
 		const wrongHealth = structuredClone(targeted);

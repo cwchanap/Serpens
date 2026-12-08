@@ -329,13 +329,36 @@ export function summarizeExpansionArm(
 	};
 }
 
+function nonEmptyReason(value: unknown): value is string {
+	return typeof value === 'string' && value.trim().length > 0;
+}
+
+function fallbackInvalidReason(seed: number, arm: ExpansionArm): string {
+	return `invalid matrix slot: seed ${seed} arm ${arm}`;
+}
+
+function invalidRunReason(
+	judged: ExpansionJudgment,
+	run: ExpansionArmRunResult | undefined,
+	seed: number,
+	arm: ExpansionArm
+): string {
+	const runReason = run?.status === 'invalid' ? (run.reason as unknown) : undefined;
+	if (nonEmptyReason(runReason)) return runReason;
+	const judgedReason = judged.invalid.find(
+		(entry) => entry.seed === seed && entry.arm === arm
+	)?.reason;
+	if (nonEmptyReason(judgedReason)) return judgedReason;
+	return run?.status === 'invalid' ? fallbackInvalidReason(seed, arm) : 'unjudged arm';
+}
+
 /** Summarize the fixed matrix in run order; invalid arms pass their own reason through. */
 export function summarizeExpansionMatrix(
 	results: readonly HarborDiagnosticArmResult<ExpansionArm>[]
 ): ExpansionArmRunResult[] {
 	// Both arms must preserve the same seeded founding face (cash, tile,
-	// founding loan); a mismatch means the pair's setup was not shared, so the
-	// derived two-store arm is invalid and its deltas are suppressed.
+	// founding loan); a mismatch means the pair's setup was not shared, so
+	// both arms are invalid and the pair's deltas are suppressed.
 	const foundingReasons = new Map<string, string>();
 	for (const seed of HARBOR_SEEDS) {
 		const one = results.find((result) => result.seed === seed && result.arm === 'one');
@@ -359,7 +382,13 @@ export function summarizeExpansionMatrix(
 	}
 	return results.map((result) => {
 		if (result.status !== 'complete') {
-			return { status: 'invalid', seed: result.seed, arm: result.arm, reason: result.reason };
+			const reason = (result as { reason?: unknown }).reason;
+			return {
+				status: 'invalid',
+				seed: result.seed,
+				arm: result.arm,
+				reason: nonEmptyReason(reason) ? reason : fallbackInvalidReason(result.seed, result.arm)
+			};
 		}
 		const foundingReason = foundingReasons.get(slotKey(result.seed, result.arm));
 		if (foundingReason) {
@@ -436,12 +465,12 @@ export function formatExpansionDiagnosticTable(
 		const run = findRun(runs, seed, arm);
 		const judgedArm = judged.arms.find((entry) => entry.seed === seed && entry.arm === arm);
 		if (!run || run.status !== 'complete' || !judgedArm) {
-			const reason =
-				run?.status === 'invalid'
-					? run.reason
-					: (judged.invalid.find((entry) => entry.seed === seed && entry.arm === arm)?.reason ??
-						'unjudged arm');
-			rows.push(expansionInvalidRow([String(seed), arm, 'INVALID'], reason));
+			rows.push(
+				expansionInvalidRow(
+					[String(seed), arm, 'INVALID'],
+					invalidRunReason(judged, run, seed, arm)
+				)
+			);
 			continue;
 		}
 		const evidence = run.evidence;
@@ -508,7 +537,7 @@ function expansionDeltas(
 	] as const) {
 		if (!run || run.status !== 'complete') {
 			return {
-				unavailable: `${arm}-store arm ${run?.status === 'invalid' ? run.reason : 'missing'}`
+				unavailable: `${arm}-store arm ${run?.status === 'invalid' ? invalidRunReason(judged, run, seed, arm) : 'missing'}`
 			};
 		}
 		if (!judgedArm || judgedArm.invalidReasons.length > 0) {
