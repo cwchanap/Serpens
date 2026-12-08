@@ -120,6 +120,8 @@ For completeness, implementation-only changes after the first live tick are disc
 
 **`4d23f106` review-hardening wave (validity/output wiring only; no effect on the recorded GO).** Four later review findings were fixed across `4d23f106` and this documentation update without touching the protocol, seeds, targets, evidence fields, economic predicates or production code: this document now labels each validation transcript with the revision that produced it; the documented historical regression shell gate now puts the spec under `set -eu`; Markdown evidence-table cells escape pipes and normalize embedded line breaks to `<br>` while stderr keeps the original reason; and no-upgrade evidence now invalidates any day-1 or final store above level 1, with the valid no-upgrade test fixture built from a native no-upgrade run rather than a repaired level-2 treatment arm. Re-running the focused gates at `4d23f106` produced the same recorded stdout sha256 `4def4c35…`, exit 0 and empty stderr across two CLI runs, and the historical CLI remained byte-identical. The recorded values and GO verdict are unchanged.
 
+**`0c473729` review-hardening wave (validity/output wiring only; no effect on the recorded GO).** Another review batch was fixed without touching the protocol, seeds, targets, evidence fields, economic predicates or production code: the runner's store-count guard now applies before the first tick in every mode while the historical matched-start check keeps precedence; target readback validation and day-1 target evidence are explicit target-protocol options rather than consequences of the upgrade schedule; forged non-complete matrix slots become INVALID instead of throwing; historical `ArmEvidence` no longer carries expansion-only cash-flow fields at runtime; a missing day-1 snapshot no longer also fabricates a catalog-change reason; a founding-identity mismatch is a neutral pair-level INVALID for both arms because the comparison cannot prove which side was corrupted without a duplicate founding preflight; Markdown cells escape backslashes before pipes; rounded signed deltas normalize negative zero; and the second-store staffing ledger receives pre-open founding cash (a latent ledger correction with no current consumer). Re-running the focused gates at `0c473729` produced the same recorded stdout sha256 `4def4c35…`, exit 0 and empty stderr across two CLI runs, and the historical CLI remained byte-identical. The recorded values and GO verdict are unchanged.
+
 ## Limitations
 
 - **Native RNG/events divergence.** Both arms use the same seeded founding recipe, but the two-store arm opens a second store on day 1, so the native RNG stream and event draws diverge from the one-store arm from that point. The contrast is a fixed-protocol policy contrast, not a controlled per-event effect; this diagnostic has no separate event-analysis pipeline and makes no causal claim about an individual event. The only byte-level cross-harness equivalence claimed is the no-upgrade two-store arm versus the same-source HPA-1147 treatment through report 61 (before its day-62 upgrade hook), which passed.
@@ -216,6 +218,29 @@ Latest review-hardening validation at `4d23f106` (measured after the level/table
 $ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
  Test Files  2 passed (2)
       Tests  100 passed (100)   # 32 expansion + 68 historical
+BOTH-SPECS-EXIT=0
+
+$ bun tests/balance/harborExpansionDiagnostic.ts   # run 1 and run 2
+CLI1-EXIT=0
+CLI2-EXIT=0
+STDOUT-BYTE-IDENTICAL-TO-RECORDED   # sha256 4def4c35f82b3c884d0f6d1246de556e288df9619babc52fd3105407bfa045e8
+STDERR-IDENTICAL   # both empty, 0 bytes
+
+$ diff -u <frozen HPA-1147 CLI block> <(bun tests/balance/harborSelfFunding.ts)
+HIST-CLI-DIFF-EXIT=0
+
+$ bun run check && bun run lint && git diff --check
+svelte-check found 0 errors and 0 warnings
+All matched files use Prettier code style!
+CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
+```
+
+Latest review-hardening validation at `0c473729` (measured after the validation-decoupling/output fixes; this docs update does not change the executed code):
+
+```sh
+$ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
+ Test Files  2 passed (2)
+      Tests  106 passed (106)   # 33 expansion + 73 historical
 BOTH-SPECS-EXIT=0
 
 $ bun tests/balance/harborExpansionDiagnostic.ts   # run 1 and run 2
