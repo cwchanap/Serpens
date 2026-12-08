@@ -24,6 +24,7 @@ import {
 	formatHarborSelfFundingAttribution,
 	formatHarborSelfFundingTable,
 	formatMoney,
+	formatSignedDelta,
 	foundingIdentityReasons,
 	harborFoundingIdentity,
 	harborSelfFundingVerdict,
@@ -492,6 +493,11 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			reportByDay.get(63)!.cashAfter - getTotalAmountDue(arm.game)
 		);
 		expect(evidence.upgrade).toEqual(arm.upgrade);
+		// The historical evidence contract must not leak the expansion-only
+		// cash-flow fields at runtime (deep-equal consumers see exactly ArmEvidence).
+		expect('operatingCashFlowDays31To60' in evidence).toBe(false);
+		expect('totalOperatingCashFlow' in evidence).toBe(false);
+		expect('totalFinancingCashFlow' in evidence).toBe(false);
 
 		expect(evidence.paidStockSalesBounds).toHaveLength(4);
 		const firstStore = arm.setup.stores[0]!;
@@ -1018,6 +1024,27 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			seed: 999,
 			arm: 'control',
 			reason: 'unknown matrix slot: seed 999 arm control — unrelated'
+		});
+	});
+
+	it('records a forged non-complete matrix status INVALID instead of throwing', () => {
+		const forged = {
+			status: 'running',
+			seed: SEED,
+			arm: 'control'
+		} as unknown as ArmResult;
+		const arms: ArmResult[] = clonedMatrix();
+		arms[0] = forged;
+
+		let judged: HarborJudgment | undefined;
+		expect(() => {
+			judged = judgeHarborSelfFunding(arms);
+		}).not.toThrow();
+		expect(judged?.verdict).toBe('INVALID');
+		expect(judged?.invalid).toContainEqual({
+			seed: SEED,
+			arm: 'control',
+			reason: `invalid matrix slot: seed ${SEED} arm control`
 		});
 	});
 
@@ -1740,6 +1767,7 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 				setup: openSecondHarborStore,
 				expectedStoreCount: 2,
 				applyTargets: true,
+				validateTargetReadback: true,
 				upgradeDay: null
 			});
 			expect(result.status, result.status === 'invalid' ? result.reason : '').toBe('complete');
@@ -1824,6 +1852,22 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 		expect(declaredOne.invalidReasons).toContain('day-1 state holds 2 store(s), expected 1');
 	});
 
+	it('rejects a wrong store count before the first tick even with an upgrade scheduled', () => {
+		const result = runHarborDiagnosticArm({
+			seed: SEED,
+			arm: 'control',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 2,
+			applyTargets: false,
+			upgradeDay: 62
+		});
+
+		expect(result.status).toBe('invalid');
+		if (result.status !== 'invalid') return;
+		expect(result.reason).toBe('setup produced 1 store(s) and a 1-store receipt, expected 2');
+		expect(result.reportsAtFailure).toBe(0);
+	});
+
 	it('keeps a required missing upgrade INVALID and rejects a no-upgrade receipt', () => {
 		const unupgraded = noUpgradeArm(SEED);
 
@@ -1880,6 +1924,56 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 				expectUpgrade: false
 			}).invalidReasons
 		).toContain(`day-1 store ${day1Store.id} is level 2, expected 1 in no-upgrade mode`);
+	});
+
+	it('keeps the day-1 target expectation independent of no-upgrade mode', () => {
+		const untargeted = noUpgradeArm(SEED);
+		delete untargeted.targets;
+		for (const store of untargeted.day1.stores) {
+			for (const product of store.products) {
+				if (product.productId !== 'bottled-water' && product.productId !== 'snacks') continue;
+				product.reorderThreshold = 1;
+				product.targetStock = 1;
+			}
+			store.stockHealth = calculateStockHealth(store.products);
+		}
+
+		const withoutTargets = summarizeHarborDiagnosticArm(untargeted, {
+			expectedStoreCount: 2,
+			expectUpgrade: false,
+			expectTargets: false
+		});
+		expect(withoutTargets.invalidReasons).toEqual([]);
+
+		const withTargets = summarizeHarborDiagnosticArm(untargeted, {
+			expectedStoreCount: 2,
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(
+			withTargets.invalidReasons.some((reason) => reason.startsWith('day-1 target for '))
+		).toBe(true);
+	});
+
+	it('does not invent a catalog change when the day-1 snapshot is missing', () => {
+		const noDay1 = {
+			...noUpgradeArm(SEED),
+			day1: undefined
+		} as unknown as HarborDiagnosticCompleteArm<HarborArm>;
+		const evidence = summarizeHarborDiagnosticArm(noDay1, {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+
+		expect(evidence.invalidReasons).toContain('missing day-1 snapshot');
+		const reasons = armValidityReasons(evidence, {
+			role: 'two-store',
+			upgradeDay: null,
+			freeReceiptsInvalid: true,
+			catalogComparable: true
+		});
+		expect(reasons.some((reason) => reason.includes('missing day-1 snapshot'))).toBe(true);
+		expect(reasons).not.toContain('two-store arm store product catalog changed across the run');
 	});
 
 	it('validates the actual target readback and grants no stock', () => {
@@ -1983,6 +2077,11 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 				expectUpgrade: true
 			}).invalidReasons
 		).toEqual([]);
+	});
+
+	it('formats a rounded zero delta without negative zero', () => {
+		expect(formatSignedDelta(-0)).toBe('0');
+		expect(formatSignedDelta(-0.4)).toBe('0');
 	});
 
 	it('validates each day-1 store tile and the complete product set against the receipt', () => {
