@@ -1665,6 +1665,20 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 				`cash continuity: final state cash ${formatMoney(result.game.cash)} does not match report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)}`
 			);
 		}
+		for (const store of day1?.stores ?? []) {
+			if (store.level !== 1) {
+				invalidReasons.push(
+					`day-1 store ${store.id} is level ${store.level}, expected 1 in no-upgrade mode`
+				);
+			}
+		}
+		for (const store of result.game.stores) {
+			if (store.level !== 1) {
+				invalidReasons.push(
+					`final store ${store.id} is level ${store.level}, expected 1 in no-upgrade mode`
+				);
+			}
+		}
 		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
 	}

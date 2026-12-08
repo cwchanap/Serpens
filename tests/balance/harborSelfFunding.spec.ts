@@ -1727,16 +1727,26 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 	}
 
 	/**
-	 * Real two-store treatment evidence re-read as a no-upgrade arm: the upgrade
-	 * receipt is dropped and the day-62 cash boundary repaired (the upgrade hook
-	 * legitimately moved cash between reports 61 and 62).
+	 * Real two-store no-upgrade evidence, run once per seed and cloned for each
+	 * mutation test. Unlike the historical treatment arm, no store reaches level 2.
 	 */
+	const noUpgradeLiveArms = new Map<number, HarborDiagnosticCompleteArm<HarborArm>>();
 	function noUpgradeArm(seed: number): HarborDiagnosticCompleteArm<HarborArm> {
-		const arm = cloneCompleteArm(seed, 'treatment');
-		const report61 = arm.game.reports.find((report) => report.day === 61)!;
-		const report62 = arm.game.reports.find((report) => report.day === 62)!;
-		report62.cashBefore = report61.cashAfter;
-		return { ...arm, upgrade: undefined };
+		let arm = noUpgradeLiveArms.get(seed);
+		if (!arm) {
+			const result = runHarborDiagnosticArm<HarborArm>({
+				seed,
+				arm: 'treatment',
+				setup: openSecondHarborStore,
+				expectedStoreCount: 2,
+				applyTargets: true,
+				upgradeDay: null
+			});
+			expect(result.status, result.status === 'invalid' ? result.reason : '').toBe('complete');
+			arm = result as HarborDiagnosticCompleteArm<HarborArm>;
+			noUpgradeLiveArms.set(seed, arm);
+		}
+		return structuredClone(arm);
 	}
 
 	it('sets up the one-store arm as a fully staffed founding store on the shared receipt', () => {
@@ -1846,6 +1856,30 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 				catalogComparable: true
 			})
 		).toContain('two-store arm carries an unexpected upgrade receipt on day 62');
+	});
+
+	it('rejects upgraded stores in no-upgrade evidence', () => {
+		const upgraded = noUpgradeArm(SEED);
+		const finalStore = upgraded.game.stores[0]!;
+		finalStore.level = 2;
+		expect(
+			summarizeHarborDiagnosticArm(upgraded, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(
+			`final store ${finalStore.id} is level ${finalStore.level}, expected 1 in no-upgrade mode`
+		);
+
+		const day1Upgraded = noUpgradeArm(SEED);
+		const day1Store = day1Upgraded.day1.stores[0]!;
+		day1Store.level = 2;
+		expect(
+			summarizeHarborDiagnosticArm(day1Upgraded, {
+				expectedStoreCount: 2,
+				expectUpgrade: false
+			}).invalidReasons
+		).toContain(`day-1 store ${day1Store.id} is level 2, expected 1 in no-upgrade mode`);
 	});
 
 	it('validates the actual target readback and grants no stock', () => {

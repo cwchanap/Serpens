@@ -795,6 +795,31 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 		);
 	});
 
+	it('escapes Markdown table separators and newlines without changing stderr reasons', () => {
+		const reason = 'target rejected | stock unchanged\nsecond line';
+		const runs = deltaFixtureRuns();
+		runs[2] = { status: 'invalid', seed: SECOND_SEED, arm: 'one', reason };
+		const judged = judgeExpansionFromSummaries(runs);
+
+		const lines = formatExpansionDiagnosticTable(judged, runs).split('\n');
+		expect(lines).toHaveLength(6);
+		for (const line of lines) {
+			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		}
+		const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+		expect(invalidRow).toContain('target rejected \\| stock unchanged<br>second line');
+		expect(invalidRow).not.toContain(reason);
+
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		expect(main(runs)).toBe(1);
+		expect(errorSpy).toHaveBeenCalledWith(
+			`harbor-expansion INVALID: seed ${SECOND_SEED} arm one: ${reason}`
+		);
+		logSpy.mockRestore();
+		errorSpy.mockRestore();
+	});
+
 	it('maps the CLI verdict to stdout lines and exit codes', () => {
 		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
