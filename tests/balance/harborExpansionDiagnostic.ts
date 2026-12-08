@@ -400,6 +400,11 @@ function findRun(
 	return runs.find((run) => run.seed === seed && run.arm === arm);
 }
 
+/** Serialize one Markdown table cell without letting its text split columns or rows. */
+function markdownTableCell(value: string): string {
+	return value.replaceAll('|', '\\|').replace(/\r\n?|\n/g, '<br>');
+}
+
 function expansionInvalidRow(cells: string[], reason: string): string[] {
 	return [
 		...cells,
@@ -468,7 +473,7 @@ export function formatExpansionDiagnosticTable(
 				: judgedArm.failures.join('; ')
 		]);
 	}
-	return rows.map((row) => `| ${row.join(' | ')} |`).join('\n');
+	return rows.map((row) => `| ${row.map(markdownTableCell).join(' | ')} |`).join('\n');
 }
 
 interface ExpansionNumericDeltas {

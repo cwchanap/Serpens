@@ -41,9 +41,9 @@ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnos
 - [ ] Gate widening with the existing HPA-1147 spec and automated exact CLI stdout diff against frozen evidence, without editing the evidence or normalizing whitespace. Run the following from repo root (failure of any command fails the gate):
 
 ```sh
-bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts
 (
   set -eu
+  bun run test:unit -- --run --project server tests/balance/harborSelfFunding.spec.ts
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   awk '
