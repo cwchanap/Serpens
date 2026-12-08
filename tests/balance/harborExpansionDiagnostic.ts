@@ -339,6 +339,10 @@ export function summarizeExpansionMatrix(
 		const one = results.find((result) => result.seed === seed && result.arm === 'one');
 		const two = results.find((result) => result.seed === seed && result.arm === 'two');
 		if (one?.status !== 'complete' || two?.status !== 'complete') continue;
+		// Runtime presence guard, mirroring the arm summarizer: only a
+		// forged complete arm can lack its receipt, and that is recorded
+		// invalid there — never dereference into a throw here.
+		if (!one.setup || !two.setup) continue;
 		const reasons = foundingIdentityReasons(
 			harborFoundingIdentity(one.setup),
 			harborFoundingIdentity(two.setup)
