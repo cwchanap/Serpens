@@ -40,7 +40,7 @@ No production files or baseline documents to change.
 
 - [ ] Memoize the six native runs in the integration spec (one matrix per suite). Assert validity, actual native command/target readback and opening boundaries; report equality of one/delayed days 1–30, and new one/immediate reports 1–63 with old HPA-1091 one/two results from same-source `runExpansionArm`. Do not require the economic verdict to be GO; assert it matches the pure rule and complete evidence.
 - [ ] Execute via terminal MCP (or equivalent connected execution environment), from repository root:
-  
+
   ```sh
   bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
   ```
@@ -62,8 +62,8 @@ No production files or baseline documents to change.
   test ! -s "$tmp/old-1091.err"
   extract() {
     awk '/^## CLI output \(verbatim\)$/{section=1;next}
-      section && /^\`\`\`text$/{body=1;next}
-      body && /^\`\`\`$/{exit}
+      section && $0 == "```text" {body=1;next}
+      body && $0 == "```" {exit}
       body{print}' "$1"
   }
   extract docs/balance/hpa-1147-harbor-self-funding.md > "$tmp/ref-1147"
