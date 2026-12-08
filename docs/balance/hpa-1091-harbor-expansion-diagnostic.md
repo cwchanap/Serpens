@@ -9,7 +9,7 @@ One ticket, one PR: the design and this evidence live in PR [#79](https://github
 - Decision commit: `d6c8f87e854191ab33c2fc04ea4461ac3d2622d0` (`d6c8f87e`, 2026-12-07T17:24Z) — the first implementation commit, containing the shared pure helpers, the structural evidence type including month-two OCF, the pinned protocol choices, the pure GO rule and its synthetic tests. No HPA-1091 live matrix tick happened before it.
 - Last pre-live revision: `f04967579c859df74474ab161075aba85b840266` (`f0496757`, 2026-12-07T19:01Z).
 - First live-matrix commit: `cab4d13760da32c871799e5194e1e24a7336df5a` (`cab4d137`, 2026-12-07T19:13Z), so the whole decision/protocol range precedes all live HPA-1091 results (design §4 pre-registration order).
-- Actual execution revision for every command below: `3d7f774e13d927fa9a356db6f776abc2ea6dc23c` (`3d7f774e`, 2026-12-07T19:37Z). This evidence commit changes docs only, so the executed code SHA is unchanged.
+- Execution revisions are labeled per transcript below, not globally. The initial CLI transcript and first acceptance block ran at `3d7f774e13d927fa9a356db6f776abc2ea6dc23c` (`3d7f774e`, 2026-12-07T19:37Z); the docs-only commits `ee6baa66` and `37286287` did not change that executed code. The first post-fix focused re-run ran at `09075fb678af21a8f1e66e8d43115c7ee2978506` (`09075fb6`, 2026-12-07T20:51Z), and the missing-setup hardening gates ran at `3147f6b9f4d4001549875b8e4f78e78367e0db43` (`3147f6b9`, 2026-12-08T02:03Z). The latest review-hardening validation ran at `4d23f106936bfbd4d0bc3da41f942ad2bfb1adc7` (`4d23f106`, 2026-12-08T03:24Z). Those later commits change the balance tests/harness, so they are not covered by the initial `3d7f774e` attribution; the full-server suite result is separately attributed to `37286287` below.
 - Fixed protocol (design §2): seed/arm order 20260503 one, 20260503 two, 20260515 one, 20260515 two; Convenience, Harbor City, 63 native daily closes (terminal day 64); **one** = native founding store plus the staffing playbook; **two** = the same seeded founding recipe plus a cash-only day-one opening of the existing best legal Harbor candidate, then the staffing playbook; water reorder = target = 450 and snacks reorder = target = 400 in every store; native idle ticks after setup, with no upgrade or later discretionary action in either arm.
 - Rule (design §3): an arm is **SOLVENT** only if it is valid evidence and all of: positive paid import units and paid-stock sales bound for each expected store × SKU; no negative observable cash (including the pre-finance boundary); full actual payroll at closes 30/60; no missed scheduled installment or terminal arrears; days 31–60 operating income **and** operating cash flow strictly positive. Matrix **GO** iff all four arms are valid and both one-store arms are SOLVENT; otherwise a valid **NO-GO**; **INVALID** takes precedence. Two-store solvency is reported per arm and never changes the verdict. GO/NO-GO exit 0; INVALID exits nonzero and remains incomplete.
 
@@ -19,7 +19,7 @@ One ticket, one PR: the design and this evidence live in PR [#79](https://github
 bun tests/balance/harborExpansionDiagnostic.ts
 ```
 
-Exit code `0` — a complete valid GO (as a complete valid NO-GO) exits successfully by design; only missing/invalid evidence exits nonzero. Executed end-to-end on the implementation runner: real native setup, paid targets, 63 native ticks per arm, evidence, verdict and exit. Two consecutive runs at the execution revision produced byte-identical stdout (`diff` clean, identical SHA-256 `4def4c35…a045e8`) and 0 bytes on stderr. The CLI prints only the verdict line, the per-arm table and the per-seed deltas — no timings or host paths. The memoized integration test drives the same four arms through the same shared functions and asserts the same receipts, continuity and same-source prefix (below), so the CLI result is consistent with the integration run; the valid non-solvent 20260515 two-store economics is a legitimate result, not a test failure.
+Exit code `0` — a complete valid GO (as a complete valid NO-GO) exits successfully by design; only missing/invalid evidence exits nonzero. Executed end-to-end on the implementation runner: real native setup, paid targets, 63 native ticks per arm, evidence, verdict and exit. Two consecutive runs at the initial execution revision `3d7f774e` produced byte-identical stdout (`diff` clean, identical SHA-256 `4def4c35…a045e8`) and 0 bytes on stderr. The CLI prints only the verdict line, the per-arm table and the per-seed deltas — no timings or host paths. The memoized integration test drives the same four arms through the same shared functions and asserts the same receipts, continuity and same-source prefix (below), so the CLI result is consistent with the integration run; the valid non-solvent 20260515 two-store economics is a legitimate result, not a test failure.
 
 ## CLI output (verbatim)
 
@@ -114,7 +114,11 @@ Next bounded action under the decision rule: GO opens a **separately scoped expa
 
 For completeness, implementation-only changes after the first live tick are disclosed with their effect: the cash-composition line's signed terms were parenthesized (formatting only; values, verdict and protocol unchanged), `e3a1f04e` changed the CLI `main` seam's input type (from raw arm results to summarized runs, for synthetic output tests) and added output/CLI tests, and `3d7f774e` changed synthetic test fixtures/column assertions only. The latter two were verified to leave live stdout byte-identical and the GO verdict unchanged, and the live evidence here was re-executed on the final revision (`3d7f774e`) above. No authorization ledger, separate lock ceremony or additional manual replay was used; determinism is covered by the two byte-identical CLI runs and the memoized integration test.
 
-**Final fix wave (wiring only; no effect on the recorded GO).** After code HEAD `37286287`, three review findings were fixed without touching the protocol, seeds, targets, evidence fields, predicates or production code: (1) `summarizeExpansionMatrix` now compares every seed's one-store and two-store setup receipts' founding identity (cash, founding tile, founding loan) and invalidates the two-store arm with that reason, suppressing the pair's deltas (previously a forged $1 debit still printed GO with an off-by-$1 cash equation); (2) the shared runner's declared-store-count guard now applies to the no-upgrade protocol only, so the historical HPA-1147 matched-start rejection order and reason are preserved; (3) `exitCodeFor` accepts only the supported verdict literals (`PASS | GO | NO-GO | INVALID`), so a typo cannot map to exit 0. Re-running `bun tests/balance/harborExpansionDiagnostic.ts` after these fixes produced stdout byte-identical to the recorded evidence above (sha256 `4def4c35…`, exit 0, empty stderr, identical across two runs): the live arms' founding identities match, so no printed value or verdict changed. The historical CLI remained byte-identical to its frozen reference, and each fix has a test that fails without it.
+**`09075fb6` fix wave (wiring only; no effect on the recorded GO).** After docs HEAD `37286287`, three review findings were fixed without touching the protocol, seeds, targets, evidence fields, predicates or production code: (1) `summarizeExpansionMatrix` now compares every seed's one-store and two-store setup receipts' founding identity (cash, founding tile, founding loan) and invalidates the two-store arm with that reason, suppressing the pair's deltas (previously a forged $1 debit still printed GO with an off-by-$1 cash equation); (2) the shared runner's declared-store-count guard now applies to the no-upgrade protocol only, so the historical HPA-1147 matched-start rejection order and reason are preserved; (3) `exitCodeFor` accepts only the supported verdict literals (`PASS | GO | NO-GO | INVALID`), so a typo cannot map to exit 0. Re-running `bun tests/balance/harborExpansionDiagnostic.ts` at `09075fb6` produced stdout byte-identical to the recorded evidence above (sha256 `4def4c35…`, exit 0, empty stderr, identical across two runs): the live arms' founding identities match, so no printed value or verdict changed. The historical CLI remained byte-identical to its frozen reference, and each fix has a test that fails without it.
+
+**`3147f6b9` robustness fix (wiring only; no effect on the recorded GO).** A forged complete arm with `setup` missing could throw during founding-identity comparison before the existing missing-receipt INVALID guard. `3147f6b9` skips identity comparison when either receipt is missing and adds a mutation-checked regression test. The focused gates re-run at `3147f6b9` remained green, with the expansion CLI still byte-identical to the recorded transcript and the historical CLI byte-identical to its frozen reference.
+
+**`4d23f106` review-hardening wave (validity/output wiring only; no effect on the recorded GO).** Four later review findings were fixed across `4d23f106` and this documentation update without touching the protocol, seeds, targets, evidence fields, economic predicates or production code: this document now labels each validation transcript with the revision that produced it; the documented historical regression shell gate now puts the spec under `set -eu`; Markdown evidence-table cells escape pipes and normalize embedded line breaks to `<br>` while stderr keeps the original reason; and no-upgrade evidence now invalidates any day-1 or final store above level 1, with the valid no-upgrade test fixture built from a native no-upgrade run rather than a repaired level-2 treatment arm. Re-running the focused gates at `4d23f106` produced the same recorded stdout sha256 `4def4c35…`, exit 0 and empty stderr across two CLI runs, and the historical CLI remained byte-identical. The recorded values and GO verdict are unchanged.
 
 ## Limitations
 
@@ -125,7 +129,9 @@ For completeness, implementation-only changes after the first live tick are disc
 
 ## Acceptance
 
-Outcomes measured on the execution revision `3d7f774e` (docs commits and the later wiring-only test-harness fixes on top; no seed, target, arm, predicate or printed value changed, and stdout was re-verified byte-identical after the fixes):
+Outcomes are grouped by the revision that produced them. The first transcript is the initial execution at `3d7f774e`; later focused blocks are separate post-fix validations, not part of that initial transcript. No seed, target, arm, predicate or printed value changed in any later wave.
+
+Initial execution transcript at `3d7f774e` (docs commits `ee6baa66`/`37286287` on top did not change the executed code):
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts
@@ -158,7 +164,7 @@ $ git diff --check
 DIFF-CHECK-EXIT=0
 ```
 
-Re-run after the final wiring-only fix wave (same commands, same outputs relevant to acceptance):
+Post-fix focused re-run at `09075fb6` (the founding-identity/store-count/exit-contract wave):
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
@@ -181,7 +187,53 @@ All matched files use Prettier code style!
 CHECK-EXIT=0 / LINT-EXIT=0
 ```
 
-The brief's full unit gate, `bun run test:unit -- --run` (both projects), is **not** green in this environment: the browser (client) project cannot launch, and that acceptance gap is retained rather than explained away. What happened, precisely:
+Missing-setup hardening gates at `3147f6b9` (one regression test added; otherwise the same acceptance outputs):
+
+```sh
+$ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
+ Test Files  2 passed (2)
+      Tests  98 passed (98)   # 31 expansion + 67 historical
+BOTH-SPECS-EXIT=0
+
+$ bun tests/balance/harborExpansionDiagnostic.ts   # run 1 and run 2
+CLI1-EXIT=0
+CLI2-EXIT=0
+STDOUT-BYTE-IDENTICAL-TO-RECORDED   # sha256 4def4c35…; runs identical to each other and to the fence above
+STDERR-IDENTICAL   # both empty, 0 bytes
+
+$ diff -u <frozen HPA-1147 CLI block> <(bun tests/balance/harborSelfFunding.ts)
+HIST-CLI-DIFF-EXIT=0
+
+$ bun run check && bun run lint
+svelte-check found 0 errors and 0 warnings
+All matched files use Prettier code style!
+CHECK-EXIT=0 / LINT-EXIT=0
+```
+
+Latest review-hardening validation at `4d23f106` (measured after the level/table/gate fixes; this docs update does not change the executed code):
+
+```sh
+$ bun run test:unit -- --run --project server tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
+ Test Files  2 passed (2)
+      Tests  100 passed (100)   # 32 expansion + 68 historical
+BOTH-SPECS-EXIT=0
+
+$ bun tests/balance/harborExpansionDiagnostic.ts   # run 1 and run 2
+CLI1-EXIT=0
+CLI2-EXIT=0
+STDOUT-BYTE-IDENTICAL-TO-RECORDED   # sha256 4def4c35f82b3c884d0f6d1246de556e288df9619babc52fd3105407bfa045e8
+STDERR-IDENTICAL   # both empty, 0 bytes
+
+$ diff -u <frozen HPA-1147 CLI block> <(bun tests/balance/harborSelfFunding.ts)
+HIST-CLI-DIFF-EXIT=0
+
+$ bun run check && bun run lint && git diff --check
+svelte-check found 0 errors and 0 warnings
+All matched files use Prettier code style!
+CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
+```
+
+The full-server suite result below is a separate measurement at `37286287` (2026-12-07T20:31Z), before the `09075fb6`/`3147f6b9`/`4d23f106` focused hardening commits; it is not part of either the initial `3d7f774e` transcript or the later post-fix focused checks. The brief's full unit gate, `bun run test:unit -- --run` (both projects), is **not** green in this environment: the browser (client) project cannot launch, and that acceptance gap is retained rather than explained away. What happened, precisely:
 
 - The pinned Playwright is 1.59.1 (`bunx playwright --version`; `@playwright/test` and `playwright` `^1.59.1` in `package.json`). Its registry (`node_modules/playwright-core/browsers.json`) requires Chromium revision **1217** for both `chromium` and `chromium-headless-shell`.
 - `/home/opc/.cache/ms-playwright/` contains `chromium-1217` (full build) but **no** `chromium_headless_shell-1217`. The cached headless shells are revisions 1223, 1248 and 1255 — other Playwright revisions that the pinned 1.59.1 registry does not accept. The full `chromium-1217` binary itself works headless (`chromium.launch({ headless: true, channel: 'chromium' })` → Chrome for Testing 147.0.7727.0), so this is a missing artifact for the pinned revision, not a broken browser install.
