@@ -835,6 +835,46 @@ describe('HPA-1091 output formatting and CLI (synthetic, no ticks)', () => {
 		expect(deltas).not.toContain('undefined');
 	});
 
+	it('renders the INVALID row when a complete run lacks evidence', () => {
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const runs = deltaFixtureRuns();
+			runs[2] = {
+				...(runs[2] as ExpansionArmRunComplete),
+				evidence: undefined
+			} as unknown as ExpansionArmRunResult;
+			const reason = 'one-store arm carried no solvency evidence';
+
+			expect(main(runs)).toBe(1);
+
+			expect(logSpy.mock.calls).toHaveLength(3);
+			expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
+			const table = String(logSpy.mock.calls[1]![0]);
+			const lines = table.split('\n');
+			expect(lines).toHaveLength(6);
+			for (const line of lines) {
+				expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+			}
+			const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+			expect(invalidRow).toContain('| INVALID |');
+			expect(invalidRow.endsWith(`| ${reason} |`)).toBe(true);
+			expect(table).not.toContain('undefined');
+
+			const deltas = String(logSpy.mock.calls[2]![0]);
+			expect(deltas).toContain(
+				`expansion deltas seed ${SECOND_SEED} (two − one)\n  unavailable: one-store arm INVALID: ${reason}`
+			);
+			expect(deltas).not.toContain('undefined');
+			expect(errorSpy.mock.calls.map((call) => call[0])).toEqual([
+				`harbor-expansion INVALID: seed ${SECOND_SEED} arm one: ${reason}`
+			]);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
 	it('escapes Markdown table separators, backslashes and newlines without changing stderr reasons', () => {
 		const backslash = String.fromCharCode(92);
 		const reason = `target rejected | stock unchanged\nsecond line ${backslash}|`;

@@ -473,7 +473,16 @@ export function formatExpansionDiagnosticTable(
 			);
 			continue;
 		}
-		const evidence = run.evidence;
+		const evidence = run.evidence as BaseArmEvidence | undefined;
+		if (!evidence) {
+			rows.push(
+				expansionInvalidRow(
+					[String(seed), arm, 'INVALID'],
+					invalidRunReason(judged, run, seed, arm)
+				)
+			);
+			continue;
+		}
 		rows.push([
 			String(seed),
 			arm,
