@@ -474,9 +474,10 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 			expectTargets: true
 		});
 		// The summary must not pass a declared 1→2 arm on one-store evidence:
-		// the missing day-31 receipt, the broken day-31 receipt boundary and
-		// the terminal cash that no longer reconciles with the declared
-		// debits are all flagged.
+		// the missing day-31 receipt, the day-one receipt's count against the
+		// declared FINAL count (the single receipt is both first and last),
+		// the broken day-31 receipt boundary and the terminal cash that no
+		// longer reconciles with the declared debits are all flagged.
 		const report30 = result.game.reports[29]!;
 		const report31 = result.game.reports[30]!;
 		let reconciliationCash = result.setup.cashAfter;
@@ -489,9 +490,119 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 		}
 		expect(evidence.invalidReasons).toEqual([
 			'declared 1→2 expansion carries no day-31 opening receipt',
+			'setup receipt lists 1 store(s), expected 2',
+			`setup receipt does not carry two distinct store ids: [${result.setup.stores[0]!.id}]`,
 			`cash continuity: report 31 cashBefore ${formatMoney(report31.cashBefore)} does not match report 30 cashAfter ${formatMoney(report30.cashAfter)}`,
 			`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(result.setup.debit)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
 		]);
+	});
+
+	it('flags the terminal and last-receipt counts on a setup-only 1→2 declaration', () => {
+		// A completed ONE-store arm declared as a 1→2 expansion with only its
+		// day-one receipt: the single receipt is checked against BOTH counts
+		// (it lists 1 store, the declared final count is 2) and the terminal
+		// store count is checked against the declared final count even though
+		// no later receipt exists and no upgrade ran.
+		const result = runHarborDiagnosticArm({
+			seed: HARBOR_SEEDS[0],
+			arm: 'probe',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: false,
+			upgradeDay: null,
+			days: 3
+		});
+		if (result.status !== 'complete') throw new Error('probe arm did not complete');
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: 3,
+			receipts: [result.setup],
+			expectUpgrade: false
+		});
+		expect(evidence.invalidReasons).toEqual([
+			'declared 1→2 expansion carries no day-31 opening receipt',
+			'setup receipt lists 1 store(s), expected 2',
+			`setup receipt does not carry two distinct store ids: [${result.setup.stores[0]!.id}]`,
+			'terminal state holds 1 store(s), expected 2'
+		]);
+	});
+
+	it('rejects a day-30 opening receipt followed by a no-op day-31 receipt', () => {
+		// The LAST receipt's day alone cannot pin the opening: a day-30
+		// receipt that opens the new store plus a day-31 no-op receipt passes
+		// that check. The FIRST appearance of a store beyond the day-one
+		// receipt must sit at the day-31 delayed opening instead.
+		const { result, day31Receipt } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const newStoreId = day31Receipt.stores.find(
+			(store) => store.id !== result.setup.stores[0]!.id
+		)!.id;
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [
+				result.setup,
+				{ ...structuredClone(day31Receipt), day: 30 },
+				structuredClone(day31Receipt)
+			],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(evidence.invalidReasons).toContain(
+			`day-30 receipt opens new store ${newStoreId} before the required day-31 delayed opening`
+		);
+		// The historical last-receipt-day check alone would have PASSED this
+		// fixture — the new first-appearance reason is what flags it.
+		expect(evidence.invalidReasons).not.toContain(
+			'day-31 receipt is not the required day-31 delayed opening'
+		);
+		expect(evidence.invalidReasons.length).toBeGreaterThan(0);
+	});
+
+	it('rejects an out-of-horizon receipt day and still reconciles its debit', () => {
+		// A day-94 receipt in the 93-day horizon has no report at its boundary
+		// — itself invalid — and its declared debit must still count in the
+		// terminal cash reconciliation. The debit is inflated by 100 so a
+		// reconciliation that omitted the out-of-horizon receipt would
+		// silently pass; the exact mismatch proves it is included.
+		const { result, day31Receipt } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const day94: SetupReceipt = {
+			...structuredClone(day31Receipt),
+			day: 94,
+			debit: day31Receipt.debit + 100
+		};
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [result.setup, day94],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(evidence.invalidReasons).toContain(
+			'day-94 receipt lies outside the 1..93 report horizon'
+		);
+		let reconciliationCash = result.setup.cashAfter - day94.debit;
+		let totalOperating = 0;
+		let totalFinancing = 0;
+		for (const report of result.game.reports) {
+			reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
+			totalOperating += report.operatingCashFlow;
+			totalFinancing += report.financingCashFlow;
+		}
+		const totalDirectDebits = result.setup.debit + day94.debit;
+		expect(evidence.totalDirectDebits).toBe(totalDirectDebits);
+		expect(evidence.invalidReasons).toContain(
+			`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(totalDirectDebits)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
+		);
+		// Without the out-of-horizon debit the accumulator would have matched
+		// the real terminal cash — the mismatch is caused by the +100 alone.
+		let reconciliationWithoutDay94 = result.setup.cashAfter - day31Receipt.debit;
+		for (const report of result.game.reports) {
+			reconciliationWithoutDay94 += report.operatingCashFlow + report.financingCashFlow;
+		}
+		expect(reconciliationWithoutDay94).toBe(result.game.reports[92]!.cashAfter);
 	});
 
 	it('requires the delayed opening receipt to sit at the day-31 boundary', () => {
