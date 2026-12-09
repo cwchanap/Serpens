@@ -1856,8 +1856,11 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 				delayedDeclared &&
 				receipt.day !== HARBOR_DELAYED_OPEN_DAY
 			) {
+				// State the actual first-appearance day against the required day —
+				// no directional word (a day-35 first appearance is not "before"
+				// day 31).
 				invalidReasons.push(
-					`${label} opens new store ${storeReceipt.id} before the required day-${HARBOR_DELAYED_OPEN_DAY} delayed opening`
+					`store ${storeReceipt.id} first appears in the day-${receipt.day} receipt, required day ${HARBOR_DELAYED_OPEN_DAY}`
 				);
 			}
 			for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
@@ -1935,6 +1938,11 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	// checks instead, because an upgrade legitimately moves cash between
 	// reports.
 	let previousReport: DailyReport | undefined;
+	// Every report day seen in this traversal: a later receipt is only
+	// boundary-checked through a report that carries its day, so numeric
+	// range alone is not coverage (a day-31.5 receipt sits inside 1..days
+	// yet no report ever matches it).
+	const reportDays = new Set<number>();
 	// Terminal cash reconciliation (design §4): founding cash − Σ direct
 	// receipt debits + Σ (operating + financing) over the reports, seeded at
 	// the post-setup close minus EVERY declared later receipt debit — an
@@ -1948,6 +1956,7 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		: null;
 	const cashContinuityReasons: string[] = [];
 	for (const [index, report] of reports.entries()) {
+		reportDays.add(report.day);
 		if (report.day !== index + 1) reportsOrdered = false;
 		if (!expectUpgrade) {
 			if (index === 0 && setup && report.cashBefore !== setup.cashAfter) {
@@ -2086,6 +2095,15 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			}
 		}
 	}
+	// A later receipt whose day carries no report has no boundary to check
+	// and would silently escape receipt-day coverage; its debit still counts
+	// in the reconciliation and in totalDirectDebits, so the missing report
+	// itself is the invalid evidence.
+	for (const receipt of laterReceipts) {
+		if (!reportDays.has(receipt.day)) {
+			invalidReasons.push(`day-${receipt.day} receipt has no matching report in the horizon`);
+		}
+	}
 	// Report rows before a store's birth day (delayed opening): one deduped,
 	// store-sorted reason per offending store.
 	for (const storeId of [...preBirthStoreRows].sort()) {
@@ -2220,17 +2238,17 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedInitialStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
 	}
-	// The terminal store count is checked against the declared final count
-	// for EVERY arm — single-receipt arms included, and regardless of
-	// upgrade mode: the count moves no cash. Legacy arms declare
-	// initial === final, so their terminal count already equals it on valid
-	// runs. Declared later receipts additionally pin the terminal state to
-	// the last receipt: matching ids, tiles, levels and ordered product ids.
-	// Single-receipt arms keep their historical day-one-to-final checks.
-	if (result.game.stores.length !== expectedFinalStoreCount) {
-		invalidReasons.push(
-			`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
-		);
+	// The terminal store count and the terminal-vs-last-receipt identity
+	// checks run ONLY for a declared expansion or an arm carrying later
+	// receipts: legacy single-receipt arms (initial === final) must return
+	// exactly their pre-change reasons, and their historical
+	// day-one-to-final checks already pin the store set there.
+	if (delayedDeclared || laterReceipts.length > 0) {
+		if (result.game.stores.length !== expectedFinalStoreCount) {
+			invalidReasons.push(
+				`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
+			);
+		}
 	}
 	if (laterReceipts.length > 0) {
 		const lastReceipt = laterReceipts[laterReceipts.length - 1]!;
