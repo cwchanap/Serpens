@@ -2,9 +2,10 @@
  * HPA-1102 delayed Harbor expansion — Task 1: native delayed-arm invariants
  * plus focused pins for the new shared-core exports/options. The delayed arm
  * (single-store day-1 setup + paid targets, day-31 native opening of the tile
- * captured on the untouched founded state, 93 idle closes) runs once per
- * pinned seed and is memoized. A recognized day-31 policy failure is verified
- * as the hook's reason plus the 30-close stop count only — no forced economic
+ * captured in the arm's own day-1 setup wrapper on the untouched founded state
+ * the runner supplies, 93 idle closes) runs once per pinned seed and is
+ * memoized. A recognized day-31 policy failure is verified as the hook's
+ * reason plus the 30-close stop count only — no forced economic
  * verdict, no prefix replay. Silent on success; every assertion reads native
  * helpers, never a copied formula.
  */
@@ -22,6 +23,7 @@ import {
 	armValidityReasons,
 	assertPostSetupInvariants,
 	createDelayedHarborStoreHook,
+	formatMoney,
 	harborTargetFor,
 	markdownTableCell,
 	openHarborStoreOnTile,
@@ -33,7 +35,8 @@ import {
 	summarizeHarborDiagnosticArm,
 	summarizeHarborHorizonArm,
 	type DelayedHarborStoreHook,
-	type HarborDiagnosticArmResult
+	type HarborDiagnosticArmResult,
+	type SetupReceipt
 } from './harborSelfFunding';
 
 /** The HPA-1102 horizon: 93 native closes, terminal day 94. */
@@ -49,21 +52,27 @@ const delayedRuns = new Map<number, DelayedArmRun>();
 function delayedArm(seed: number): DelayedArmRun {
 	const memo = delayedRuns.get(seed);
 	if (memo) return memo;
-	// The tile capture must happen on an untouched day-1 founded state; the
-	// founding recipe is deterministic, so this instance matches the runner's.
-	const founded = createFoundingGame('convenience', seed).game;
-	const hook = createDelayedHarborStoreHook(founded, seed);
+	// The expansion tile is captured INSIDE the runner's day-1 setup wrapper,
+	// on the untouched founded state the runner supplies — the only allowed
+	// `createDelayedHarborStoreHook` call site (no separately founded game
+	// outside the run, no hook built before the runner). The same wiring is
+	// what the Task-2 matrix will use.
+	let hook: DelayedHarborStoreHook | undefined;
 	const result = runHarborDiagnosticArm<'delayed'>({
 		seed,
 		arm: 'delayed',
-		setup: setupSingleHarborStore,
+		setup: (state, runSeed) => {
+			hook = createDelayedHarborStoreHook(state, runSeed);
+			return setupSingleHarborStore(state, runSeed);
+		},
 		expectedStoreCount: 1,
 		applyTargets: true,
 		validateTargetReadback: true,
 		upgradeDay: null,
 		days: HARBOR_DELAYED_DAYS,
-		onDay: hook.onDay
+		onDay: (state, day) => hook!.onDay(state, day)
 	});
+	if (!hook) throw new Error('delayed arm setup wrapper never created the day-31 hook');
 	const run = { result, hook };
 	delayedRuns.set(seed, run);
 	return run;
@@ -88,6 +97,40 @@ describe('HPA-1102 shared-core exports (Task 1 pins)', () => {
 		if (result.status !== 'complete') throw new Error('probe arm did not complete');
 		expect(result.game.reports).toHaveLength(3);
 		expect(seen).toEqual([2, 3]);
+
+		// The horizon summary reads the terminal close even when the horizon
+		// length is not a named checkpoint day (7/30/60/62/63/90/93).
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			days: 3,
+			expectUpgrade: false
+		});
+		expect(evidence.invalidReasons).toEqual([]);
+		expect(evidence.debtAdjustedCashAt63).toBeNull();
+		expect(evidence.debtAdjustedCashAtHorizon).toBe(
+			result.game.reports[2]!.cashAfter - getTotalAmountDue(result.game)
+		);
+	});
+
+	it('runs the post-day-one hook on the upgrade day too', () => {
+		const seen: number[] = [];
+		const result = runHarborDiagnosticArm({
+			seed: HARBOR_SEEDS[0],
+			arm: 'probe',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: false,
+			upgradeDay: 62,
+			days: 62,
+			onDay: (state, day) => {
+				seen.push(day);
+				return state;
+			}
+		});
+		if (result.status !== 'complete') throw new Error('probe arm did not complete');
+		expect(result.upgrade).toBeDefined();
+		// Days 2..62 — the upgrade day (62) included, after the upgrade.
+		expect(seen).toEqual(Array.from({ length: 61 }, (_, index) => index + 2));
 	});
 
 	it('armValidityReasons names the declared horizon days', () => {
@@ -407,4 +450,100 @@ describe('HPA-1102 native delayed arm (Task 1 invariants)', () => {
 			expect(Object.keys(legacy.payrollAt).sort()).toEqual(['30', '60']);
 		});
 	}
+});
+
+describe('HPA-1102 horizon summary receipt enforcement', () => {
+	/** The real completed delayed arm (memoized) for receipt-declaration mutations. */
+	function completedDelayedArm(seed: number) {
+		const run = delayedArm(seed);
+		if (run.result.status !== 'complete') {
+			throw new Error(`delayed arm did not complete: ${run.result.reason}`);
+		}
+		if (!run.hook.receipt) throw new Error('completed delayed arm has no day-31 receipt');
+		return { result: run.result, day31Receipt: run.hook.receipt };
+	}
+
+	it('rejects a declared 1→2 arm whose only declared receipt is the day-one setup', () => {
+		const { result } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [result.setup],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		// The summary must not pass a declared 1→2 arm on one-store evidence:
+		// the missing day-31 receipt, the broken day-31 receipt boundary and
+		// the terminal cash that no longer reconciles with the declared
+		// debits are all flagged.
+		const report30 = result.game.reports[29]!;
+		const report31 = result.game.reports[30]!;
+		let reconciliationCash = result.setup.cashAfter;
+		let totalOperating = 0;
+		let totalFinancing = 0;
+		for (const report of result.game.reports) {
+			reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
+			totalOperating += report.operatingCashFlow;
+			totalFinancing += report.financingCashFlow;
+		}
+		expect(evidence.invalidReasons).toEqual([
+			'declared 1→2 expansion carries no day-31 opening receipt',
+			`cash continuity: report 31 cashBefore ${formatMoney(report31.cashBefore)} does not match report 30 cashAfter ${formatMoney(report30.cashAfter)}`,
+			`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(result.setup.debit)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
+		]);
+	});
+
+	it('requires the delayed opening receipt to sit at the day-31 boundary', () => {
+		const { result, day31Receipt } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const late: SetupReceipt = { ...structuredClone(day31Receipt), day: 35 };
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [result.setup, late],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(evidence.invalidReasons).toContain(
+			'day-35 receipt is not the required day-31 delayed opening'
+		);
+		const newStoreId = late.stores.find((store) => store.id !== result.setup.stores[0]!.id)!.id;
+		expect(evidence.invalidReasons).toContain(
+			`store ${newStoreId} has report rows before its day-35 opening receipt`
+		);
+	});
+
+	it('rejects receipts declared out of day order', () => {
+		const { result, day31Receipt } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [day31Receipt, result.setup],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(evidence.invalidReasons).toContain(
+			'day-1 receipt day 1 does not follow the previous receipt day 31'
+		);
+	});
+
+	it('enforces the declared final count on the last receipt and the terminal state', () => {
+		const { result, day31Receipt } = completedDelayedArm(HARBOR_SEEDS[0]);
+		const evidence = summarizeHarborHorizonArm(result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 1,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [result.setup, day31Receipt],
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		const day31Ids = day31Receipt.stores.map((store) => store.id).join(', ');
+		expect(evidence.invalidReasons).toContain('day-31 receipt lists 2 store(s), expected 1');
+		expect(evidence.invalidReasons).toContain(
+			`day-31 receipt does not carry 1 distinct store ids: [${day31Ids}]`
+		);
+		expect(evidence.invalidReasons).toContain('terminal state holds 2 store(s), expected 1');
+	});
 });

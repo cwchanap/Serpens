@@ -708,9 +708,11 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
 	days?: number;
 	/**
 	 * Optional post-day-one hook, invoked before each advanceDay for days
-	 * 2..days (the delayed HPA-1102 arm opens on day 31 through it). A thrown
-	 * failure lands in the same integrity wrapper as the day-1 hooks, so the
-	 * invalid result carries the reports closed so far (e.g. 30 at day 31).
+	 * 2..days (the delayed HPA-1102 arm opens on day 31 through it), the
+	 * upgrade day included — run after that day's upgrade, on its result. A
+	 * thrown failure lands in the same integrity wrapper as the day-1 hooks,
+	 * so the invalid result carries the reports closed so far (e.g. 30 at
+	 * day 31).
 	 */
 	onDay?: (state: GameState, day: number) => GameState;
 	/**
@@ -728,7 +730,8 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
  * the arm's policy says so, validates their actual readback when explicitly
  * requested, then captures the day-1 snapshot; `upgradeDay` issues the
  * founding-store upgrade (never when null); the optional post-day-one `onDay`
- * runs before every later close (delayed HPA-1102 day-31 opening). A thrown
+ * runs before every later close (delayed HPA-1102 day-31 opening), the
+ * upgrade day included — after that day's upgrade, on its result. A thrown
  * setup/integrity failure is caught and returned as
  * `{ status: 'invalid', reason, reportsAtFailure }`; `reportsAtFailure` is
  * `null` only when no count was captured (the post-run missing-hook guard does
@@ -793,6 +796,10 @@ export function runHarborDiagnosticArm<TArm extends string>(
 				if (upgradeDay !== null && day === upgradeDay) {
 					const attempt = upgradeFoundingStore(state);
 					upgrade = attempt.receipt;
+					// The post-day-one hook runs before EVERY advanceDay — the
+					// upgrade day included (after the upgrade, on its result) —
+					// so a caller action is never silently skipped that day.
+					if (onDay) return onDay(attempt.game, day);
 					return attempt.game;
 				}
 				if (onDay && day > 1) return onDay(state, day);
@@ -1735,21 +1742,21 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	if (!setup) invalidReasons.push('missing setup receipt');
 	if (expectUpgrade && !upgrade) invalidReasons.push('missing upgrade receipt');
 	if (!day1) invalidReasons.push('missing day-1 snapshot');
-	const setupStores = setup?.stores ?? [];
-	// The pinned bounds need exactly the declared count of DISTINCT store
-	// receipts: duplicate rows would collapse the declared (store, SKU) keys.
-	if (setup) {
-		if (setupStores.length !== expectedInitialStoreCount) {
-			invalidReasons.push(
-				`setup receipt lists ${setupStores.length} store(s), expected ${expectedInitialStoreCount}`
-			);
-		}
-		const storeIds = setupStores.map((store) => store.id);
-		if (new Set(storeIds).size !== expectedInitialStoreCount) {
-			invalidReasons.push(
-				`setup receipt does not carry ${expectedInitialStoreCount === 2 ? 'two' : expectedInitialStoreCount} distinct store ids: [${storeIds.join(', ')}]`
-			);
-		}
+	// A declared initial→final expansion (the delayed HPA-1102 arm) must
+	// carry its day-31 opening receipt: without this check a declared 1→2
+	// arm could pass on a single one-store receipt and a one-store terminal.
+	const delayedDeclared = expectedFinalStoreCount !== expectedInitialStoreCount;
+	if (delayedDeclared && laterReceipts.length === 0) {
+		invalidReasons.push(
+			`declared ${expectedInitialStoreCount}→${expectedFinalStoreCount} expansion carries no day-${HARBOR_DELAYED_OPEN_DAY} opening receipt`
+		);
+	} else if (
+		delayedDeclared &&
+		laterReceipts[laterReceipts.length - 1]!.day !== HARBOR_DELAYED_OPEN_DAY
+	) {
+		invalidReasons.push(
+			`day-${laterReceipts[laterReceipts.length - 1]!.day} receipt is not the required day-${HARBOR_DELAYED_OPEN_DAY} delayed opening`
+		);
 	}
 	// The pinned pairs: each receipt store × {water, snacks}, seeded at the
 	// store's FIRST receipt appearance. A missing opening lot is invalid
@@ -1770,9 +1777,15 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		if (!receipt) continue;
 		const isFirst = receipt === declaredReceipts[0];
 		const label = isFirst ? 'setup receipt' : `day-${receipt.day} receipt`;
+		if (previousReceipt && receipt.day <= previousReceipt.day) {
+			invalidReasons.push(
+				`${label} day ${receipt.day} does not follow the previous receipt day ${previousReceipt.day}`
+			);
+		}
 		// Store-count/distinct-id pins apply to the day-one receipt (initial
-		// count) and the LAST receipt (final count); middle receipts only
-		// validate that they extend their predecessor.
+		// count, checked here and only here) and the LAST receipt (final
+		// count); middle receipts only validate that they extend their
+		// predecessor.
 		const expectedCount = isFirst
 			? expectedInitialStoreCount
 			: receipt === declaredReceipts[declaredReceipts.length - 1]
@@ -1872,6 +1885,10 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		93: null
 	};
 	const payrollAt: HorizonPayrollCheckpoints = { 30: null, 60: null, 90: null };
+	// The terminal close's cash, tracked independently of the named checkpoint
+	// days: a horizon whose length is not a checkpoint (e.g. 3 days) still has
+	// a terminal close for the debt-adjusted cash and the reconciliation.
+	let terminalReportCash: number | null = null;
 	const unexpectedSkus = new Set<string>();
 	let newPrincipalBorrowed = 0;
 	let refinancedPrincipal = 0;
@@ -1890,6 +1907,12 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	// checks instead, because an upgrade legitimately moves cash between
 	// reports.
 	let previousReport: DailyReport | undefined;
+	// Terminal cash reconciliation (design §4): founding cash − Σ direct
+	// receipt debits + Σ (operating + financing) over the reports, seeded at
+	// the post-setup close. Upgrade arms are exempt — their day-62 debit
+	// moves cash between reports, outside any report's stated flows — and
+	// keep the historical upgrade boundary checks instead.
+	let reconciliationCash = setup ? setup.cashAfter : null;
 	const cashContinuityReasons: string[] = [];
 	for (const [index, report] of reports.entries()) {
 		if (report.day !== index + 1) reportsOrdered = false;
@@ -1905,6 +1928,13 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			// cashAfter = this close cashBefore). Upgrade arms keep their own
 			// day-61/62 boundary checks and never declare later receipts.
 			const boundaryReceipt = receiptBoundaryByDay.get(report.day);
+			// Terminal cash reconciliation accumulator (design §4), applied in
+			// the engine's own per-report order: a receipt's debit precedes its
+			// day's flows, then the close adds operating + financing.
+			if (reconciliationCash !== null) {
+				if (boundaryReceipt) reconciliationCash -= boundaryReceipt.debit;
+				reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
+			}
 			if (boundaryReceipt) {
 				if (
 					previousReport &&
@@ -1952,6 +1982,7 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 				cashAt[93] = report.cashAfter;
 				break;
 		}
+		if (report.day === days) terminalReportCash = report.cashAfter;
 		minObservableCash = Math.min(
 			minObservableCash,
 			report.cashBefore,
@@ -2109,7 +2140,10 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	}
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
-	const terminalCash = cashAt[days as keyof HorizonCashCheckpoints] ?? null;
+	const totalDirectDebits = declaredReceipts.reduce(
+		(total, receipt) => total + (receipt?.debit ?? 0),
+		0
+	);
 	if (expectTargets) invalidReasons.push(...day1TargetReadbackReasons(day1));
 	if (!expectUpgrade) {
 		// HPA-1091: no discretionary action may move cash between setup and the
@@ -2119,6 +2153,22 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		if (previousReport && result.game.cash !== previousReport.cashAfter) {
 			cashContinuityReasons.push(
 				`cash continuity: final state cash ${formatMoney(result.game.cash)} does not match report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)}`
+			);
+		}
+		// Terminal cash reconciliation (design §4): the terminal close must
+		// equal founding cash − Σ direct receipt debits + cumulative operating
+		// + financing cash flow. Compared rounded: money is whole units at
+		// reporting precision, and the accumulator mirrors the engine's exact
+		// per-report order, so valid evidence always reconciles while evidence
+		// whose cash movement disagrees with its stated flows cannot.
+		if (
+			setup &&
+			reconciliationCash !== null &&
+			terminalReportCash !== null &&
+			Math.round(reconciliationCash) !== Math.round(terminalReportCash)
+		) {
+			cashContinuityReasons.push(
+				`cash continuity: terminal cash ${formatMoney(terminalReportCash)} does not equal founding cash ${formatMoney(setup.debit + setup.cashAfter)} - total direct debits ${formatMoney(totalDirectDebits)} + operating cash flow ${formatMoney(totalOperatingCashFlow)} + financing cash flow ${formatMoney(totalFinancingCashFlow)} (expected ${formatMoney(reconciliationCash)})`
 			);
 		}
 		for (const store of day1?.stores ?? []) {
@@ -2138,9 +2188,12 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedInitialStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
 	}
-	// Delayed mode (a later receipt exists): the terminal state must extend the
-	// last receipt — same store count, ids, tiles, levels and ordered product
-	// ids. Single-receipt arms keep their historical day-one-to-final checks.
+	// Declared later receipts pin the terminal state to the last receipt:
+	// the declared final store count, then matching ids, tiles, levels and
+	// ordered product ids. A declared initial→final expansion with no later
+	// receipt is already invalid above (no day-31 opening receipt), so its
+	// terminal count cannot slip through unvalidated. Single-receipt arms
+	// keep their historical day-one-to-final checks.
 	if (laterReceipts.length > 0) {
 		const lastReceipt = laterReceipts[laterReceipts.length - 1]!;
 		if (result.game.stores.length !== expectedFinalStoreCount) {
@@ -2214,12 +2267,9 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		debtAdjustedCashAt63: cash63 === null ? null : cash63 - getTotalAmountDue(result.game),
 		operatingIncomeDays61To90,
 		operatingCashFlowDays61To90,
-		totalDirectDebits: declaredReceipts.reduce(
-			(total, receipt) => total + (receipt?.debit ?? 0),
-			0
-		),
+		totalDirectDebits,
 		debtAdjustedCashAtHorizon:
-			terminalCash === null ? null : terminalCash - getTotalAmountDue(result.game)
+			terminalReportCash === null ? null : terminalReportCash - getTotalAmountDue(result.game)
 	};
 }
 

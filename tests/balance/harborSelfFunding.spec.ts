@@ -2113,6 +2113,49 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 		).toEqual([]);
 	});
 
+	it('pins the complete legacy reason array for a count-wrong two-store arm', () => {
+		// One receipt-store removed from the setup receipt of a real two-store
+		// no-upgrade arm. The day-one receipt count and distinct-id checks must
+		// fire exactly once, in the historical order, before the day-1
+		// snapshot mismatch — no duplicated reasons.
+		const arm = noUpgradeArm(SEED);
+		const ids = arm.setup.stores.map((store) => store.id);
+		arm.setup.stores = [arm.setup.stores[0]!];
+		const evidence = summarizeHarborDiagnosticArm(arm, {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+		expect(evidence.invalidReasons).toEqual([
+			`setup receipt lists 1 store(s), expected 2`,
+			`setup receipt does not carry two distinct store ids: [${ids[0]}]`,
+			`day-1 store ids [${ids.join(', ')}] do not match setup receipt [${ids[0]}]`
+		]);
+	});
+
+	it('reconciles terminal cash with founding cash, direct debits and stated flows', () => {
+		// A stated flow that disagrees with the cash movement must invalidate
+		// the evidence: the terminal close no longer equals founding cash −
+		// direct debits + cumulative operating + financing cash flow.
+		const arm = noUpgradeArm(SEED);
+		arm.game.reports.find((report) => report.day === 41)!.operatingCashFlow += 500;
+		const evidence = summarizeHarborDiagnosticArm(arm, {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+		let reconciliationCash = arm.setup.cashAfter;
+		let totalOperating = 0;
+		let totalFinancing = 0;
+		for (const report of arm.game.reports) {
+			reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
+			totalOperating += report.operatingCashFlow;
+			totalFinancing += report.financingCashFlow;
+		}
+		const terminal = arm.game.reports.find((report) => report.day === 63)!.cashAfter;
+		expect(evidence.invalidReasons).toEqual([
+			`cash continuity: terminal cash ${formatMoney(terminal)} does not equal founding cash ${formatMoney(arm.setup.debit + arm.setup.cashAfter)} - total direct debits ${formatMoney(arm.setup.debit)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
+		]);
+	});
+
 	it('formats a rounded zero delta without negative zero', () => {
 		expect(formatSignedDelta(-0)).toBe('0');
 		expect(formatSignedDelta(-0.4)).toBe('0');
