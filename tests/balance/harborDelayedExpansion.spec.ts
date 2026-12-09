@@ -1,13 +1,16 @@
 /**
- * HPA-1102 delayed Harbor expansion — Task 1: native delayed-arm invariants
+ * HPA-1102 delayed Harbor expansion. Task 1: native delayed-arm invariants
  * plus focused pins for the new shared-core exports/options. The delayed arm
  * (single-store day-1 setup + paid targets, day-31 native opening of the tile
  * captured in the arm's own day-1 setup wrapper on the untouched founded state
  * the runner supplies, 93 idle closes) runs once per pinned seed and is
  * memoized. A recognized day-31 policy failure is verified as the hook's
  * reason plus the 30-close stop count only — no forced economic
- * verdict, no prefix replay. Silent on success; every assertion reads native
- * helpers, never a copied formula.
+ * verdict, no prefix replay. Task 2 adds the pure fixed-rule decision table
+ * over synthetic slot summaries and one memoized live six-slot matrix whose
+ * verdict must follow the fixed rule (GO or NO-GO, never asserted to be GO).
+ * Silent on success; every assertion reads native helpers, never a copied
+ * formula.
  */
 import { describe, expect, it } from 'vitest';
 import { getTileById } from '$lib/game/city';
@@ -17,12 +20,25 @@ import { summarizeStoreStaffing } from '$lib/game/staffing';
 import type { ProductId } from '$lib/game/types';
 import { bestExpansionCandidate, createFoundingGame } from './bots';
 import {
+	DELAYED_EXPANSION_DAYS,
+	DELAYED_EXPANSION_OPEN_DAY,
+	DELAYED_EXPANSION_SLOTS,
+	judgeDelayedExpansionFromSummaries,
+	runDelayedExpansionMatrix,
+	summarizeDelayedExpansionMatrix,
+	type DelayedExpansionArm,
+	type DelayedExpansionArmEvidence,
+	type DelayedExpansionSlotSummary,
+	type DelayedExpansionTrajectorySlot
+} from './harborDelayedExpansion';
+import {
 	HARBOR_SEEDS,
 	HARBOR_TARGET_PRODUCT_IDS,
 	applyHarborStoreStockTargets,
 	armValidityReasons,
 	assertPostSetupInvariants,
 	createDelayedHarborStoreHook,
+	exitCodeFor,
 	formatMoney,
 	harborTargetFor,
 	markdownTableCell,
@@ -744,5 +760,503 @@ describe('HPA-1102 legacy store-slicing reason-array regression', () => {
 		});
 		expect(viaDiagnostic.invalidReasons).toStrictEqual([]);
 		expect(viaDiagnostic.productCatalogUnchanged).toBe(false);
+	});
+});
+
+/**
+ * Synthetic slot summaries for the pure decision table: every fixture is a
+ * VALID completed trajectory or a recognized policy-failure slot — no forged
+ * runner results, no stopped-prefix scaffolding. Mutations flip exactly one
+ * gate at a time.
+ */
+const FIRST_SEED = HARBOR_SEEDS[0];
+const SECOND_SEED = HARBOR_SEEDS[1];
+
+function receiptFixture(day: number, storeIds: readonly string[]): SetupReceipt {
+	return {
+		day,
+		debit: 0,
+		cashAfter: 20_000,
+		stores: storeIds.map((id) => ({
+			id,
+			tileId: `tile-${id}`,
+			level: 1,
+			coverage: 100,
+			shortage: { manager: 0, general: 0 },
+			openingLots: HARBOR_TARGET_PRODUCT_IDS.map((productId) => ({ productId, quantity: 12 }))
+		})),
+		monthlyPayroll: 0,
+		loans: [],
+		totalAmountDue: 0,
+		hasArrears: false,
+		repaymentHistory: {
+			scheduledPaymentCount: 0,
+			onTimePaymentCount: 0,
+			missedPaymentCount: 0,
+			missRate: 0
+		},
+		reportsLength: DELAYED_EXPANSION_DAYS,
+		industrialBuildings: 0,
+		recurringRoutes: 0,
+		managerDelegations: 0,
+		progressionClaims: 0
+	};
+}
+
+function evidenceFixture(
+	storeIds: readonly string[],
+	overrides: Partial<DelayedExpansionArmEvidence> = {}
+): DelayedExpansionArmEvidence {
+	const base: DelayedExpansionArmEvidence = {
+		paidStockSalesBounds: storeIds.flatMap((storeId) =>
+			HARBOR_TARGET_PRODUCT_IDS.map((productId) => ({
+				storeId,
+				productId,
+				paidImportUnits: 10,
+				paidImportSpend: 120,
+				openingFreeUnits: 2,
+				otherFreeUnits: 0,
+				cumulativeSold: 8,
+				lowerBound: 6
+			}))
+		),
+		payrollAt: { 30: 11_000, 60: 11_000 },
+		expectedPayroll: 11_000,
+		minObservableCash: 5_000,
+		missedPayments: 0,
+		terminalArrears: false,
+		operatingIncomeDays61To90: 3_000,
+		operatingCashFlowDays61To90: 2_000,
+		reportsComplete: true,
+		newPrincipalBorrowed: 0,
+		refinancedPrincipal: 0,
+		unexpectedSkus: [],
+		productCatalogUnchanged: true,
+		unexpectedFreeReceipts: 0,
+		invalidReasons: [],
+		upgrade: undefined
+	};
+	return { ...base, ...overrides };
+}
+
+/** One valid trajectory slot; the one-store control's flows sit below the delayed arm's. */
+function slotFixture(seed: number, arm: DelayedExpansionArm): DelayedExpansionTrajectorySlot {
+	const foundingId = `store-${seed}-founding`;
+	const secondId = `store-${seed}-second`;
+	if (arm === 'delayed') {
+		const receipts = [
+			receiptFixture(1, [foundingId]),
+			receiptFixture(DELAYED_EXPANSION_OPEN_DAY, [foundingId, secondId])
+		];
+		return {
+			status: 'complete',
+			outcome: 'trajectory',
+			seed,
+			arm,
+			expectedStoreIds: [foundingId, secondId],
+			receipts,
+			evidence: evidenceFixture([foundingId, secondId], {
+				operatingIncomeDays61To90: 4_000,
+				operatingCashFlowDays61To90: 3_000
+			}),
+			directDebit: 9_999,
+			tileId: `tile-${secondId}`
+		};
+	}
+	const storeIds = arm === 'one' ? [foundingId] : [foundingId, secondId];
+	return {
+		status: 'complete',
+		outcome: 'trajectory',
+		seed,
+		arm,
+		expectedStoreIds: storeIds,
+		receipts: [receiptFixture(1, storeIds)],
+		evidence: evidenceFixture(storeIds),
+		directDebit: arm === 'one' ? 0 : 9_999
+	};
+}
+
+function validMatrix(): DelayedExpansionSlotSummary[] {
+	return DELAYED_EXPANSION_SLOTS.map(({ seed, arm }) => slotFixture(seed, arm));
+}
+
+function trajectorySlot(
+	summaries: readonly DelayedExpansionSlotSummary[],
+	seed: number,
+	arm: DelayedExpansionArm
+): DelayedExpansionTrajectorySlot {
+	const slot = summaries.find(
+		(entry): entry is DelayedExpansionTrajectorySlot =>
+			entry.status === 'complete' &&
+			entry.outcome === 'trajectory' &&
+			entry.seed === seed &&
+			entry.arm === arm
+	);
+	if (!slot) throw new Error(`fixture missing trajectory slot ${seed}/${arm}`);
+	return slot;
+}
+
+describe('HPA-1102 delayed-expansion decision table (pure)', () => {
+	it('GO when all six slots are valid trajectories passing every gate', () => {
+		const judged = judgeDelayedExpansionFromSummaries(validMatrix());
+		expect(judged.verdict).toBe('GO');
+		expect(judged.invalid).toEqual([]);
+		expect(judged.policyFailures).toEqual([]);
+		expect(judged.arms.map(({ seed, arm }) => ({ seed, arm }))).toEqual(DELAYED_EXPANSION_SLOTS);
+		for (const arm of judged.arms) {
+			expect(arm.invalidReasons).toEqual([]);
+			expect(arm.failures).toEqual([]);
+			expect(arm.solvent).toBe(true);
+		}
+		expect(exitCodeFor(judged.verdict)).toBe(0);
+	});
+
+	it.each([
+		[
+			'zero paid import units on one store/SKU',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.paidStockSalesBounds[0]!.paidImportUnits = 0;
+			}
+		],
+		[
+			'a zero paid-stock sales lower bound',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.paidStockSalesBounds[0]!.lowerBound = 0;
+			}
+		],
+		[
+			'negative observable cash',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.minObservableCash = -1;
+			}
+		],
+		[
+			'a missed scheduled installment',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.missedPayments = 1;
+			}
+		],
+		[
+			'terminal loan arrears',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.terminalArrears = true;
+			}
+		],
+		[
+			'zero days 61-90 operating income',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.operatingIncomeDays61To90 = 0;
+			}
+		],
+		[
+			'zero days 61-90 operating cash flow',
+			(slot: DelayedExpansionTrajectorySlot) => {
+				slot.evidence.operatingCashFlowDays61To90 = 0;
+			}
+		]
+	])('NO-GO when a delayed arm reports %s', (_label, mutate) => {
+		const summaries = validMatrix();
+		mutate(trajectorySlot(summaries, SECOND_SEED, 'delayed'));
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.invalid).toEqual([]);
+		const failed = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		)!;
+		expect(failed.solvent).toBe(false);
+		expect(failed.failures.length).toBeGreaterThan(0);
+		// The other seed's delayed arm still passes every gate.
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed')!.failures
+		).toEqual([]);
+		expect(exitCodeFor(judged.verdict)).toBe(0);
+	});
+
+	it.each([
+		['zero incremental days 61-90 operating income', { operatingIncomeDays61To90: 3_000 }],
+		['negative incremental days 61-90 operating cash flow', { operatingCashFlowDays61To90: 1_999 }]
+	])('NO-GO when the delayed arm shows %s vs its one-store control', (_label, overrides) => {
+		const summaries = validMatrix();
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
+		slot.evidence = { ...slot.evidence, ...overrides };
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		const failed = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		)!;
+		expect(failed.failures.some((reason) => reason.includes('incremental'))).toBe(true);
+	});
+
+	it('NO-GO when exactly one seed fails its delayed gates', () => {
+		const summaries = validMatrix();
+		trajectorySlot(summaries, SECOND_SEED, 'delayed').evidence.operatingCashFlowDays61To90 = 0;
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed')!.failures
+		).toEqual([]);
+		expect(
+			judged.arms.find((entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed')!.failures
+		).toHaveLength(2); // the days 61-90 OCF gate plus the now-negative incremental OCF
+	});
+
+	it('NO-GO on a recognized policy-failure slot, carrying its reason without economics', () => {
+		const reason =
+			'day-31 openStore on tile tile-store-x-second was rejected by policy: {"reason":"placement"}';
+		const summaries = validMatrix().map(
+			(slot): DelayedExpansionSlotSummary =>
+				slot.seed === FIRST_SEED && slot.arm === 'delayed'
+					? {
+							status: 'complete',
+							outcome: 'policy-failure',
+							seed: slot.seed,
+							arm: slot.arm,
+							reason
+						}
+					: slot
+		);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.invalid).toEqual([]);
+		expect(judged.policyFailures).toEqual([{ seed: FIRST_SEED, arm: 'delayed', reason }]);
+		// The stopped slot itself carries no economic judgment beyond the reason.
+		const stopped = judged.arms.find(
+			(entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed'
+		)!;
+		expect(stopped.solvent).toBe(false);
+		expect(stopped.failures).toEqual([]);
+		expect(stopped.invalidReasons).toEqual([]);
+		expect(exitCodeFor(judged.verdict)).toBe(0);
+	});
+
+	it('stays GO when only an immediate arm is non-solvent (diagnostic only)', () => {
+		const summaries = validMatrix();
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'immediate');
+		slot.evidence.minObservableCash = -1;
+		slot.evidence.terminalArrears = true;
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('GO');
+		const immediate = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'immediate'
+		)!;
+		expect(immediate.solvent).toBe(false);
+		expect(immediate.failures).toHaveLength(2);
+		expect(judged.arms.find((entry) => entry.arm === 'delayed')!.solvent).toBe(true);
+	});
+
+	it('INVALID takes precedence over a policy failure elsewhere', () => {
+		const summaries = validMatrix().flatMap((slot): DelayedExpansionSlotSummary[] => {
+			if (slot.seed === FIRST_SEED && slot.arm === 'delayed') {
+				return [
+					{
+						status: 'complete',
+						outcome: 'policy-failure',
+						seed: slot.seed,
+						arm: slot.arm,
+						reason: 'policy stop'
+					}
+				];
+			}
+			if (slot.seed === SECOND_SEED && slot.arm === 'immediate') {
+				return [
+					{
+						status: 'invalid',
+						seed: slot.seed,
+						arm: slot.arm,
+						reason: 'immediate arm reports are not the complete ordered days 1..93'
+					}
+				];
+			}
+			return [slot];
+		});
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.policyFailures).toHaveLength(1);
+		expect(
+			judged.invalid.some(
+				(entry) =>
+					entry.seed === SECOND_SEED &&
+					entry.arm === 'immediate' &&
+					entry.reason.includes('not the complete ordered days 1..93')
+			)
+		).toBe(true);
+		expect(exitCodeFor(judged.verdict)).toBe(1);
+	});
+
+	it('INVALID when a slot is missing', () => {
+		const summaries = validMatrix().filter(
+			(slot) => !(slot.seed === SECOND_SEED && slot.arm === 'delayed')
+		);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: SECOND_SEED,
+				arm: 'delayed',
+				reason: 'missing matrix slot: no arm for seed 20260515 arm delayed'
+			}
+		]);
+		expect(exitCodeFor(judged.verdict)).toBe(1);
+	});
+
+	it.each([
+		[
+			'a shortage on the new store',
+			(opening: SetupReceipt, foundingId: string) => {
+				const second = opening.stores.find((store) => store.id !== foundingId)!;
+				second.shortage = { manager: 1, general: 0 };
+			}
+		],
+		[
+			'an opening receipt listing only one store',
+			(opening: SetupReceipt) => {
+				opening.stores = opening.stores.slice(0, 1);
+			}
+		]
+	])('NO-GO when the delayed day-31 staffing prerequisite fails on %s', (_label, mutate) => {
+		const summaries = validMatrix();
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
+		mutate(slot.receipts.at(-1)!, slot.expectedStoreIds[0]!);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		const failed = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		)!;
+		expect(failed.solvent).toBe(false);
+		expect(failed.failures.some((reason) => reason.includes('day-31'))).toBe(true);
+		// No other gate broke: the economic failure list has exactly the staffing reason.
+		expect(failed.failures).toHaveLength(1);
+	});
+});
+
+/** The real six-slot matrix, executed exactly once and shared by every live assertion. */
+let delayedMatrixMemo: ReturnType<typeof runDelayedExpansionMatrix> | undefined;
+function realDelayedMatrix(): ReturnType<typeof runDelayedExpansionMatrix> {
+	delayedMatrixMemo ??= runDelayedExpansionMatrix();
+	return delayedMatrixMemo;
+}
+
+describe('HPA-1102 native six-slot delayed-expansion matrix (memoized)', () => {
+	it('runs the fixed protocol natively and decides by the fixed rule', () => {
+		const runs = realDelayedMatrix();
+		expect(runs.map(({ seed, arm }) => ({ seed, arm }))).toEqual(DELAYED_EXPANSION_SLOTS);
+
+		for (const run of runs) {
+			const { arm, result } = run;
+			if (arm === 'delayed') expect(run.hook, 'delayed arm carries its hook').toBeDefined();
+			else expect(run.hook).toBeUndefined();
+			if (result.status === 'invalid') {
+				// A recognized day-31 policy failure: verify the hook's own reason
+				// and the stop count only; no trajectory assertions.
+				if (run.hook?.policyFailureReason !== undefined) {
+					expect(result.reason).toBe(run.hook.policyFailureReason);
+					expect(result.reportsAtFailure).toBe(30);
+				}
+				continue;
+			}
+			// Completed trajectory: 93 ordered native closes, terminal day 94.
+			expect(result.game.reports.map((report) => report.day)).toEqual(
+				Array.from({ length: DELAYED_EXPANSION_DAYS }, (_, index) => index + 1)
+			);
+			expect(result.game.day).toBe(DELAYED_EXPANSION_DAYS + 1);
+			const expectedStores = arm === 'one' ? 1 : 2;
+			expect(result.game.stores).toHaveLength(expectedStores);
+			// Pinned target readback on every active store (day-1 setup, day-31
+			// hook for the delayed arm's new store).
+			for (const store of result.game.stores) {
+				for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+					const product = store.products.find((candidate) => candidate.productId === productId);
+					expect(product, `${store.id} is missing ${productId}`).toBeDefined();
+					expect(product!.reorderThreshold).toBe(harborTargetFor(productId));
+					expect(product!.targetStock).toBe(harborTargetFor(productId));
+				}
+			}
+			if (arm === 'delayed') {
+				const hook = run.hook!;
+				expect(hook.policyFailureReason).toBeUndefined();
+				expect(hook.receipt).toBeDefined();
+				const receipt = hook.receipt!;
+				expect(receipt.day).toBe(DELAYED_EXPANSION_OPEN_DAY);
+				expect(receipt.stores).toHaveLength(2);
+				// The opened store sits on the tile pinned by the arm's own day-1 wrapper.
+				expect(receipt.stores.find((store) => store.tileId === hook.tileId)).toBeDefined();
+				for (const store of receipt.stores) {
+					expect(store.shortage).toEqual({ manager: 0, general: 0 });
+				}
+				const city = result.game.cities.find((candidate) => candidate.id === 'harbor-city')!;
+				expect(receipt.debit).toBe(
+					getExpansionSetupCost(getTileById(city, hook.tileId)!, 'convenience')
+				);
+			}
+		}
+
+		const summaries = summarizeDelayedExpansionMatrix(runs);
+		expect(summaries.map(({ seed, arm }) => ({ seed, arm }))).toEqual(DELAYED_EXPANSION_SLOTS);
+
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		// Cross-arm checks and per-slot validity pass: no INVALID entry anywhere
+		// (a founding/tile/prefix mismatch would surface here with its reason).
+		expect(judged.invalid, judged.invalid.map((entry) => entry.reason).join('; ')).toEqual([]);
+
+		for (const summary of summaries) {
+			const run = runs.find((entry) => entry.seed === summary.seed && entry.arm === summary.arm)!;
+			if (summary.status === 'complete' && summary.outcome === 'policy-failure') {
+				expect(run.result.status).toBe('invalid');
+				if (run.result.status === 'invalid') {
+					expect(summary.reason).toBe(run.result.reason);
+					expect(run.result.reportsAtFailure).toBe(30);
+				}
+				continue;
+			}
+			if (summary.status !== 'complete' || summary.outcome !== 'trajectory') {
+				throw new Error(
+					`slot ${summary.seed}/${summary.arm} is not a completed trajectory: ${
+						summary.status === 'invalid' ? summary.reason : 'unexpected complete outcome'
+					}`
+				);
+			}
+			const evidence = summary.evidence;
+			expect(evidence.invalidReasons, evidence.invalidReasons.join('; ')).toEqual([]);
+			expect(evidence.reportsComplete).toBe(true);
+			expect(evidence.productCatalogUnchanged).toBe(true);
+			expect(evidence.newPrincipalBorrowed).toBe(0);
+			expect(evidence.refinancedPrincipal).toBe(0);
+			expect(evidence.unexpectedSkus).toEqual([]);
+			expect(evidence.unexpectedFreeReceipts).toBe(0);
+			expect(evidence.upgrade).toBeUndefined();
+			const expectedStores = summary.arm === 'one' ? 1 : 2;
+			expect(summary.expectedStoreIds).toHaveLength(expectedStores);
+			expect(evidence.paidStockSalesBounds).toHaveLength(
+				expectedStores * HARBOR_TARGET_PRODUCT_IDS.length
+			);
+			expect(summary.directDebit).toBe(evidence.totalDirectDebits);
+			// The declared store ids are the actual terminal active stores.
+			if (run.result.status === 'complete') {
+				expect([...summary.expectedStoreIds].sort()).toEqual(
+					run.result.game.stores.map((store) => store.id).sort()
+				);
+			}
+			// The delayed slot pins its expansion tile, and the immediate arm's
+			// second store sits on that same tile.
+			if (summary.arm === 'delayed') {
+				expect(summary.tileId).toBeDefined();
+				expect(summary.receipts).toHaveLength(2);
+				expect(summary.receipts.at(-1)!.day).toBe(DELAYED_EXPANSION_OPEN_DAY);
+				const immediate = summaries.find(
+					(entry) => entry.seed === summary.seed && entry.arm === 'immediate'
+				);
+				if (immediate?.status === 'complete' && immediate.outcome === 'trajectory') {
+					expect(immediate.receipts[0]!.stores[1]!.tileId).toBe(summary.tileId);
+				}
+			}
+		}
+
+		// The verdict follows the fixed rule: GO or NO-GO (both valid results,
+		// exit 0); an INVALID verdict would exit nonzero and is never accepted
+		// here. The literal verdict is deliberately not pinned.
+		expect(['GO', 'NO-GO']).toContain(judged.verdict);
+		expect(exitCodeFor(judged.verdict)).toBe(0);
+		expect(exitCodeFor('INVALID')).toBe(1);
+		expect(judged.arms).toHaveLength(6);
 	});
 });
