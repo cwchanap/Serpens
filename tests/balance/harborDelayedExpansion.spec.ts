@@ -1,0 +1,410 @@
+/**
+ * HPA-1102 delayed Harbor expansion — Task 1: native delayed-arm invariants
+ * plus focused pins for the new shared-core exports/options. The delayed arm
+ * (single-store day-1 setup + paid targets, day-31 native opening of the tile
+ * captured on the untouched founded state, 93 idle closes) runs once per
+ * pinned seed and is memoized. A recognized day-31 policy failure is verified
+ * as the hook's reason plus the 30-close stop count only — no forced economic
+ * verdict, no prefix replay. Silent on success; every assertion reads native
+ * helpers, never a copied formula.
+ */
+import { describe, expect, it } from 'vitest';
+import { getTileById } from '$lib/game/city';
+import { getTotalAmountDue } from '$lib/game/finance';
+import { getExpansionSetupCost } from '$lib/game/state';
+import { summarizeStoreStaffing } from '$lib/game/staffing';
+import type { ProductId } from '$lib/game/types';
+import { bestExpansionCandidate, createFoundingGame } from './bots';
+import {
+	HARBOR_SEEDS,
+	HARBOR_TARGET_PRODUCT_IDS,
+	applyHarborStoreStockTargets,
+	armValidityReasons,
+	assertPostSetupInvariants,
+	createDelayedHarborStoreHook,
+	harborTargetFor,
+	markdownTableCell,
+	openHarborStoreOnTile,
+	openSecondHarborStore,
+	paidStockCoverageReasons,
+	runHarborDiagnosticArm,
+	setupSingleHarborStore,
+	solvencyFailures,
+	summarizeHarborDiagnosticArm,
+	summarizeHarborHorizonArm,
+	type DelayedHarborStoreHook,
+	type HarborDiagnosticArmResult
+} from './harborSelfFunding';
+
+/** The HPA-1102 horizon: 93 native closes, terminal day 94. */
+const HARBOR_DELAYED_DAYS = 93;
+
+interface DelayedArmRun {
+	result: HarborDiagnosticArmResult<'delayed'>;
+	hook: DelayedHarborStoreHook;
+}
+
+/** The real delayed arm per seed, executed exactly once and shared by every test. */
+const delayedRuns = new Map<number, DelayedArmRun>();
+function delayedArm(seed: number): DelayedArmRun {
+	const memo = delayedRuns.get(seed);
+	if (memo) return memo;
+	// The tile capture must happen on an untouched day-1 founded state; the
+	// founding recipe is deterministic, so this instance matches the runner's.
+	const founded = createFoundingGame('convenience', seed).game;
+	const hook = createDelayedHarborStoreHook(founded, seed);
+	const result = runHarborDiagnosticArm<'delayed'>({
+		seed,
+		arm: 'delayed',
+		setup: setupSingleHarborStore,
+		expectedStoreCount: 1,
+		applyTargets: true,
+		validateTargetReadback: true,
+		upgradeDay: null,
+		days: HARBOR_DELAYED_DAYS,
+		onDay: hook.onDay
+	});
+	const run = { result, hook };
+	delayedRuns.set(seed, run);
+	return run;
+}
+
+describe('HPA-1102 shared-core exports (Task 1 pins)', () => {
+	it('runHarborDiagnosticArm honors days and the post-day-one onDay seam', () => {
+		const seen: number[] = [];
+		const result = runHarborDiagnosticArm({
+			seed: HARBOR_SEEDS[0],
+			arm: 'probe',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: false,
+			upgradeDay: null,
+			days: 3,
+			onDay: (state, day) => {
+				seen.push(day);
+				return state;
+			}
+		});
+		if (result.status !== 'complete') throw new Error('probe arm did not complete');
+		expect(result.game.reports).toHaveLength(3);
+		expect(seen).toEqual([2, 3]);
+	});
+
+	it('armValidityReasons names the declared horizon days', () => {
+		const evidence = {
+			reportsComplete: false,
+			newPrincipalBorrowed: 0,
+			refinancedPrincipal: 0,
+			unexpectedSkus: [],
+			productCatalogUnchanged: true,
+			unexpectedFreeReceipts: 0,
+			invalidReasons: []
+		};
+		const [withDays] = armValidityReasons(evidence, {
+			role: 'delayed',
+			upgradeDay: null,
+			freeReceiptsInvalid: false,
+			catalogComparable: false,
+			days: 93
+		});
+		expect(withDays).toBe('delayed arm reports are not the complete ordered days 1..93');
+		const [defaultDays] = armValidityReasons(evidence, {
+			role: 'control',
+			upgradeDay: null,
+			freeReceiptsInvalid: false,
+			catalogComparable: false
+		});
+		expect(defaultDays).toBe('control arm reports are not the complete ordered days 1..63');
+	});
+
+	it('solvencyFailures skips only its payroll loop with checkPayroll false', () => {
+		const evidence = {
+			paidStockSalesBounds: [
+				{
+					storeId: 's1',
+					productId: 'bottled-water' as ProductId,
+					paidImportUnits: 0,
+					paidImportSpend: 0,
+					openingFreeUnits: 0,
+					otherFreeUnits: 0,
+					cumulativeSold: 0,
+					lowerBound: 0
+				}
+			],
+			payrollAt: { 30: 1, 60: 2 },
+			expectedPayroll: 3,
+			minObservableCash: -5,
+			missedPayments: 1,
+			terminalArrears: true
+		};
+		const withPayroll = solvencyFailures(evidence);
+		const withoutPayroll = solvencyFailures(evidence, { checkPayroll: false });
+		expect(withPayroll.filter((reason) => reason.startsWith('payroll at close'))).toHaveLength(2);
+		expect(withoutPayroll.filter((reason) => reason.startsWith('payroll at close'))).toHaveLength(
+			0
+		);
+		// Non-payroll reasons unchanged, in the same order.
+		expect(withoutPayroll).toEqual(
+			withPayroll.filter((reason) => !reason.startsWith('payroll at close'))
+		);
+	});
+
+	it('markdownTableCell escapes cell-breaking characters', () => {
+		expect(markdownTableCell('a|b')).toBe('a\\|b');
+		expect(markdownTableCell('a\\b')).toBe('a\\\\b');
+		expect(markdownTableCell('a\nb')).toBe('a<br>b');
+		expect(markdownTableCell('a\r\nb')).toBe('a<br>b');
+	});
+
+	it('paidStockCoverageReasons reports missing, duplicate and out-of-set rows', () => {
+		const bound = (storeId: string, productId: ProductId) => ({
+			storeId,
+			productId,
+			paidImportUnits: 1,
+			paidImportSpend: 1,
+			openingFreeUnits: 0,
+			otherFreeUnits: 0,
+			cumulativeSold: 0,
+			lowerBound: 0
+		});
+		const evidence = { paidStockSalesBounds: [bound('s1', 'bottled-water')] };
+		expect(paidStockCoverageReasons(evidence, ['s1', 's2'], 2, 'delayed')).toEqual([
+			'delayed arm is missing paid-stock evidence for store s1 snacks',
+			'delayed arm is missing paid-stock evidence for store s2 bottled-water',
+			'delayed arm is missing paid-stock evidence for store s2 snacks'
+		]);
+		const duplicate = paidStockCoverageReasons(
+			{ paidStockSalesBounds: [bound('s1', 'bottled-water'), bound('s1', 'bottled-water')] },
+			['s1'],
+			1,
+			'delayed'
+		);
+		expect(duplicate).toEqual([
+			'delayed arm has 2 paid-stock evidence rows for store s1 bottled-water, expected exactly 1',
+			'delayed arm is missing paid-stock evidence for store s1 snacks'
+		]);
+	});
+
+	it('assertPostSetupInvariants keeps the historical defaults and accepts the delayed pins', () => {
+		const founded = createFoundingGame('convenience', HARBOR_SEEDS[0]).game;
+		expect(() => assertPostSetupInvariants(founded, 1)).not.toThrow();
+		expect(() => assertPostSetupInvariants(founded, 2)).toThrow(
+			'setup expected exactly 2 stores, got 1'
+		);
+		expect(() => assertPostSetupInvariants(founded, 1, 2)).toThrow('setup advanced the day to 1');
+		expect(() => assertPostSetupInvariants(founded, 1, 1, 3)).toThrow('setup produced 0 reports');
+	});
+
+	it('openHarborStoreOnTile returns the native cash-only command result', () => {
+		const founded = createFoundingGame('convenience', HARBOR_SEEDS[0]).game;
+		const candidate = bestExpansionCandidate(founded)!;
+		const opened = openHarborStoreOnTile(founded, candidate.tile.id);
+		if (!opened.ok || !opened.changed) throw new Error('openStore on the best tile was rejected');
+		expect(opened.game.stores).toHaveLength(2);
+		expect(founded.cash - opened.game.cash).toBe(
+			getExpansionSetupCost(candidate.tile, 'convenience')
+		);
+		const rejected = openHarborStoreOnTile(founded, 'not-a-tile');
+		expect(rejected.ok).toBe(false);
+	});
+
+	it('applyHarborStoreStockTargets scopes commands to the given stores and rejects no-ops', () => {
+		const seed = HARBOR_SEEDS[0];
+		const founded = createFoundingGame('convenience', seed).game;
+		const { game } = openSecondHarborStore(founded, seed);
+		const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+		const [founding, second] = [...game.stores].sort(byId);
+		const targeted = applyHarborStoreStockTargets(game, [second!]);
+		const secondAfter = targeted.stores.find((store) => store.id === second!.id)!;
+		const foundingAfter = targeted.stores.find((store) => store.id === founding!.id)!;
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const product = secondAfter.products.find((candidate) => candidate.productId === productId)!;
+			expect(product.reorderThreshold).toBe(harborTargetFor(productId));
+			expect(product.targetStock).toBe(harborTargetFor(productId));
+			// The founding store is untouched by the new-store-only commands.
+			const before = game.stores
+				.find((store) => store.id === founding!.id)!
+				.products.find((candidate) => candidate.productId === productId)!;
+			expect(foundingAfter.products.find((candidate) => candidate.productId === productId)).toEqual(
+				before
+			);
+		}
+		// The founding store's targets were never re-issued: a re-run against an
+		// already-targeted store fails the existing no-change guard.
+		expect(() => applyHarborStoreStockTargets(targeted, [second!])).toThrow(
+			'did not change the game'
+		);
+	});
+});
+
+describe('HPA-1102 native delayed arm (Task 1 invariants)', () => {
+	for (const seed of HARBOR_SEEDS) {
+		it(`opens and runs the delayed arm natively for seed ${seed}`, () => {
+			const { result, hook } = delayedArm(seed);
+			if (result.status === 'invalid') {
+				// A recognized day-31 policy failure is an accounted outcome:
+				// verify the hook's own reason and the stop count only. Any other
+				// failure fails the reason comparison below and surfaces INVALID.
+				expect(result.reason).toBe(hook.policyFailureReason);
+				expect(hook.policyFailureReason).toBeDefined();
+				expect(result.reportsAtFailure).toBe(30);
+				return;
+			}
+			expect(hook.policyFailureReason).toBeUndefined();
+			expect(hook.receipt).toBeDefined();
+			const receipt = hook.receipt!;
+			const game = result.game;
+
+			// Complete ordered horizon: 93 native closes, terminal day 94.
+			expect(game.reports.map((report) => report.day)).toEqual(
+				Array.from({ length: HARBOR_DELAYED_DAYS }, (_, index) => index + 1)
+			);
+			expect(game.day).toBe(HARBOR_DELAYED_DAYS + 1);
+
+			// Day-one setup is the single founding store, present on the arm.
+			expect(result.day1.stores).toHaveLength(1);
+			expect(result.setup.day).toBe(1);
+			const foundingId = result.setup.stores[0]!.id;
+
+			// Day-31 receipt: both stores, the new one on the captured tile.
+			expect(receipt.day).toBe(31);
+			expect(receipt.stores).toHaveLength(2);
+			expect(new Set(receipt.stores.map((store) => store.id)).size).toBe(2);
+			const newReceipt = receipt.stores.find((store) => store.id !== foundingId)!;
+			expect(newReceipt.tileId).toBe(hook.tileId);
+
+			// The native open debited exactly the native setup cost of that tile.
+			const city = game.cities.find((candidate) => candidate.id === 'harbor-city')!;
+			expect(receipt.debit).toBe(
+				getExpansionSetupCost(getTileById(city, hook.tileId)!, 'convenience')
+			);
+
+			// Receipt-boundary cash continuity: close 30 → open debit → close 31.
+			const report30 = game.reports[29]!;
+			const report31 = game.reports[30]!;
+			expect(report30.cashAfter).toBe(receipt.cashAfter + receipt.debit);
+			expect(report31.cashBefore).toBe(receipt.cashAfter);
+
+			// Store births: two stores, the new one born exactly at day 31.
+			expect(game.stores).toHaveLength(2);
+			const newStore = game.stores.find((store) => store.tileId === hook.tileId)!;
+			expect(newStore.cityId).toBe('harbor-city');
+			expect(newStore.level).toBe(1);
+			for (const report of game.reports.slice(0, 30)) {
+				expect(report.storeReports.some((row) => row.storeId === newStore.id)).toBe(false);
+			}
+
+			// Full staffing on both stores (native readback).
+			for (const store of game.stores) {
+				const summary = summarizeStoreStaffing(game, store);
+				expect(summary.shortage.manager).toBe(0);
+				expect(summary.shortage.general).toBe(0);
+			}
+
+			// Pinned target readback on the terminal state, both stores.
+			for (const store of game.stores) {
+				for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+					const product = store.products.find((candidate) => candidate.productId === productId)!;
+					expect(product.reorderThreshold).toBe(harborTargetFor(productId));
+					expect(product.targetStock).toBe(harborTargetFor(productId));
+				}
+			}
+
+			// Horizon evidence over the ordered receipts: valid and complete. The
+			// empty invalidReasons simultaneously proves first-appearance bound
+			// seeding (a day-31 reseed of the founding bounds would break the
+			// final-stock balance) and the receipt-boundary cash continuity.
+			const evidence = summarizeHarborHorizonArm(result, {
+				expectedInitialStoreCount: 1,
+				expectedFinalStoreCount: 2,
+				days: HARBOR_DELAYED_DAYS,
+				receipts: [result.setup, receipt],
+				expectUpgrade: false,
+				expectTargets: true
+			});
+			expect(evidence.invalidReasons).toEqual([]);
+			expect(evidence.reportsComplete).toBe(true);
+			expect(evidence.upgrade).toBeUndefined();
+			expect(evidence.unexpectedSkus).toEqual([]);
+			expect(evidence.unexpectedFreeReceipts).toBe(0);
+			expect(evidence.paidStockSalesBounds).toHaveLength(4);
+			for (const bound of evidence.paidStockSalesBounds) {
+				// Bounds seed from the store's FIRST receipt only: the founding
+				// store's opening units come from the day-one receipt, the new
+				// store's from its day-31 first appearance.
+				const firstReceipt = bound.storeId === foundingId ? result.setup : receipt;
+				const lot = firstReceipt.stores
+					.find((store) => store.id === bound.storeId)!
+					.openingLots.find((entry) => entry.productId === bound.productId)!;
+				expect(bound.openingFreeUnits).toBe(lot.quantity);
+				expect(bound.lowerBound).toBeLessThanOrEqual(bound.paidImportUnits);
+			}
+
+			// Checkpoints and horizon accumulators read straight off the reports.
+			expect(evidence.cashAt[7]).toBe(game.reports[6]!.cashAfter);
+			expect(evidence.cashAt[30]).toBe(report30.cashAfter);
+			expect(evidence.cashAt[60]).toBe(game.reports[59]!.cashAfter);
+			expect(evidence.cashAt[63]).toBe(game.reports[62]!.cashAfter);
+			expect(evidence.cashAt[90]).toBe(game.reports[89]!.cashAfter);
+			expect(evidence.cashAt[93]).toBe(game.reports[92]!.cashAfter);
+			expect(evidence.payrollAt[30]).toBe(report30.payrollCost);
+			expect(evidence.payrollAt[60]).toBe(game.reports[59]!.payrollCost);
+			expect(evidence.payrollAt[90]).toBe(game.reports[89]!.payrollCost);
+			expect(evidence.totalDirectDebits).toBe(result.setup.debit + receipt.debit);
+			expect(evidence.debtAdjustedCashAt63).toBe(
+				game.reports[62]!.cashAfter - getTotalAmountDue(game)
+			);
+			expect(evidence.debtAdjustedCashAtHorizon).toBe(
+				game.reports[92]!.cashAfter - getTotalAmountDue(game)
+			);
+			const sumWindow = (
+				from: number,
+				to: number,
+				field: 'operatingIncome' | 'operatingCashFlow'
+			) => game.reports.slice(from - 1, to).reduce((total, report) => total + report[field], 0);
+			expect(evidence.operatingIncomeDays31To60).toBe(sumWindow(31, 60, 'operatingIncome'));
+			expect(evidence.operatingCashFlowDays31To60).toBe(sumWindow(31, 60, 'operatingCashFlow'));
+			expect(evidence.operatingIncomeDays61To90).toBe(sumWindow(61, 90, 'operatingIncome'));
+			expect(evidence.operatingCashFlowDays61To90).toBe(sumWindow(61, 90, 'operatingCashFlow'));
+
+			// The legacy 63-day projection keeps exactly the BaseArmEvidence keys
+			// (no 90/93 checkpoints, payroll 90, 61–90 windows, direct-debit sum
+			// or terminal debt-adjusted cash).
+			const legacy = summarizeHarborDiagnosticArm(result, {
+				expectedStoreCount: 1,
+				expectUpgrade: false,
+				expectTargets: true
+			});
+			expect(Object.keys(legacy).sort()).toEqual([
+				'cashAt',
+				'debtAdjustedCashAt63',
+				'expectedPayroll',
+				'firstPaidOrder',
+				'invalidReasons',
+				'minObservableCash',
+				'missedPayments',
+				'newPrincipalBorrowed',
+				'onTimePayments',
+				'onTimePaymentsAtEnd',
+				'operatingCashFlowDays31To60',
+				'operatingIncomeDays31To60',
+				'paidStockSalesBounds',
+				'payrollAt',
+				'productCatalogUnchanged',
+				'refinancedPrincipal',
+				'reportsComplete',
+				'scheduledPayments',
+				'scheduledPaymentsAtEnd',
+				'terminalArrears',
+				'totalFinancingCashFlow',
+				'totalImportSpend',
+				'totalOperatingCashFlow',
+				'unexpectedFreeReceipts',
+				'unexpectedSkus',
+				'upgrade'
+			]);
+			expect(Object.keys(legacy.cashAt).sort()).toEqual(['30', '60', '62', '63', '7']);
+			expect(Object.keys(legacy.payrollAt).sort()).toEqual(['30', '60']);
+		});
+	}
+});

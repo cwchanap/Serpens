@@ -15,7 +15,6 @@
 import { pathToFileURL } from 'node:url';
 import {
 	HARBOR_SEEDS,
-	HARBOR_TARGET_PRODUCT_IDS,
 	armValidityReasons,
 	collectFixedMatrixSlots,
 	exitCodeFor,
@@ -24,7 +23,9 @@ import {
 	formatMoneyOrNull,
 	formatSignedDelta,
 	harborFoundingIdentity,
+	markdownTableCell,
 	openSecondHarborStore,
+	paidStockCoverageReasons,
 	runHarborDiagnosticArm,
 	setupSingleHarborStore,
 	slotKey,
@@ -86,56 +87,6 @@ export type ExpansionArmEvidence = ExpansionSolvencyEvidence &
 		| 'invalidReasons'
 		| 'upgrade'
 	>;
-
-/**
- * Paid-stock evidence coverage (criterion 1 evidence): exactly one row per
- * ACTUAL expected setup store id × pinned SKU for the arm's declared store
- * count. The expected ids come from the setup receipt, never from the report
- * rows themselves. Missing, duplicate, extra or wrong-store rows are INVALID
- * evidence — never a silent skip or an economic NO-GO.
- */
-function paidStockCoverageReasons(
-	evidence: Pick<ExpansionSolvencyEvidence, 'paidStockSalesBounds'>,
-	expectedStoreIds: readonly string[],
-	expectedStoreCount: number,
-	role: string
-): string[] {
-	const reasons: string[] = [];
-	const storeIds = [...new Set(expectedStoreIds)];
-	if (storeIds.length !== expectedStoreCount) {
-		reasons.push(
-			`${role} arm declares ${storeIds.length} distinct store id(s), expected ${expectedStoreCount}`
-		);
-	}
-	const bounds = evidence.paidStockSalesBounds;
-	for (const storeId of storeIds) {
-		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-			const rows = bounds.filter(
-				(bound) => bound.storeId === storeId && bound.productId === productId
-			);
-			if (rows.length === 0) {
-				reasons.push(
-					`${role} arm is missing paid-stock evidence for store ${storeId} ${productId}`
-				);
-			} else if (rows.length > 1) {
-				reasons.push(
-					`${role} arm has ${rows.length} paid-stock evidence rows for store ${storeId} ${productId}, expected exactly 1`
-				);
-			}
-		}
-	}
-	for (const bound of bounds) {
-		const expectedPair =
-			storeIds.includes(bound.storeId) &&
-			(HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(bound.productId);
-		if (!expectedPair) {
-			reasons.push(
-				`${role} arm has paid-stock evidence outside the expected stores/SKUs: ${bound.storeId} ${bound.productId}`
-			);
-		}
-	}
-	return reasons;
-}
 
 /**
  * Pure per-arm solvency for an HPA-1091 arm: shared criteria 1–2 plus
@@ -430,14 +381,6 @@ function findRun(
 	arm: ExpansionArm
 ): ExpansionArmRunResult | undefined {
 	return runs.find((run) => run.seed === seed && run.arm === arm);
-}
-
-/** Serialize one Markdown table cell without letting its text split columns or rows. */
-function markdownTableCell(value: string): string {
-	return value
-		.replaceAll('\\', '\\\\')
-		.replaceAll('|', '\\|')
-		.replace(/\r\n?|\n/g, '<br>');
 }
 
 function expansionInvalidRow(cells: string[], reason: string): string[] {

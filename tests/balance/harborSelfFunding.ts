@@ -16,8 +16,11 @@
  * The same scaffolding is the shared HPA-1091 core: a one-store setup,
  * count-parameterized targets/invariants, the generic
  * `runHarborDiagnosticArm`/`summarizeHarborDiagnosticArm` pair (optional
- * upgrade) and the target/day-1/cash-continuity readbacks. Importing the
- * module runs nothing and prints nothing; only direct execution
+ * upgrade) and the target/day-1/cash-continuity readbacks. HPA-1102 extends
+ * the same core in place: a parameterizable horizon (`days`, post-day-one
+ * `onDay`), the horizon evidence superset `summarizeHarborHorizonArm`, and
+ * the delayed day-31 opening hook built from the same native helpers.
+ * Importing the module runs nothing and prints nothing; only direct execution
  * (`bun tests/balance/harborSelfFunding.ts`) runs the fixed matrix.
  */
 
@@ -26,6 +29,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { getLifetimeRepaymentHistory, getTotalAmountDue, hasLoanArrears } from '$lib/game/finance';
 import { getStoreUpgradeCost } from '$lib/game/leveling';
 import { calculateStockHealth, createStoreProduct, getStoreProductStock } from '$lib/game/stock';
+import { getExpansionSetupCost } from '$lib/game/state';
 import { calculateMonthlyPayroll, summarizeStoreStaffing } from '$lib/game/staffing';
 import type { DailyReport, GameState, ProductId, Store } from '$lib/game/types';
 import { applyGameCommand } from '$lib/scenarios/runtime';
@@ -45,6 +49,8 @@ export const HARBOR_SEEDS = [20260503, 20260515] as const;
 export const HARBOR_RUN_DAYS = 63;
 /** Both arms unconditionally attempt the founding-store upgrade on this day. */
 const HARBOR_UPGRADE_DAY = 62;
+/** The delayed HPA-1102 arm opens its captured expansion tile before this close. */
+const HARBOR_DELAYED_OPEN_DAY = 31;
 
 const HARBOR_CITY_ID = 'harbor-city';
 const HARBOR_ARCHETYPE_ID = 'convenience' as const;
@@ -185,8 +191,14 @@ function harborSetupLedger(seed: number, game: GameState, foundingCash = game.ca
  * Run the existing staffing playbook over every store and require full role
  * coverage. The playbook only records into a local typed ledger; coverage is
  * verified against the resulting native state, so an idempotent no-op is fine.
+ * Exported for the delayed HPA-1102 hook, which staffs the freshly opened
+ * day-31 store through this same playbook.
  */
-function staffHarborStores(game: GameState, seed: number, foundingCash = game.cash): GameState {
+export function staffHarborStores(
+	game: GameState,
+	seed: number,
+	foundingCash = game.cash
+): GameState {
 	const staffed = runStaffingPlaybook(game, harborSetupLedger(seed, game, foundingCash), game.day);
 	for (const store of sortStoresById(staffed.stores)) {
 		const summary = summarizeStoreStaffing(staffed, store);
@@ -197,6 +209,22 @@ function staffHarborStores(game: GameState, seed: number, foundingCash = game.ca
 		}
 	}
 	return staffed;
+}
+
+/**
+ * Native cash-only `openStore` command on an explicit tile with the Harbor
+ * convenience archetype. Returns the native command result unchanged: `ok:
+ * false` carries the runtime rejection (with `decisionContext` when the
+ * engine appended a system decision), `changed: false` an accepted no-op.
+ * No guards of its own — callers own candidate validation, rejection
+ * handling and the debit check.
+ */
+export function openHarborStoreOnTile(game: GameState, tileId: string) {
+	return applyGameCommand(game, {
+		kind: 'openStore',
+		tileId,
+		archetypeId: HARBOR_ARCHETYPE_ID
+	});
 }
 
 /**
@@ -226,11 +254,7 @@ export function openSecondHarborStore(
 		);
 	}
 	const cashBefore = game.cash;
-	const opened = applyGameCommand(game, {
-		kind: 'openStore',
-		tileId: candidate.tile.id,
-		archetypeId: HARBOR_ARCHETYPE_ID
-	});
+	const opened = openHarborStoreOnTile(game, candidate.tile.id);
 	if (!opened.ok) {
 		throw new Error(
 			`openStore on tile ${candidate.tile.id} was rejected: ${JSON.stringify(opened)}`
@@ -265,11 +289,22 @@ export function setupSingleHarborStore(
 	return { game: staffed, receipt: buildSetupReceipt(cashBefore, staffed) };
 }
 
-function assertPostSetupInvariants(game: GameState, expectedStoreCount: 1 | 2 = 2): void {
-	if (game.day !== 1) {
+/**
+ * Post-setup state pins, parameterized for the delayed HPA-1102 hook
+ * (2 stores on day 31 with 30 closed reports); historical callers keep the
+ * defaults (1 or 2 stores, day 1, zero reports). Exported so the delayed hook
+ * asserts the same invariants without a second implementation.
+ */
+export function assertPostSetupInvariants(
+	game: GameState,
+	expectedStoreCount: 1 | 2 = 2,
+	expectedDay = 1,
+	expectedReports = 0
+): void {
+	if (game.day !== expectedDay) {
 		throw new Error(`setup advanced the day to ${game.day}`);
 	}
-	if (game.reports.length !== 0) {
+	if (game.reports.length !== expectedReports) {
 		throw new Error(`setup produced ${game.reports.length} reports`);
 	}
 	if (game.stores.length !== expectedStoreCount) {
@@ -406,20 +441,15 @@ export function foundingIdentityReasons(
 }
 
 /**
- * Paid-target protocol: raise bottled-water and snacks to 450/400 (reorder
- * threshold = target) in the declared number of Harbor stores, preserving all
- * other state. Throws if any native command is not applied and effective.
+ * Apply the pinned water 450 / snacks 400 targets (reorder threshold = target)
+ * to exactly the given stores, preserving all other state. Throws if any
+ * native command is not applied and effective — in particular a no-change
+ * command (store already at target) fails, so callers must target only stores
+ * still at their native Par defaults.
  */
-export function applyHarborStockTargets(game: GameState, expectedStoreCount: 1 | 2 = 2): GameState {
-	if (game.stores.length !== expectedStoreCount) {
-		throw new Error(
-			expectedStoreCount === 2
-				? `stock targets expect the two Harbor stores, got ${game.stores.length}`
-				: `stock targets expect ${expectedStoreCount} Harbor store, got ${game.stores.length}`
-		);
-	}
+export function applyHarborStoreStockTargets(game: GameState, stores: readonly Store[]): GameState {
 	let next = game;
-	for (const store of sortStoresById(next.stores)) {
+	for (const store of sortStoresById([...stores])) {
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
 			const target = harborTargetFor(productId);
 			const result = applyGameCommand(next, {
@@ -445,6 +475,22 @@ export function applyHarborStockTargets(game: GameState, expectedStoreCount: 1 |
 	return next;
 }
 
+/**
+ * Paid-target protocol: raise bottled-water and snacks to 450/400 (reorder
+ * threshold = target) in the declared number of Harbor stores, preserving all
+ * other state. Throws if any native command is not applied and effective.
+ */
+export function applyHarborStockTargets(game: GameState, expectedStoreCount: 1 | 2 = 2): GameState {
+	if (game.stores.length !== expectedStoreCount) {
+		throw new Error(
+			expectedStoreCount === 2
+				? `stock targets expect the two Harbor stores, got ${game.stores.length}`
+				: `stock targets expect ${expectedStoreCount} Harbor store, got ${game.stores.length}`
+		);
+	}
+	return applyHarborStoreStockTargets(game, game.stores);
+}
+
 function buildTargetsReceipt(game: GameState): TargetsReceipt {
 	return {
 		commands: sortStoresById(game.stores).flatMap((store) =>
@@ -459,6 +505,103 @@ function buildTargetsReceipt(game: GameState): TargetsReceipt {
 			})
 		)
 	};
+}
+
+/** The pinned expansion tile and the day-31 hook closure built from it. */
+export interface DelayedHarborStoreHook {
+	/** Expansion tile captured on the untouched day-1 founded state. */
+	tileId: string;
+	/** `runHarborDiagnosticArm` post-day-one hook: acts only on day 31. */
+	onDay: (state: GameState, day: number) => GameState;
+	/** Day-31 setup receipt once the hook opened, staffed and targeted successfully. */
+	receipt?: SetupReceipt;
+	/**
+	 * Recognized policy-failure reason when the day-31 open was rejected with a
+	 * native `decisionContext` or the staffing playbook reported a shortage
+	 * (`store <id> not fully staffed after playbook …`). Every other failure
+	 * stays an ordinary error (INVALID evidence) and leaves this undefined.
+	 */
+	policyFailureReason?: string;
+}
+
+/**
+ * Delayed HPA-1102 expansion hook: capture the fixed expansion candidate on
+ * the untouched day-1 founded state (same rule as the immediate arm), then
+ * return an `onDay` closure that opens that tile once on day 31 — native
+ * cash-only command verified against `getExpansionSetupCost`, existing
+ * staffing playbook, pinned targets on the NEW store only (the founding
+ * store's day-1 targets are never re-issued: a no-change command fails),
+ * unchanged `targetStateReasons` validation, boundary invariants
+ * (2 stores, day 31, 30 closed reports) and one `buildSetupReceipt`. The
+ * closure exposes the later receipt or the recognized policy-failure reason;
+ * no scheduler, no retries, no prefix capture.
+ */
+export function createDelayedHarborStoreHook(
+	foundedGame: GameState,
+	seed: number
+): DelayedHarborStoreHook {
+	if (foundedGame.day !== 1) {
+		throw new Error(
+			`delayed hook expects the untouched day-1 founded game, got day ${foundedGame.day}`
+		);
+	}
+	const candidate = bestExpansionCandidate(foundedGame);
+	if (!candidate) {
+		throw new Error('no legal expansion candidate in any opened retail city');
+	}
+	if (candidate.city.id !== HARBOR_CITY_ID) {
+		throw new Error(
+			`best expansion candidate resolved to city ${candidate.city.id}, not ${HARBOR_CITY_ID}`
+		);
+	}
+	const tile = candidate.tile;
+	const expectedSetupCost = getExpansionSetupCost(tile, HARBOR_ARCHETYPE_ID);
+	const hook: DelayedHarborStoreHook = {
+		tileId: tile.id,
+		onDay: (state, day) => {
+			if (day !== HARBOR_DELAYED_OPEN_DAY) return state;
+			const cashBefore = state.cash;
+			const opened = openHarborStoreOnTile(state, tile.id);
+			if (!opened.ok) {
+				if (opened.decisionContext !== undefined) {
+					hook.policyFailureReason = `day-31 openStore on tile ${tile.id} was rejected by policy: ${JSON.stringify(opened.decisionContext)}`;
+					throw new Error(hook.policyFailureReason);
+				}
+				throw new Error(`openStore on tile ${tile.id} was rejected: ${JSON.stringify(opened)}`);
+			}
+			if (!opened.changed) {
+				throw new Error(`openStore on tile ${tile.id} did not change the game`);
+			}
+			const debit = cashBefore - opened.game.cash;
+			if (debit !== expectedSetupCost) {
+				throw new Error(
+					`day-31 openStore on tile ${tile.id} debited ${formatMoney(debit)}, expected the native setup cost ${formatMoney(expectedSetupCost)}`
+				);
+			}
+			// No accepted-no-store branch: the runtime's openStore postcondition
+			// already rejects an accepted command that added no store.
+			const newStore = opened.game.stores.find((store) => store.tileId === tile.id)!;
+			let staffed: GameState;
+			try {
+				staffed = staffHarborStores(opened.game, seed, cashBefore);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				if (message.startsWith('store ') && message.includes('not fully staffed after playbook')) {
+					hook.policyFailureReason = message;
+				}
+				throw error;
+			}
+			const targeted = applyHarborStoreStockTargets(staffed, [newStore]);
+			const targetReasons = targetStateReasons(staffed, targeted);
+			if (targetReasons.length > 0) {
+				throw new Error(`day-31 target readback failed: ${targetReasons[0]!}`);
+			}
+			assertPostSetupInvariants(targeted, 2, HARBOR_DELAYED_OPEN_DAY, HARBOR_DELAYED_OPEN_DAY - 1);
+			hook.receipt = buildSetupReceipt(cashBefore, targeted);
+			return targeted;
+		}
+	};
+	return hook;
 }
 
 /** Unconditional founding-store upgrade attempt, recorded as a receipt. */
@@ -559,6 +702,18 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
 	/** Day the founding-store upgrade runs, or null for a never-upgraded arm. */
 	upgradeDay: 62 | null;
 	/**
+	 * Diagnostic horizon in native closes (default 63). The historical callers
+	 * keep the default; HPA-1102 declares 93.
+	 */
+	days?: number;
+	/**
+	 * Optional post-day-one hook, invoked before each advanceDay for days
+	 * 2..days (the delayed HPA-1102 arm opens on day 31 through it). A thrown
+	 * failure lands in the same integrity wrapper as the day-1 hooks, so the
+	 * invalid result carries the reports closed so far (e.g. 30 at day 31).
+	 */
+	onDay?: (state: GameState, day: number) => GameState;
+	/**
 	 * Optional pre-tick seam for the historical matched-start pair harness:
 	 * receives each staged day-1 state before the first tick and may throw a
 	 * `HarborIntegrityError` to invalidate the arm with zero ticks.
@@ -568,12 +723,13 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
 
 /**
  * One fixed native run shared by every diagnostic arm:
- * `runBot('idle', 'convenience', seed, 63, onDay)` — day 1 runs the declared
+ * `runBot('idle', 'convenience', seed, days, onDay)` — day 1 runs the declared
  * setup (guarding the declared store count), applies the paid targets when
  * the arm's policy says so, validates their actual readback when explicitly
  * requested, then captures the day-1 snapshot; `upgradeDay` issues the
- * founding-store upgrade (never when null). A thrown setup/integrity failure
- * is caught and returned as
+ * founding-store upgrade (never when null); the optional post-day-one `onDay`
+ * runs before every later close (delayed HPA-1102 day-31 opening). A thrown
+ * setup/integrity failure is caught and returned as
  * `{ status: 'invalid', reason, reportsAtFailure }`; `reportsAtFailure` is
  * `null` only when no count was captured (the post-run missing-hook guard does
  * capture one). Hook failures land before `advanceDay`, so a day-1 defect
@@ -590,6 +746,8 @@ export function runHarborDiagnosticArm<TArm extends string>(
 		applyTargets,
 		validateTargetReadback = false,
 		upgradeDay,
+		days = HARBOR_RUN_DAYS,
+		onDay,
 		checkStartState
 	} = options;
 	try {
@@ -597,7 +755,7 @@ export function runHarborDiagnosticArm<TArm extends string>(
 		let day1: GameState | undefined;
 		let targets: TargetsReceipt | undefined;
 		let upgrade: UpgradeReceipt | undefined;
-		const { game } = runBot('idle', HARBOR_ARCHETYPE_ID, seed, HARBOR_RUN_DAYS, (state, day) => {
+		const { game } = runBot('idle', HARBOR_ARCHETYPE_ID, seed, days, (state, day) => {
 			try {
 				if (day === 1) {
 					const opened = setup(state, seed);
@@ -637,6 +795,7 @@ export function runHarborDiagnosticArm<TArm extends string>(
 					upgrade = attempt.receipt;
 					return attempt.game;
 				}
+				if (onDay && day > 1) return onDay(state, day);
 				return state;
 			} catch (error) {
 				// Tag every hook failure with the reports closed so far, so the
@@ -1067,6 +1226,44 @@ export interface BaseArmEvidence extends Omit<ArmEvidence, 'upgrade'> {
 	totalFinancingCashFlow: number;
 }
 
+/** Cash checkpoints collected in the horizon traversal: legacy closes plus 90/93. */
+export interface HorizonCashCheckpoints {
+	7: number | null;
+	30: number | null;
+	60: number | null;
+	62: number | null;
+	63: number | null;
+	90: number | null;
+	93: number | null;
+}
+
+/** Payroll checkpoints collected in the horizon traversal: 30/60 plus 90. */
+export interface HorizonPayrollCheckpoints {
+	30: number | null;
+	60: number | null;
+	90: number | null;
+}
+
+/**
+ * Horizon superset of `BaseArmEvidence`: every legacy field plus the 90/93
+ * cash checkpoints, payroll at close 90, the days 61–90 income/OCF windows,
+ * the summed direct receipt debits and the terminal debt-adjusted cash. The
+ * historical `summarizeHarborDiagnosticArm`/`summarizeHarborArm` project it
+ * back to their unchanged 63-day shapes.
+ */
+export interface HorizonArmEvidence extends Omit<BaseArmEvidence, 'cashAt' | 'payrollAt'> {
+	cashAt: HorizonCashCheckpoints;
+	payrollAt: HorizonPayrollCheckpoints;
+	/** Operating income accumulated over days 61..90 (0 below a 90-day horizon). */
+	operatingIncomeDays61To90: number;
+	/** Operating cash flow accumulated over days 61..90. */
+	operatingCashFlowDays61To90: number;
+	/** Σ debit over the ordered receipts (day-one setup plus any later opening). */
+	totalDirectDebits: number;
+	/** Cash at the terminal close (`days`) minus native total amount due. */
+	debtAdjustedCashAtHorizon: number | null;
+}
+
 /** Secondary attribution used only when the matched control did not upgrade. */
 export interface HarborAttributionExcludingUpgradeDebit {
 	treatmentDebtAdjustedCashPlusDebit: number;
@@ -1133,7 +1330,11 @@ export function aggregateHarborVerdict(
 
 /** Pre-registered day-62 upgrade cost (level 1→2, pinned by the spec). */
 const HARBOR_UPGRADE_COST = 8_000;
-const INCOMPLETE_REPORTS_REASON = 'reports are not the complete ordered days 1..63';
+
+/** Ordered-days completeness reason for an arm's native reports. */
+function incompleteReportsReason(days: number): string {
+	return `reports are not the complete ordered days 1..${days}`;
+}
 
 /** Criteria 1–2 face of an arm: the same fields on `ArmEvidence` and `BaseArmEvidence`. */
 export type SolvencyCriterionEvidence = Pick<
@@ -1146,15 +1347,30 @@ export type SolvencyCriterionEvidence = Pick<
 	| 'terminalArrears'
 >;
 
+/** Options for the shared solvency criteria: HPA-1102 turns the payroll gate off. */
+export interface SolvencyFailureOptions {
+	/**
+	 * Check full actual payroll at closes 30/60 (default true). HPA-1102 passes
+	 * false — it reports native payrolls without an equality gate — while the
+	 * HPA-1147/HPA-1091 predicates keep the historical default.
+	 */
+	checkPayroll?: boolean;
+}
+
 /**
  * Shared solvency criteria 1–2 (design §5): positive paid import units and
  * conservative paid-stock sales bound on every expected (store, SKU); no
- * negative observable cash, full actual payroll at closes 30/60, no missed
+ * negative observable cash, full actual payroll at closes 30/60 (with
+ * `checkPayroll`, on by default), no missed
  * scheduled installment and no terminal arrears. Returns the failure reasons
  * in the historical order; empty means the shared criteria hold. The matching
  * arm supplies its own store/SKU set through `paidStockSalesBounds`.
  */
-export function solvencyFailures(evidence: SolvencyCriterionEvidence): string[] {
+export function solvencyFailures(
+	evidence: SolvencyCriterionEvidence,
+	options?: SolvencyFailureOptions
+): string[] {
+	const { checkPayroll = true } = options ?? {};
 	const failures: string[] = [];
 	for (const bound of evidence.paidStockSalesBounds) {
 		if (bound.paidImportUnits <= 0) {
@@ -1168,12 +1384,14 @@ export function solvencyFailures(evidence: SolvencyCriterionEvidence): string[] 
 			);
 		}
 	}
-	for (const day of [30, 60] as const) {
-		const actual = evidence.payrollAt[day];
-		if (actual !== evidence.expectedPayroll) {
-			failures.push(
-				`payroll at close ${day} was ${formatMoneyOrNull(actual)}, expected full ${formatMoney(evidence.expectedPayroll)}`
-			);
+	if (checkPayroll) {
+		for (const day of [30, 60] as const) {
+			const actual = evidence.payrollAt[day];
+			if (actual !== evidence.expectedPayroll) {
+				failures.push(
+					`payroll at close ${day} was ${formatMoneyOrNull(actual)}, expected full ${formatMoney(evidence.expectedPayroll)}`
+				);
+			}
 		}
 	}
 	if (evidence.minObservableCash < 0) {
@@ -1184,6 +1402,57 @@ export function solvencyFailures(evidence: SolvencyCriterionEvidence): string[] 
 	}
 	if (evidence.terminalArrears) failures.push('terminal loan arrears');
 	return failures;
+}
+
+/**
+ * Paid-stock evidence coverage (criterion 1 evidence): exactly one row per
+ * ACTUAL expected setup store id × pinned SKU for the declared store count.
+ * The expected ids come from the (last) setup receipt, never from the report
+ * rows themselves. Missing, duplicate, extra or wrong-store rows are INVALID
+ * evidence — never a silent skip or an economic NO-GO. Shared by HPA-1091 and
+ * the HPA-1102 horizon arms.
+ */
+export function paidStockCoverageReasons(
+	evidence: Pick<BaseArmEvidence, 'paidStockSalesBounds'>,
+	expectedStoreIds: readonly string[],
+	expectedStoreCount: number,
+	role: string
+): string[] {
+	const reasons: string[] = [];
+	const storeIds = [...new Set(expectedStoreIds)];
+	if (storeIds.length !== expectedStoreCount) {
+		reasons.push(
+			`${role} arm declares ${storeIds.length} distinct store id(s), expected ${expectedStoreCount}`
+		);
+	}
+	const bounds = evidence.paidStockSalesBounds;
+	for (const storeId of storeIds) {
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const rows = bounds.filter(
+				(bound) => bound.storeId === storeId && bound.productId === productId
+			);
+			if (rows.length === 0) {
+				reasons.push(
+					`${role} arm is missing paid-stock evidence for store ${storeId} ${productId}`
+				);
+			} else if (rows.length > 1) {
+				reasons.push(
+					`${role} arm has ${rows.length} paid-stock evidence rows for store ${storeId} ${productId}, expected exactly 1`
+				);
+			}
+		}
+	}
+	for (const bound of bounds) {
+		const expectedPair =
+			storeIds.includes(bound.storeId) &&
+			(HARBOR_TARGET_PRODUCT_IDS as readonly string[]).includes(bound.productId);
+		if (!expectedPair) {
+			reasons.push(
+				`${role} arm has paid-stock evidence outside the expected stores/SKUs: ${bound.storeId} ${bound.productId}`
+			);
+		}
+	}
+	return reasons;
 }
 
 /** Structural face of an arm summary needed to decide evidence validity. */
@@ -1210,6 +1479,11 @@ export interface ArmValidityOptions {
 	freeReceiptsInvalid: boolean;
 	/** True when a day-1 snapshot exists to compare the catalog against. */
 	catalogComparable: boolean;
+	/**
+	 * Diagnostic horizon for the incomplete-reports reason (default 63). The
+	 * HPA-1102 horizon passes 93 so its reason names the real window.
+	 */
+	days?: number;
 }
 
 /**
@@ -1225,7 +1499,9 @@ export function armValidityReasons(
 ): string[] {
 	const { role } = options;
 	const reasons: string[] = [];
-	if (!evidence.reportsComplete) reasons.push(`${role} arm ${INCOMPLETE_REPORTS_REASON}`);
+	if (!evidence.reportsComplete) {
+		reasons.push(`${role} arm ${incompleteReportsReason(options.days ?? HARBOR_RUN_DAYS)}`);
+	}
 	if (evidence.newPrincipalBorrowed > 0) {
 		reasons.push(
 			`${role} arm borrowed new principal: ${formatMoney(evidence.newPrincipalBorrowed)}`
@@ -1401,25 +1677,59 @@ export interface HarborDiagnosticSummaryOptions {
 	expectTargets?: boolean;
 }
 
+/** Horizon options: declared initial/final store counts, horizon length, ordered receipts. */
+export interface HarborHorizonSummaryOptions {
+	/** Declared day-one post-setup store count (1 for one/delayed, 2 for immediate). */
+	expectedInitialStoreCount: 1 | 2;
+	/** Declared terminal store count; defaults to `expectedInitialStoreCount`. */
+	expectedFinalStoreCount?: 1 | 2;
+	/** Diagnostic horizon in native closes (default 63). */
+	days?: number;
+	/**
+	 * Ordered setup receipts: the day-one receipt first, then any later opening
+	 * receipt in day order (the delayed HPA-1102 arm appends its day-31
+	 * receipt). Each store's bounds and birth day are seeded at its FIRST
+	 * receipt appearance; later receipts must extend the earlier store
+	 * identities and catalog. Defaults to the arm's day-one setup receipt only.
+	 */
+	receipts?: SetupReceipt[];
+	expectUpgrade: boolean;
+	expectTargets?: boolean;
+}
+
 /**
  * Read one completed arm in ONE pass over its native reports (plus the
- * setup/upgrade receipts): completeness, checkpoints, cash boundaries,
- * payroll, repayment deltas, borrow/refinance sums, import receipts, the
- * declared store count's pinned per-pair paid-stock bounds, month-two/full-run
- * operating and financing cash flow, and the upgrade receipt. No `measureRun`,
- * no second ledger, no redundant summation — report fields and native finance
- * helpers only.
+ * ordered receipts and upgrade receipt): completeness, checkpoints, cash
+ * boundaries, payroll, repayment deltas, borrow/refinance sums, import
+ * receipts, the declared initial/final counts' pinned per-pair paid-stock
+ * bounds (each store seeded at its first receipt appearance and gated by its
+ * birth day), the 31–60 and 61–90 income/OCF windows, full-run operating and
+ * financing cash flow, summed direct receipt debits, terminal debt-adjusted
+ * cash, and the upgrade receipt. No `measureRun`, no second ledger, no
+ * redundant summation — report fields and native finance helpers only.
  */
-export function summarizeHarborDiagnosticArm<TArm extends string>(
+export function summarizeHarborHorizonArm<TArm extends string>(
 	result: HarborDiagnosticCompleteArm<TArm>,
-	options: HarborDiagnosticSummaryOptions
-): BaseArmEvidence {
-	const { expectedStoreCount, expectUpgrade, expectTargets = false } = options;
+	options: HarborHorizonSummaryOptions
+): HorizonArmEvidence {
+	const {
+		expectedInitialStoreCount,
+		expectedFinalStoreCount = expectedInitialStoreCount,
+		days = HARBOR_RUN_DAYS,
+		expectUpgrade,
+		expectTargets = false
+	} = options;
 	const reports = result.game.reports;
 	const invalidReasons: string[] = [];
 	// Runtime presence guards: only a forged/mutated object can lack these.
 	// Record invalid evidence instead of dereferencing into a throw.
-	const setup = result.setup as SetupReceipt | undefined;
+	const declaredReceipts: (SetupReceipt | undefined)[] = options.receipts ?? [
+		result.setup as SetupReceipt | undefined
+	];
+	const setup = declaredReceipts[0];
+	const laterReceipts = declaredReceipts
+		.slice(1)
+		.filter((receipt): receipt is SetupReceipt => Boolean(receipt));
 	const upgrade = result.upgrade as UpgradeReceipt | undefined;
 	const day1: GameState | undefined = result.day1;
 	if (!setup) invalidReasons.push('missing setup receipt');
@@ -1429,54 +1739,116 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 	// The pinned bounds need exactly the declared count of DISTINCT store
 	// receipts: duplicate rows would collapse the declared (store, SKU) keys.
 	if (setup) {
-		if (setupStores.length !== expectedStoreCount) {
+		if (setupStores.length !== expectedInitialStoreCount) {
 			invalidReasons.push(
-				`setup receipt lists ${setupStores.length} store(s), expected ${expectedStoreCount}`
+				`setup receipt lists ${setupStores.length} store(s), expected ${expectedInitialStoreCount}`
 			);
 		}
 		const storeIds = setupStores.map((store) => store.id);
-		if (new Set(storeIds).size !== expectedStoreCount) {
+		if (new Set(storeIds).size !== expectedInitialStoreCount) {
 			invalidReasons.push(
-				`setup receipt does not carry ${expectedStoreCount === 2 ? 'two' : expectedStoreCount} distinct store ids: [${storeIds.join(', ')}]`
+				`setup receipt does not carry ${expectedInitialStoreCount === 2 ? 'two' : expectedInitialStoreCount} distinct store ids: [${storeIds.join(', ')}]`
 			);
 		}
 	}
-	// The pinned pairs: each setup store × {water, snacks}, keyed by the store
-	// ids and opening lots recorded in the setup receipt. A missing opening
-	// lot is invalid evidence — never a substituted zero that would inflate
-	// the paid-sales bound.
+	// The pinned pairs: each receipt store × {water, snacks}, seeded at the
+	// store's FIRST receipt appearance. A missing opening lot is invalid
+	// evidence — never a substituted zero that would inflate the paid-sales
+	// bound. Each later receipt must extend the earlier store identities (id,
+	// tile, level, ordered opening-lot product ids); lot QUANTITIES are live
+	// inventory and never compared across receipts.
 	type AccumulatedBound = Omit<HarborPaidStockSalesBound, 'lowerBound'> & {
 		wasteUnits: number;
 		shrinkUnits: number;
 	};
 	const bounds = new Map<string, AccumulatedBound>();
-	for (const storeReceipt of setupStores) {
-		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-			// Exactly ONE opening lot per pinned (store, SKU): `find` would
-			// silently take the first of duplicate lots.
-			const lots = storeReceipt.openingLots.filter((entry) => entry.productId === productId);
-			if (lots.length !== 1) {
-				invalidReasons.push(
-					lots.length === 0
-						? `setup receipt for store ${storeReceipt.id} is missing the opening lot for ${productId}`
-						: `setup receipt for store ${storeReceipt.id} lists ${lots.length} opening lots for ${productId}, expected exactly 1`
-				);
-			}
-			bounds.set(boundKey(storeReceipt.id, productId), {
-				storeId: storeReceipt.id,
-				productId,
-				paidImportUnits: 0,
-				paidImportSpend: 0,
-				// Neutral placeholder when the lot count is wrong — the evidence
-				// is invalid then and the predicate never runs on it.
-				openingFreeUnits: lots.length === 1 ? lots[0]!.quantity : 0,
-				otherFreeUnits: 0,
-				cumulativeSold: 0,
-				wasteUnits: 0,
-				shrinkUnits: 0
-			});
+	const birthDayByStore = new Map<string, number>();
+	const preBirthStoreRows = new Set<string>();
+	const receiptBoundaryByDay = new Map(laterReceipts.map((receipt) => [receipt.day, receipt]));
+	let previousReceipt: SetupReceipt | undefined;
+	for (const receipt of declaredReceipts) {
+		if (!receipt) continue;
+		const isFirst = receipt === declaredReceipts[0];
+		const label = isFirst ? 'setup receipt' : `day-${receipt.day} receipt`;
+		// Store-count/distinct-id pins apply to the day-one receipt (initial
+		// count) and the LAST receipt (final count); middle receipts only
+		// validate that they extend their predecessor.
+		const expectedCount = isFirst
+			? expectedInitialStoreCount
+			: receipt === declaredReceipts[declaredReceipts.length - 1]
+				? expectedFinalStoreCount
+				: undefined;
+		const stores = receipt.stores;
+		if (expectedCount !== undefined && stores.length !== expectedCount) {
+			invalidReasons.push(`${label} lists ${stores.length} store(s), expected ${expectedCount}`);
 		}
+		const storeIds = stores.map((store) => store.id);
+		if (expectedCount !== undefined && new Set(storeIds).size !== expectedCount) {
+			invalidReasons.push(
+				`${label} does not carry ${expectedCount === 2 ? 'two' : expectedCount} distinct store ids: [${storeIds.join(', ')}]`
+			);
+		}
+		if (previousReceipt) {
+			for (const earlier of previousReceipt.stores) {
+				const store = stores.find((candidate) => candidate.id === earlier.id);
+				if (!store) {
+					invalidReasons.push(`${label} is missing earlier store ${earlier.id}`);
+					continue;
+				}
+				if (store.tileId !== earlier.tileId) {
+					invalidReasons.push(
+						`${label} store ${store.id} moved from tile ${earlier.tileId} to ${store.tileId}`
+					);
+				}
+				if (store.level !== earlier.level) {
+					invalidReasons.push(
+						`${label} store ${store.id} changed level ${earlier.level} to ${store.level}`
+					);
+				}
+				const earlierProductIds = earlier.openingLots.map((lot) => lot.productId);
+				const productIds = store.openingLots.map((lot) => lot.productId);
+				if (!isDeepStrictEqual(productIds, earlierProductIds)) {
+					invalidReasons.push(
+						`${label} store ${store.id} opening-lot product ids [${productIds.join(', ')}] do not match the earlier ordered ids [${earlierProductIds.join(', ')}]`
+					);
+				}
+			}
+		}
+		for (const storeReceipt of stores) {
+			// First appearance alone initializes the store's birth day and its
+			// opening lots; later appearances never reseed the bounds.
+			const firstAppearance = !birthDayByStore.has(storeReceipt.id);
+			if (firstAppearance) birthDayByStore.set(storeReceipt.id, receipt.day);
+			for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+				// Exactly ONE opening lot per pinned (store, SKU): `find` would
+				// silently take the first of duplicate lots.
+				const lots = storeReceipt.openingLots.filter((entry) => entry.productId === productId);
+				if (lots.length !== 1) {
+					invalidReasons.push(
+						lots.length === 0
+							? `${label} for store ${storeReceipt.id} is missing the opening lot for ${productId}`
+							: `${label} for store ${storeReceipt.id} lists ${lots.length} opening lots for ${productId}, expected exactly 1`
+					);
+				}
+				if (!firstAppearance) continue;
+				bounds.set(boundKey(storeReceipt.id, productId), {
+					storeId: storeReceipt.id,
+					productId,
+					paidImportUnits: 0,
+					paidImportSpend: 0,
+					// Neutral placeholder when the lot count is wrong — the evidence
+					// is invalid then and the predicate never runs on it.
+					openingFreeUnits: lots.length === 1 ? lots[0]!.quantity : 0,
+					otherFreeUnits: 0,
+					cumulativeSold: 0,
+					wasteUnits: 0,
+					shrinkUnits: 0
+				});
+			}
+		}
+		previousReceipt = receipt;
 	}
+
 	// Upgrade-granted units are free provenance on the targeted (store, SKU):
 	// fold them into that pair's otherFreeUnits so lowerBound stays a true
 	// lower bound (the predicate separately fails any nonzero grant).
@@ -1490,13 +1862,23 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 		upgrade?.cashBefore ?? Number.POSITIVE_INFINITY,
 		upgrade?.cashAfter ?? Number.POSITIVE_INFINITY
 	);
-	const cashAt: ArmEvidence['cashAt'] = { 7: null, 30: null, 60: null, 62: null, 63: null };
-	const payrollAt: ArmEvidence['payrollAt'] = { 30: null, 60: null };
+	const cashAt: HorizonCashCheckpoints = {
+		7: null,
+		30: null,
+		60: null,
+		62: null,
+		63: null,
+		90: null,
+		93: null
+	};
+	const payrollAt: HorizonPayrollCheckpoints = { 30: null, 60: null, 90: null };
 	const unexpectedSkus = new Set<string>();
 	let newPrincipalBorrowed = 0;
 	let refinancedPrincipal = 0;
 	let operatingIncomeDays31To60 = 0;
 	let operatingCashFlowDays31To60 = 0;
+	let operatingIncomeDays61To90 = 0;
+	let operatingCashFlowDays61To90 = 0;
 	let totalOperatingCashFlow = 0;
 	let totalFinancingCashFlow = 0;
 	let totalImportSpend = 0;
@@ -1517,7 +1899,27 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 					`cash continuity: setup cashAfter ${formatMoney(setup.cashAfter)} does not match report ${report.day} cashBefore ${formatMoney(report.cashBefore)}`
 				);
 			}
-			if (previousReport && report.cashBefore !== previousReport.cashAfter) {
+			// A later opening receipt legitimately moves cash between closes: its
+			// day replaces the report-to-report link with the receipt boundary
+			// (previous close cashAfter = receipt cashAfter + debit, receipt
+			// cashAfter = this close cashBefore). Upgrade arms keep their own
+			// day-61/62 boundary checks and never declare later receipts.
+			const boundaryReceipt = receiptBoundaryByDay.get(report.day);
+			if (boundaryReceipt) {
+				if (
+					previousReport &&
+					previousReport.cashAfter !== boundaryReceipt.cashAfter + boundaryReceipt.debit
+				) {
+					cashContinuityReasons.push(
+						`cash continuity: report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)} does not match the day-${boundaryReceipt.day} receipt cashAfter + debit ${formatMoney(boundaryReceipt.cashAfter + boundaryReceipt.debit)}`
+					);
+				}
+				if (report.cashBefore !== boundaryReceipt.cashAfter) {
+					cashContinuityReasons.push(
+						`cash continuity: day-${boundaryReceipt.day} receipt cashAfter ${formatMoney(boundaryReceipt.cashAfter)} does not match report ${report.day} cashBefore ${formatMoney(report.cashBefore)}`
+					);
+				}
+			} else if (previousReport && report.cashBefore !== previousReport.cashAfter) {
 				cashContinuityReasons.push(
 					`cash continuity: report ${report.day} cashBefore ${formatMoney(report.cashBefore)} does not match report ${previousReport.day} cashAfter ${formatMoney(previousReport.cashAfter)}`
 				);
@@ -1542,6 +1944,13 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 			case 63:
 				cashAt[63] = report.cashAfter;
 				break;
+			case 90:
+				cashAt[90] = report.cashAfter;
+				payrollAt[90] = report.payrollCost;
+				break;
+			case 93:
+				cashAt[93] = report.cashAfter;
+				break;
 		}
 		minObservableCash = Math.min(
 			minObservableCash,
@@ -1557,12 +1966,18 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 			operatingIncomeDays31To60 += report.operatingIncome;
 			operatingCashFlowDays31To60 += report.operatingCashFlow;
 		}
+		if (report.day >= 61 && report.day <= 90) {
+			operatingIncomeDays61To90 += report.operatingIncome;
+			operatingCashFlowDays61To90 += report.operatingCashFlow;
+		}
 		totalImportSpend += report.importSpend;
 		for (const storeReport of report.storeReports) {
-			const isSetupStore = setupStores.some((store) => store.id === storeReport.storeId);
-			// A whole store row that is not a setup store is unexpected — even
+			const birthDay = birthDayByStore.get(storeReport.storeId);
+			const isExpectedStore = birthDay !== undefined;
+			// A whole store row that is not a receipt store is unexpected — even
 			// when its productReports are empty and the loop below never fires.
-			if (!isSetupStore) unexpectedSkus.add(`${storeReport.storeId}/*`);
+			if (!isExpectedStore) unexpectedSkus.add(`${storeReport.storeId}/*`);
+			else if (report.day < birthDay) preBirthStoreRows.add(storeReport.storeId);
 			for (const productReport of storeReport.productReports) {
 				// Paid provenance: imported units AND a real import spend. Native
 				// `warehouseUnits` arrive free from the city warehouse.
@@ -1578,12 +1993,16 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 						spend: productReport.importSpend
 					};
 				}
+				// Rows for a store before its birth day are invalid evidence and
+				// never fold into a bound (the store was not open yet).
+				if (isExpectedStore && report.day < birthDay) continue;
 				const bound = bounds.get(boundKey(storeReport.storeId, productReport.productId));
 				if (!bound) {
 					// Unexpected rows are never folded into a bound: an unexpected SKU
-					// on a setup store, or a whole store row that is not a setup store.
+					// on an expected store, or a whole store row that is not an
+					// expected store.
 					unexpectedSkus.add(
-						isSetupStore
+						isExpectedStore
 							? `${storeReport.storeId}/${productReport.productId}`
 							: `${storeReport.storeId}/*`
 					);
@@ -1604,6 +2023,13 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 			}
 		}
 	}
+	// Report rows before a store's birth day (delayed opening): one deduped,
+	// store-sorted reason per offending store.
+	for (const storeId of [...preBirthStoreRows].sort()) {
+		invalidReasons.push(
+			`store ${storeId} has report rows before its day-${birthDayByStore.get(storeId)} opening receipt`
+		);
+	}
 	if (expectUpgrade && upgrade) {
 		const report61 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY - 1);
 		const report62 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY);
@@ -1618,7 +2044,7 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 			);
 		}
 	}
-	const reportsComplete = reportsOrdered && reports.length === HARBOR_RUN_DAYS;
+	const reportsComplete = reportsOrdered && reports.length === days;
 	const paidStockSalesBounds = [...bounds.values()].map((bound) => {
 		const { wasteUnits, shrinkUnits, ...receiptBound } = bound;
 		const lowerBound = Math.max(
@@ -1683,6 +2109,7 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 	}
 	const endHistory = getLifetimeRepaymentHistory(result.game.finance);
 	const cash63 = cashAt[63];
+	const terminalCash = cashAt[days as keyof HorizonCashCheckpoints] ?? null;
 	if (expectTargets) invalidReasons.push(...day1TargetReadbackReasons(day1));
 	if (!expectUpgrade) {
 		// HPA-1091: no discretionary action may move cash between setup and the
@@ -1708,8 +2135,45 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 				);
 			}
 		}
-		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedStoreCount));
+		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedInitialStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
+	}
+	// Delayed mode (a later receipt exists): the terminal state must extend the
+	// last receipt — same store count, ids, tiles, levels and ordered product
+	// ids. Single-receipt arms keep their historical day-one-to-final checks.
+	if (laterReceipts.length > 0) {
+		const lastReceipt = laterReceipts[laterReceipts.length - 1]!;
+		if (result.game.stores.length !== expectedFinalStoreCount) {
+			invalidReasons.push(
+				`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
+			);
+		}
+		for (const receiptStore of lastReceipt.stores) {
+			const store = result.game.stores.find((candidate) => candidate.id === receiptStore.id);
+			if (!store) {
+				invalidReasons.push(
+					`terminal state is missing day-${lastReceipt.day} receipt store ${receiptStore.id}`
+				);
+				continue;
+			}
+			if (store.tileId !== receiptStore.tileId) {
+				invalidReasons.push(
+					`terminal store ${store.id} is on tile ${store.tileId}, day-${lastReceipt.day} receipt records ${receiptStore.tileId}`
+				);
+			}
+			if (store.level !== receiptStore.level) {
+				invalidReasons.push(
+					`terminal store ${store.id} is level ${store.level}, day-${lastReceipt.day} receipt records ${receiptStore.level}`
+				);
+			}
+			const receiptProductIds = receiptStore.openingLots.map((lot) => lot.productId);
+			const productIds = store.products.map((product) => product.productId);
+			if (!isDeepStrictEqual(productIds, receiptProductIds)) {
+				invalidReasons.push(
+					`terminal store ${store.id} product ids [${productIds.join(', ')}] do not match the day-${lastReceipt.day} receipt ordered ids [${receiptProductIds.join(', ')}]`
+				);
+			}
+		}
 	}
 	return {
 		reportsComplete,
@@ -1738,13 +2202,61 @@ export function summarizeHarborDiagnosticArm<TArm extends string>(
 		totalImportSpend,
 		firstPaidOrder,
 		paidStockSalesBounds,
-		productCatalogUnchanged: day1 ? catalogUnchangedAcrossRun(day1, result.game) : true,
+		// The legacy day1→final catalog comparison only fits arms whose store set
+		// never changes; multi-receipt arms carry their catalog validity in the
+		// receipt-extension and terminal-vs-last-receipt reasons above.
+		productCatalogUnchanged:
+			day1 && laterReceipts.length === 0 ? catalogUnchangedAcrossRun(day1, result.game) : true,
 		unexpectedFreeReceipts,
 		unexpectedSkus: [...unexpectedSkus].sort(),
 		invalidReasons,
 		upgrade: result.upgrade,
-		debtAdjustedCashAt63: cash63 === null ? null : cash63 - getTotalAmountDue(result.game)
+		debtAdjustedCashAt63: cash63 === null ? null : cash63 - getTotalAmountDue(result.game),
+		operatingIncomeDays61To90,
+		operatingCashFlowDays61To90,
+		totalDirectDebits: declaredReceipts.reduce(
+			(total, receipt) => total + (receipt?.debit ?? 0),
+			0
+		),
+		debtAdjustedCashAtHorizon:
+			terminalCash === null ? null : terminalCash - getTotalAmountDue(result.game)
 	};
+}
+
+/**
+ * Historical 63-day projection over the horizon traversal: the shared
+ * single-pass summary with the day-one setup receipt only and the declared
+ * store count on both the initial and final boundaries, projected back to the
+ * legacy `BaseArmEvidence` keys (no 90/93 checkpoints, payroll 90, 61–90
+ * windows, direct-debit sum or terminal debt-adjusted cash). Reasons, key
+ * shapes and runtime behavior are identical to the pre-horizon
+ * implementation.
+ */
+export function summarizeHarborDiagnosticArm<TArm extends string>(
+	result: HarborDiagnosticCompleteArm<TArm>,
+	options: HarborDiagnosticSummaryOptions
+): BaseArmEvidence {
+	const { expectedStoreCount, expectUpgrade, expectTargets = false } = options;
+	const horizon = summarizeHarborHorizonArm(result, {
+		expectedInitialStoreCount: expectedStoreCount,
+		expectUpgrade,
+		expectTargets
+	});
+	const base = { ...horizon } as BaseArmEvidence & Partial<HorizonArmEvidence>;
+	delete base.operatingIncomeDays61To90;
+	delete base.operatingCashFlowDays61To90;
+	delete base.totalDirectDebits;
+	delete base.debtAdjustedCashAtHorizon;
+	const projected: BaseArmEvidence = base;
+	projected.cashAt = {
+		7: horizon.cashAt[7],
+		30: horizon.cashAt[30],
+		60: horizon.cashAt[60],
+		62: horizon.cashAt[62],
+		63: horizon.cashAt[63]
+	};
+	projected.payrollAt = { 30: horizon.payrollAt[30], 60: horizon.payrollAt[60] };
+	return projected;
 }
 
 /**
@@ -2076,6 +2588,14 @@ export function formatSignedDelta(value: number): string {
 	const rounded = Math.round(value);
 	const normalized = rounded === 0 ? 0 : rounded;
 	return `${normalized > 0 ? '+' : ''}${normalized.toLocaleString('en-US')}`;
+}
+
+/** Serialize one Markdown table cell without letting its text split columns or rows. */
+export function markdownTableCell(value: string): string {
+	return value
+		.replaceAll('\\', '\\\\')
+		.replaceAll('|', '\\|')
+		.replace(/\r\n?|\n/g, '<br>');
 }
 
 function formatDeltaOrMissing(value: number | null, baseline: number | null): string {
