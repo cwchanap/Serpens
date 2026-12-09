@@ -1782,24 +1782,38 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 				`${label} day ${receipt.day} does not follow the previous receipt day ${previousReceipt.day}`
 			);
 		}
-		// Store-count/distinct-id pins apply to the day-one receipt (initial
-		// count, checked here and only here) and the LAST receipt (final
-		// count); middle receipts only validate that they extend their
-		// predecessor.
-		const expectedCount = isFirst
-			? expectedInitialStoreCount
-			: receipt === declaredReceipts[declaredReceipts.length - 1]
-				? expectedFinalStoreCount
-				: undefined;
-		const stores = receipt.stores;
-		if (expectedCount !== undefined && stores.length !== expectedCount) {
-			invalidReasons.push(`${label} lists ${stores.length} store(s), expected ${expectedCount}`);
+		// A later receipt must sit inside the report horizon: outside it no
+		// report carries the receipt's boundary, so its debit leaves the
+		// founding cash without any continuity check (the reconciliation still
+		// counts the debit below).
+		if (!isFirst && (receipt.day <= 1 || receipt.day > days)) {
+			invalidReasons.push(`day-${receipt.day} receipt lies outside the 1..${days} report horizon`);
 		}
+		// Store-count/distinct-id pins apply to the day-one receipt (initial
+		// count) and the LAST receipt (final count); middle receipts only
+		// validate that they extend their predecessor. A receipt that is both
+		// first and last (a declared expansion's setup-only evidence) is
+		// checked against BOTH counts when they differ, and once when they are
+		// equal (no duplicated legacy message).
+		const isLast = receipt === declaredReceipts[declaredReceipts.length - 1];
+		const expectedCounts = isFirst
+			? isLast && expectedFinalStoreCount !== expectedInitialStoreCount
+				? [expectedInitialStoreCount, expectedFinalStoreCount]
+				: [expectedInitialStoreCount]
+			: isLast
+				? [expectedFinalStoreCount]
+				: [];
+		const stores = receipt.stores;
 		const storeIds = stores.map((store) => store.id);
-		if (expectedCount !== undefined && new Set(storeIds).size !== expectedCount) {
-			invalidReasons.push(
-				`${label} does not carry ${expectedCount === 2 ? 'two' : expectedCount} distinct store ids: [${storeIds.join(', ')}]`
-			);
+		for (const expectedCount of expectedCounts) {
+			if (stores.length !== expectedCount) {
+				invalidReasons.push(`${label} lists ${stores.length} store(s), expected ${expectedCount}`);
+			}
+			if (new Set(storeIds).size !== expectedCount) {
+				invalidReasons.push(
+					`${label} does not carry ${expectedCount === 2 ? 'two' : expectedCount} distinct store ids: [${storeIds.join(', ')}]`
+				);
+			}
 		}
 		if (previousReceipt) {
 			for (const earlier of previousReceipt.stores) {
@@ -1832,6 +1846,20 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			// opening lots; later appearances never reseed the bounds.
 			const firstAppearance = !birthDayByStore.has(storeReceipt.id);
 			if (firstAppearance) birthDayByStore.set(storeReceipt.id, receipt.day);
+			// A declared expansion's new store may FIRST appear only on the
+			// day-31 delayed opening: a day-30 opening receipt plus a no-op
+			// day-31 receipt must stay invalid, so the first appearance per
+			// store id is pinned, not the last receipt's day.
+			if (
+				firstAppearance &&
+				!isFirst &&
+				delayedDeclared &&
+				receipt.day !== HARBOR_DELAYED_OPEN_DAY
+			) {
+				invalidReasons.push(
+					`${label} opens new store ${storeReceipt.id} before the required day-${HARBOR_DELAYED_OPEN_DAY} delayed opening`
+				);
+			}
 			for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
 				// Exactly ONE opening lot per pinned (store, SKU): `find` would
 				// silently take the first of duplicate lots.
@@ -1909,10 +1937,15 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	let previousReport: DailyReport | undefined;
 	// Terminal cash reconciliation (design §4): founding cash − Σ direct
 	// receipt debits + Σ (operating + financing) over the reports, seeded at
-	// the post-setup close. Upgrade arms are exempt — their day-62 debit
+	// the post-setup close minus EVERY declared later receipt debit — an
+	// out-of-horizon receipt has no report boundary to subtract its debit
+	// at, yet the debit still left the founding cash. Whole-unit money makes
+	// the ordering irrelevant. Upgrade arms are exempt — their day-62 debit
 	// moves cash between reports, outside any report's stated flows — and
 	// keep the historical upgrade boundary checks instead.
-	let reconciliationCash = setup ? setup.cashAfter : null;
+	let reconciliationCash = setup
+		? setup.cashAfter - laterReceipts.reduce((total, receipt) => total + receipt.debit, 0)
+		: null;
 	const cashContinuityReasons: string[] = [];
 	for (const [index, report] of reports.entries()) {
 		if (report.day !== index + 1) reportsOrdered = false;
@@ -1928,11 +1961,10 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			// cashAfter = this close cashBefore). Upgrade arms keep their own
 			// day-61/62 boundary checks and never declare later receipts.
 			const boundaryReceipt = receiptBoundaryByDay.get(report.day);
-			// Terminal cash reconciliation accumulator (design §4), applied in
-			// the engine's own per-report order: a receipt's debit precedes its
-			// day's flows, then the close adds operating + financing.
+			// Terminal cash reconciliation accumulator (design §4): the declared
+			// receipt debits are already seeded out of the founding cash; each
+			// close adds its operating + financing flows.
 			if (reconciliationCash !== null) {
-				if (boundaryReceipt) reconciliationCash -= boundaryReceipt.debit;
 				reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
 			}
 			if (boundaryReceipt) {
@@ -2188,19 +2220,20 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		invalidReasons.push(...day1SnapshotReasons(setup, day1, expectedInitialStoreCount));
 		invalidReasons.push(...cashContinuityReasons);
 	}
-	// Declared later receipts pin the terminal state to the last receipt:
-	// the declared final store count, then matching ids, tiles, levels and
-	// ordered product ids. A declared initial→final expansion with no later
-	// receipt is already invalid above (no day-31 opening receipt), so its
-	// terminal count cannot slip through unvalidated. Single-receipt arms
-	// keep their historical day-one-to-final checks.
+	// The terminal store count is checked against the declared final count
+	// for EVERY arm — single-receipt arms included, and regardless of
+	// upgrade mode: the count moves no cash. Legacy arms declare
+	// initial === final, so their terminal count already equals it on valid
+	// runs. Declared later receipts additionally pin the terminal state to
+	// the last receipt: matching ids, tiles, levels and ordered product ids.
+	// Single-receipt arms keep their historical day-one-to-final checks.
+	if (result.game.stores.length !== expectedFinalStoreCount) {
+		invalidReasons.push(
+			`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
+		);
+	}
 	if (laterReceipts.length > 0) {
 		const lastReceipt = laterReceipts[laterReceipts.length - 1]!;
-		if (result.game.stores.length !== expectedFinalStoreCount) {
-			invalidReasons.push(
-				`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
-			);
-		}
 		for (const receiptStore of lastReceipt.stores) {
 			const store = result.game.stores.find((candidate) => candidate.id === receiptStore.id);
 			if (!store) {
