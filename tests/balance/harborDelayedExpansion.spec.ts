@@ -30,11 +30,14 @@ import {
 	openSecondHarborStore,
 	paidStockCoverageReasons,
 	runHarborDiagnosticArm,
+	runHarborSelfFundingArm,
 	setupSingleHarborStore,
 	solvencyFailures,
+	summarizeHarborArm,
 	summarizeHarborDiagnosticArm,
 	summarizeHarborHorizonArm,
 	type DelayedHarborStoreHook,
+	type HarborCompleteArm,
 	type HarborDiagnosticArmResult,
 	type SetupReceipt
 } from './harborSelfFunding';
@@ -701,5 +704,45 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 			`day-31 receipt does not carry 1 distinct store ids: [${day31Ids}]`
 		);
 		expect(evidence.invalidReasons).toContain('terminal state holds 2 store(s), expected 1');
+	});
+});
+
+describe('HPA-1102 legacy store-slicing reason-array regression', () => {
+	/** The real HPA-1147 treatment arm (memoized); every call hands out a fresh clone. */
+	let legacyTreatmentMemo: HarborCompleteArm | undefined;
+	function clonedLegacyTreatmentArm(): HarborCompleteArm {
+		legacyTreatmentMemo ??= (() => {
+			const result = runHarborSelfFundingArm(HARBOR_SEEDS[0]!, 'treatment');
+			if (result.status !== 'complete') {
+				throw new Error(`HPA-1147 treatment arm did not complete: ${result.reason}`);
+			}
+			return result;
+		})();
+		return structuredClone(legacyTreatmentMemo);
+	}
+
+	it('pins the exact legacy reason arrays for a treatment arm whose terminal store disappeared', () => {
+		// The store-slicing shape from earlier rounds: a real HPA-1147 treatment
+		// arm whose terminal `game.stores` is sliced to one store, summarized
+		// through BOTH legacy projections. Their reasons are parity-verified
+		// against the pre-horizon module (45e8fe4c): the terminal store-count
+		// check is scoped to declared expansions/later receipts, so a legacy
+		// single-receipt arm gains NO terminal-count reason — the disappeared
+		// store is reported through the historical productCatalogUnchanged and
+		// day-1 snapshot checks instead. Re-introducing the unconditional
+		// `terminal state holds …` reason fails this exact-array pin.
+		const sliced = clonedLegacyTreatmentArm();
+		sliced.game.stores = sliced.game.stores.slice(1);
+
+		const viaArm = summarizeHarborArm(sliced);
+		expect(viaArm.invalidReasons).toStrictEqual([]);
+		expect(viaArm.productCatalogUnchanged).toBe(false);
+
+		const viaDiagnostic = summarizeHarborDiagnosticArm(sliced, {
+			expectedStoreCount: 2,
+			expectUpgrade: true
+		});
+		expect(viaDiagnostic.invalidReasons).toStrictEqual([]);
+		expect(viaDiagnostic.productCatalogUnchanged).toBe(false);
 	});
 });
