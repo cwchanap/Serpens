@@ -8,7 +8,8 @@
  * reason plus the 30-close stop count only — no forced economic
  * verdict, no prefix replay. Task 2 adds the pure fixed-rule decision table
  * over synthetic slot summaries and one memoized live six-slot matrix whose
- * verdict must follow the fixed rule (GO or NO-GO, never asserted to be GO).
+ * verdict must equal an inline restatement of the fixed rule computed from
+ * the summaries alone (never pinned to a literal verdict).
  * Silent on success; every assertion reads native helpers, never a copied
  * formula.
  */
@@ -28,6 +29,7 @@ import {
 	summarizeDelayedExpansionMatrix,
 	type DelayedExpansionArm,
 	type DelayedExpansionArmEvidence,
+	type DelayedExpansionArmRun,
 	type DelayedExpansionSlotSummary,
 	type DelayedExpansionTrajectorySlot
 } from './harborDelayedExpansion';
@@ -906,65 +908,93 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		for (const arm of judged.arms) {
 			expect(arm.invalidReasons).toEqual([]);
 			expect(arm.failures).toEqual([]);
+			expect(arm.gateFailures).toEqual([]);
 			expect(arm.solvent).toBe(true);
+			if (arm.arm === 'delayed') {
+				expect(arm.openedAndStaffed).toBe(true);
+				expect(arm.incrementalIncomeDays61To90).toBeGreaterThan(0);
+				expect(arm.incrementalCashFlowDays61To90).toBeGreaterThan(0);
+			}
 		}
 		expect(exitCodeFor(judged.verdict)).toBe(0);
 	});
 
-	it.each([
+	/** The exact single solvency failure each case must produce — nothing else. */
+	type SolvencyCase = [
+		string,
+		(slot: DelayedExpansionTrajectorySlot, summaries: DelayedExpansionSlotSummary[]) => void,
+		(slot: DelayedExpansionTrajectorySlot) => string
+	];
+	it.each<SolvencyCase>([
 		[
 			'zero paid import units on one store/SKU',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot) => {
 				slot.evidence.paidStockSalesBounds[0]!.paidImportUnits = 0;
-			}
+			},
+			(slot) =>
+				`store ${slot.evidence.paidStockSalesBounds[0]!.storeId} ${slot.evidence.paidStockSalesBounds[0]!.productId} has no paid import receipts (paidImportUnits 0)`
 		],
 		[
 			'a zero paid-stock sales lower bound',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot) => {
 				slot.evidence.paidStockSalesBounds[0]!.lowerBound = 0;
-			}
+			},
+			(slot) =>
+				`store ${slot.evidence.paidStockSalesBounds[0]!.storeId} ${slot.evidence.paidStockSalesBounds[0]!.productId} paid-stock sales lower bound is 0`
 		],
 		[
 			'negative observable cash',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot) => {
 				slot.evidence.minObservableCash = -1;
-			}
+			},
+			() => 'negative observable cash: minimum -1'
 		],
 		[
 			'a missed scheduled installment',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot) => {
 				slot.evidence.missedPayments = 1;
-			}
+			},
+			() => '1 missed scheduled installment(s) since setup'
 		],
 		[
 			'terminal loan arrears',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot) => {
 				slot.evidence.terminalArrears = true;
-			}
+			},
+			() => 'terminal loan arrears'
 		],
 		[
 			'zero days 61-90 operating income',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot, summaries) => {
 				slot.evidence.operatingIncomeDays61To90 = 0;
-			}
+				// The one-store control goes negative so the incremental gate
+				// PASSES (0 − (−1) > 0) and only the solvency gate fails.
+				trajectorySlot(summaries, SECOND_SEED, 'one').evidence.operatingIncomeDays61To90 = -1;
+			},
+			() => 'days 61-90 operating income 0 is not positive'
 		],
 		[
 			'zero days 61-90 operating cash flow',
-			(slot: DelayedExpansionTrajectorySlot) => {
+			(slot, summaries) => {
 				slot.evidence.operatingCashFlowDays61To90 = 0;
-			}
+				trajectorySlot(summaries, SECOND_SEED, 'one').evidence.operatingCashFlowDays61To90 = -1;
+			},
+			() => 'days 61-90 operating cash flow 0 is not positive'
 		]
-	])('NO-GO when a delayed arm reports %s', (_label, mutate) => {
+	])('NO-GO when a delayed arm reports %s', (_label, mutate, expectedReason) => {
 		const summaries = validMatrix();
-		mutate(trajectorySlot(summaries, SECOND_SEED, 'delayed'));
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
+		mutate(slot, summaries);
 		const judged = judgeDelayedExpansionFromSummaries(summaries);
 		expect(judged.verdict).toBe('NO-GO');
 		expect(judged.invalid).toEqual([]);
 		const failed = judged.arms.find(
 			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
 		)!;
+		// Exactly the one broken solvency criterion — no gate or other failure.
 		expect(failed.solvent).toBe(false);
-		expect(failed.failures.length).toBeGreaterThan(0);
+		expect(failed.failures).toEqual([expectedReason(slot)]);
+		expect(failed.gateFailures).toEqual([]);
 		// The other seed's delayed arm still passes every gate.
 		expect(
 			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed')!.failures
@@ -984,7 +1014,11 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		const failed = judged.arms.find(
 			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
 		)!;
-		expect(failed.failures.some((reason) => reason.includes('incremental'))).toBe(true);
+		// Solvency alone passes; exactly the one incremental gate fails.
+		expect(failed.solvent).toBe(true);
+		expect(failed.failures).toEqual([]);
+		expect(failed.gateFailures).toHaveLength(1);
+		expect(failed.gateFailures[0]).toContain('incremental');
 	});
 
 	it('NO-GO when exactly one seed fails its delayed gates', () => {
@@ -995,9 +1029,14 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		expect(
 			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed')!.failures
 		).toEqual([]);
-		expect(
-			judged.arms.find((entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed')!.failures
-		).toHaveLength(2); // the days 61-90 OCF gate plus the now-negative incremental OCF
+		const failed = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		)!;
+		// The solvency OCF gate and the incremental OCF gate are separate lists.
+		expect(failed.failures).toEqual(['days 61-90 operating cash flow 0 is not positive']);
+		expect(failed.gateFailures).toEqual([
+			'incremental days 61-90 operating cash flow vs the one-store control -2,000 is not positive'
+		]);
 	});
 
 	it('NO-GO on a recognized policy-failure slot, carrying its reason without economics', () => {
@@ -1122,10 +1161,40 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		const failed = judged.arms.find(
 			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
 		)!;
-		expect(failed.solvent).toBe(false);
-		expect(failed.failures.some((reason) => reason.includes('day-31'))).toBe(true);
-		// No other gate broke: the economic failure list has exactly the staffing reason.
-		expect(failed.failures).toHaveLength(1);
+		// Solvency passes; only the staffing prerequisite gate fails.
+		expect(failed.solvent).toBe(true);
+		expect(failed.failures).toEqual([]);
+		expect(failed.openedAndStaffed).toBe(false);
+		expect(failed.gateFailures).toHaveLength(1);
+		expect(failed.gateFailures[0]).toContain('day-31');
+	});
+});
+
+/**
+ * No-hook summarizer path (decision-table-free): a delayed run with no hook
+ * and an invalid runner result summarizes as that runner reason — never a
+ * throw — and the judge returns INVALID through the normal path.
+ */
+describe('HPA-1102 delayed run without a day-31 hook', () => {
+	it('summarizes an invalid no-hook delayed run with its own reason and judges INVALID', () => {
+		const reason = 'no legal expansion candidate in any opened retail city';
+		const runs: DelayedExpansionArmRun[] = [
+			{
+				seed: SECOND_SEED,
+				arm: 'delayed',
+				result: {
+					status: 'invalid',
+					seed: SECOND_SEED,
+					arm: 'delayed',
+					reason,
+					reportsAtFailure: 0
+				}
+			}
+		];
+		const summaries = summarizeDelayedExpansionMatrix(runs);
+		expect(summaries).toEqual([{ status: 'invalid', seed: SECOND_SEED, arm: 'delayed', reason }]);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
 	});
 });
 
@@ -1251,11 +1320,65 @@ describe('HPA-1102 native six-slot delayed-expansion matrix (memoized)', () => {
 			}
 		}
 
-		// The verdict follows the fixed rule: GO or NO-GO (both valid results,
-		// exit 0); an INVALID verdict would exit nonzero and is never accepted
-		// here. The literal verdict is deliberately not pinned.
-		expect(['GO', 'NO-GO']).toContain(judged.verdict);
-		expect(exitCodeFor(judged.verdict)).toBe(0);
+		// The verdict must follow the fixed rule (spec §5), restated inline over
+		// the summaries alone — a judge returning any valid verdict
+		// unconditionally would fail here. Solvency is recomputed from the
+		// evidence, not read from the judgment; INVALID keeps precedence.
+		let anyInvalid = false;
+		let anyNoGo = false;
+		for (const summary of summaries) {
+			if (summary.status === 'invalid') {
+				anyInvalid = true;
+				continue;
+			}
+			if (summary.outcome === 'policy-failure') {
+				anyNoGo = true;
+				continue;
+			}
+			if (summary.arm !== 'delayed') continue;
+			const evidence = summary.evidence;
+			const solventInline =
+				evidence.paidStockSalesBounds.every(
+					(row) => row.paidImportUnits > 0 && row.lowerBound > 0
+				) &&
+				evidence.minObservableCash >= 0 &&
+				evidence.missedPayments === 0 &&
+				!evidence.terminalArrears &&
+				evidence.operatingIncomeDays61To90 > 0 &&
+				evidence.operatingCashFlowDays61To90 > 0;
+			const opening = summary.receipts.at(-1)!;
+			const openedAndStaffedInline =
+				opening.stores.length === 2 &&
+				opening.stores.every(
+					(store) => store.shortage.manager === 0 && store.shortage.general === 0
+				);
+			const control = summaries.find((entry) => entry.seed === summary.seed && entry.arm === 'one');
+			const controlEvidence =
+				control && control.status === 'complete' && control.outcome === 'trajectory'
+					? control.evidence
+					: undefined;
+			const armJudgment = judged.arms.find(
+				(entry) => entry.seed === summary.seed && entry.arm === summary.arm
+			)!;
+			expect(armJudgment.solvent).toBe(solventInline);
+			expect(armJudgment.openedAndStaffed).toBe(openedAndStaffedInline);
+			if (
+				!solventInline ||
+				!openedAndStaffedInline ||
+				!controlEvidence ||
+				evidence.operatingIncomeDays61To90 - controlEvidence.operatingIncomeDays61To90 <= 0 ||
+				evidence.operatingCashFlowDays61To90 - controlEvidence.operatingCashFlowDays61To90 <= 0
+			) {
+				anyNoGo = true;
+			}
+		}
+		const expectedVerdict: 'GO' | 'NO-GO' | 'INVALID' = anyInvalid
+			? 'INVALID'
+			: anyNoGo
+				? 'NO-GO'
+				: 'GO';
+		expect(judged.verdict).toBe(expectedVerdict);
+		expect(exitCodeFor(judged.verdict)).toBe(expectedVerdict === 'INVALID' ? 1 : 0);
 		expect(exitCodeFor('INVALID')).toBe(1);
 		expect(judged.arms).toHaveLength(6);
 	});
