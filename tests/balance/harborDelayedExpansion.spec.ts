@@ -42,6 +42,7 @@ import {
 	createDelayedHarborStoreHook,
 	exitCodeFor,
 	formatMoney,
+	harborFoundingIdentity,
 	harborTargetFor,
 	markdownTableCell,
 	openHarborStoreOnTile,
@@ -1342,6 +1343,85 @@ describe('HPA-1102 runner-invalid delayed runs and cross-arm isolation', () => {
 		expect(judged.verdict).toBe('INVALID');
 		// The demoted slot is no longer an accounted policy failure.
 		expect(judged.policyFailures).toEqual([]);
+	});
+
+	it('overrides an earlier founding mismatch on the immediate slot with the policy-stop tile reason', () => {
+		const runs = realDelayedMatrix();
+		const baseline = summarizeDelayedExpansionMatrix(runs);
+		const { foundingTileId, immediateSecondTileId } = realFirstSeedTiles();
+		// Fault (i): off-by-$1 founding cash on the one-store arm — the seed's
+		// founding-identity check fires FIRST and flags one + immediate.
+		const originalOne = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'one')!;
+		const mutatedOne = structuredClone(originalOne);
+		expect(mutatedOne.result.status).toBe('complete');
+		if (mutatedOne.result.status !== 'complete') return;
+		mutatedOne.result.setup.debit += 1;
+		const immediateResult = runs.find(
+			(run) => run.seed === FIRST_SEED && run.arm === 'immediate'
+		)!.result;
+		expect(immediateResult.status).toBe('complete');
+		if (immediateResult.status !== 'complete') return;
+		const foundingReason = `founding identity does not match across the seed's completed arms: founding cash ${formatMoney(harborFoundingIdentity(immediateResult.setup).foundingCash)} does not match ${formatMoney(harborFoundingIdentity(mutatedOne.result.setup).foundingCash)}`;
+		// Fault (ii): a recognized policy stop whose pinned tile differs from
+		// the immediate arm's second-store tile — the tile check fires SECOND.
+		const policyFailureReason = `day-31 openStore on tile ${immediateSecondTileId} was rejected by policy: {}`;
+		const forgedDelayed: DelayedExpansionArmRun = {
+			seed: FIRST_SEED,
+			arm: 'delayed',
+			result: {
+				status: 'invalid',
+				seed: FIRST_SEED,
+				arm: 'delayed',
+				reason: policyFailureReason,
+				reportsAtFailure: 30
+			},
+			hook: { tileId: foundingTileId, onDay: (state) => state, policyFailureReason }
+		};
+		const summaries = summarizeDelayedExpansionMatrix(
+			runs.map((run) =>
+				run.seed !== FIRST_SEED
+					? run
+					: run.arm === 'one'
+						? mutatedOne
+						: run.arm === 'delayed'
+							? forgedDelayed
+							: run
+			)
+		);
+		const tileReason = `immediate arm second-store tile ${immediateSecondTileId} does not match the delayed arm's pinned tile ${foundingTileId}`;
+		// The one-store slot keeps the founding-identity defect visible.
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'one')).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'one',
+			reason: foundingReason
+		});
+		// The immediate slot's tile reason OVERRIDES the earlier founding reason:
+		// both members of the policy-stop pair carry the same reason.
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'immediate')).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'immediate',
+			reason: tileReason
+		});
+		// The delayed slot is invalid with the same tile reason — no accounted
+		// policy-failure slot remains.
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'delayed')).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'delayed',
+			reason: tileReason
+		});
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.policyFailures).toEqual([]);
+		// The other seed's slots are untouched.
+		for (const slot of baseline) {
+			if (slot.seed === FIRST_SEED) continue;
+			expect(
+				summaries.find((candidate) => candidate.seed === slot.seed && candidate.arm === slot.arm)
+			).toEqual(slot);
+		}
 	});
 
 	it('keeps a recognized policy stop on the pinned tile an accounted NO-GO slot', () => {
