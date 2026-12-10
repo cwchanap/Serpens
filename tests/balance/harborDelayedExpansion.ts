@@ -424,7 +424,8 @@ function isCrossArmParticipant(
  * the pinned-tile comparison against the immediate arm only, because a
  * stopped delayed arm records its pinned tile — and a tile mismatch demotes
  * it from the accounted policy-failure slot to a cross-arm INVALID shared
- * with the immediate slot. Every other runner-invalid delayed run keeps its
+ * with the immediate slot, overriding any earlier cross-arm reason there.
+ * Every other runner-invalid delayed run keeps its
  * own reason and participates in no cross-arm check.
  */
 function isRecognizedPolicyStop(run: DelayedExpansionArmRun): run is DelayedExpansionArmRun & {
@@ -524,8 +525,11 @@ export type DelayedExpansionArmRunResult =
  * immediate arm's second-store tile equals the delayed hook's pinned tile
  * whenever the delayed side is a completed trajectory or a recognized
  * policy stop. A cross-arm mismatch invalidates the affected slots; the
- * first recorded reason per slot wins; everything else stays an invalid
- * summary with its own reason.
+ * first recorded reason per slot wins — except that a recognized-policy-stop
+ * tile mismatch OVERRIDES any earlier cross-arm reason on the immediate slot
+ * so both members of the pair carry the tile reason (the one-store slot
+ * keeps its founding reason; both defects stay visible); everything else
+ * stays an invalid summary with its own reason.
  */
 export function summarizeDelayedExpansionMatrix(
 	runs: readonly DelayedExpansionArmRun[]
@@ -568,7 +572,10 @@ export function summarizeDelayedExpansionMatrix(
 		// the delayed hook — checked whenever the immediate arm completed and
 		// the delayed run is a completed trajectory or a recognized day-30
 		// policy stop; any other runner-invalid delayed run keeps its own
-		// reason and never contaminates the immediate slot.
+		// reason and never contaminates the immediate slot. A policy-stop
+		// mismatch OVERRIDES any earlier cross-arm reason on the immediate
+		// slot so the pair shares one reason (ruling: both defects stay
+		// visible — the one-store slot keeps its founding reason).
 		if (
 			immediate?.result.status === 'complete' &&
 			delayed?.hook !== undefined &&
@@ -576,10 +583,13 @@ export function summarizeDelayedExpansionMatrix(
 		) {
 			const secondStore = immediate.result.setup.stores[1];
 			if (!secondStore || secondStore.tileId !== delayed.hook.tileId) {
-				flagSlots(
-					['immediate', 'delayed'],
-					`immediate arm second-store tile ${secondStore?.tileId ?? 'none'} does not match the delayed arm's pinned tile ${delayed.hook.tileId}`
-				);
+				const tileReason = `immediate arm second-store tile ${secondStore?.tileId ?? 'none'} does not match the delayed arm's pinned tile ${delayed.hook.tileId}`;
+				if (isRecognizedPolicyStop(delayed)) {
+					crossArmReasons.set(slotKey(seed, 'immediate'), tileReason);
+					flagSlots(['delayed'], tileReason);
+				} else {
+					flagSlots(['immediate', 'delayed'], tileReason);
+				}
 			}
 		}
 		// (c) The one and delayed arms are the same experiment until close 30:
