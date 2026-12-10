@@ -6,9 +6,10 @@
  * wrapper immediately after close 30 through the shared day-31 hook. The
  * module holds the frozen protocol choices, the pure GO/NO-GO/INVALID verdict
  * layer over per-slot summaries, the thin native runner + horizon summarizer
- * wired to the shared Harbor core, and the minimal CLI entrypoint (verdict
- * line + exit code; the evidence table/deltas renderer is HPA-1102 Task 3).
- * Importing this module runs nothing and prints nothing.
+ * wired to the shared Harbor core, and the CLI entrypoint (verdict line,
+ * deterministic per-slot evidence table, per-seed delayed-minus-control
+ * deltas; INVALID reasons to stderr). Importing this module runs nothing and
+ * prints nothing.
  *
  * Fixed decision (design §5, frozen before any live run): a valid completed
  * arm is SOLVENT iff paid imports and conservative paid-stock sales lower
@@ -35,8 +36,10 @@ import {
 	exitCodeFor,
 	foundingIdentityReasons,
 	formatMoney,
+	formatMoneyOrNull,
 	formatSignedDelta,
 	harborFoundingIdentity,
+	markdownTableCell,
 	openSecondHarborStore,
 	paidStockCoverageReasons,
 	runHarborDiagnosticArm,
@@ -703,20 +706,318 @@ function summarizeDelayedExpansionArm(
 	};
 }
 
+/** Deterministic evidence-table columns (spec §4 output list); the Task-4 transcript freezes them. */
+const DELAYED_EXPANSION_TABLE_HEADER = [
+	'seed',
+	'arm',
+	'arm verdict',
+	'direct debits',
+	'cash 7',
+	'cash 30',
+	'cash 60',
+	'cash 63',
+	'cash 90',
+	'cash 93',
+	'min cash',
+	'paid-stock bounds (store×sku: lower bound)',
+	'paid-stock coverage',
+	'payroll 30',
+	'payroll 60',
+	'payroll 90',
+	'missed (Δ since setup)',
+	'on-time/scheduled (lifetime)',
+	'terminal arrears',
+	'new borrow/refi',
+	'op income 31-60',
+	'op cash flow 31-60',
+	'op income 61-90',
+	'op cash flow 61-90',
+	'total OCF',
+	'total financing',
+	'debt-adj cash 93',
+	'reason'
+] as const;
+
+function findSummary(
+	summaries: readonly DelayedExpansionArmRunResult[],
+	seed: number,
+	arm: DelayedExpansionArm
+): DelayedExpansionArmRunResult | undefined {
+	return summaries.find((summary) => summary.seed === seed && summary.arm === arm);
+}
+
+function nonEmptyReason(value: unknown): value is string {
+	return typeof value === 'string' && value.trim().length > 0;
+}
+
+function fallbackSlotReason(seed: number, arm: DelayedExpansionArm): string {
+	return `invalid matrix slot: seed ${seed} arm ${arm}`;
+}
+
+/** A slot's INVALID reason: its own summary reason, else the judged one, else a deterministic fallback. */
+function slotInvalidReason(
+	judged: DelayedExpansionJudgment,
+	summaries: readonly DelayedExpansionArmRunResult[],
+	seed: number,
+	arm: DelayedExpansionArm
+): string {
+	const summary = findSummary(summaries, seed, arm);
+	const summaryReason = summary?.status === 'invalid' ? (summary.reason as unknown) : undefined;
+	if (nonEmptyReason(summaryReason)) return summaryReason;
+	const judgedReason = judged.invalid.find(
+		(entry) => entry.seed === seed && entry.arm === arm
+	)?.reason;
+	if (nonEmptyReason(judgedReason)) return judgedReason;
+	return summary?.status === 'invalid' ? fallbackSlotReason(seed, arm) : 'unjudged slot';
+}
+
+/** A policy-failure or INVALID slot row: no numeric evidence, only seed/arm/status/reason. */
+function stoppedRowCells(
+	seed: number,
+	arm: DelayedExpansionArm,
+	verdictCell: string,
+	reason: string
+): string[] {
+	return [
+		String(seed),
+		arm,
+		verdictCell,
+		...Array<string>(DELAYED_EXPANSION_TABLE_HEADER.length - 4).fill('—'),
+		reason
+	];
+}
+
+/** Paid-stock coverage display: distinct bound stores vs the slot's expected stores, plus the SKU count. */
+function paidStockCoverageCell(
+	evidence: Pick<HorizonArmEvidence, 'paidStockSalesBounds'>,
+	expectedStoreIds: readonly string[]
+): string {
+	const stores = new Set(evidence.paidStockSalesBounds.map((bound) => bound.storeId));
+	const skus = new Set(evidence.paidStockSalesBounds.map((bound) => bound.productId));
+	return `${stores.size}/${expectedStoreIds.length} stores × ${skus.size} skus`;
+}
+
 /**
- * CLI entrypoint: run the fixed six-slot matrix, summarize it, judge it by
- * the fixed rule and print the verdict line only (the evidence table and
- * numeric deltas are HPA-1102 Task 3). Exit code via `exitCodeFor`; INVALID
- * reasons go to stderr. The summaries parameter is the spec seam; direct CLI
- * execution runs and summarizes the real fixed matrix.
+ * Deterministic Markdown evidence table: one row per pinned slot in protocol
+ * order, every displayed value read from the slot summary and judgment (no
+ * report re-summing). A valid non-solvent trajectory shows its solvency
+ * failures (plus the delayed arm's gate failures); a policy-failure slot row
+ * shows `policy-failure` with only `—` cells and its native reason; an
+ * invalid slot row shows INVALID with its own reason. Payrolls are reported
+ * actual-only; no annual payback is claimed anywhere.
+ */
+export function formatDelayedExpansionTable(
+	judged: DelayedExpansionJudgment,
+	summaries: readonly DelayedExpansionArmRunResult[]
+): string {
+	const header = [...DELAYED_EXPANSION_TABLE_HEADER];
+	const rows: string[][] = [header, header.map(() => '---')];
+	for (const { seed, arm } of DELAYED_EXPANSION_SLOTS) {
+		const summary = findSummary(summaries, seed, arm);
+		const judgedArm = judged.arms.find((entry) => entry.seed === seed && entry.arm === arm);
+		if (!summary || !judgedArm) {
+			rows.push(
+				stoppedRowCells(seed, arm, 'INVALID', slotInvalidReason(judged, summaries, seed, arm))
+			);
+			continue;
+		}
+		if (summary.status === 'complete' && summary.outcome === 'policy-failure') {
+			rows.push(stoppedRowCells(seed, arm, 'policy-failure', summary.reason));
+			continue;
+		}
+		if (summary.status === 'invalid') {
+			rows.push(
+				stoppedRowCells(seed, arm, 'INVALID', slotInvalidReason(judged, summaries, seed, arm))
+			);
+			continue;
+		}
+		// Runtime presence guard: only a forged summary can lack evidence.
+		const evidence = summary.evidence as HorizonArmEvidence | undefined;
+		if (!evidence) {
+			rows.push(
+				stoppedRowCells(seed, arm, 'INVALID', slotInvalidReason(judged, summaries, seed, arm))
+			);
+			continue;
+		}
+		const reason =
+			judgedArm.invalidReasons.length > 0
+				? judgedArm.invalidReasons.join('; ')
+				: [...judgedArm.failures, ...judgedArm.gateFailures].join('; ');
+		rows.push([
+			String(seed),
+			arm,
+			judgedArm.invalidReasons.length > 0
+				? 'INVALID'
+				: judgedArm.solvent
+					? 'SOLVENT'
+					: 'non-solvent',
+			formatMoney(summary.directDebit),
+			formatMoneyOrNull(evidence.cashAt[7]),
+			formatMoneyOrNull(evidence.cashAt[30]),
+			formatMoneyOrNull(evidence.cashAt[60]),
+			formatMoneyOrNull(evidence.cashAt[63]),
+			formatMoneyOrNull(evidence.cashAt[90]),
+			formatMoneyOrNull(evidence.cashAt[93]),
+			formatMoney(evidence.minObservableCash),
+			evidence.paidStockSalesBounds
+				.map((bound) => `${bound.storeId}×${bound.productId}: ${formatMoney(bound.lowerBound)}`)
+				.join('; '),
+			paidStockCoverageCell(evidence, summary.expectedStoreIds),
+			formatMoneyOrNull(evidence.payrollAt[30]),
+			formatMoneyOrNull(evidence.payrollAt[60]),
+			formatMoneyOrNull(evidence.payrollAt[90]),
+			String(evidence.missedPayments),
+			`${evidence.onTimePaymentsAtEnd}/${evidence.scheduledPaymentsAtEnd}`,
+			evidence.terminalArrears ? 'YES' : 'no',
+			`${formatMoney(evidence.newPrincipalBorrowed)}/${formatMoney(evidence.refinancedPrincipal)}`,
+			formatMoney(evidence.operatingIncomeDays31To60),
+			formatMoney(evidence.operatingCashFlowDays31To60),
+			formatMoney(evidence.operatingIncomeDays61To90),
+			formatMoney(evidence.operatingCashFlowDays61To90),
+			formatMoney(evidence.totalOperatingCashFlow),
+			formatMoney(evidence.totalFinancingCashFlow),
+			formatMoneyOrNull(evidence.debtAdjustedCashAtHorizon),
+			reason
+		]);
+	}
+	return rows.map((row) => `| ${row.map(markdownTableCell).join(' | ')} |`).join('\n');
+}
+
+interface DelayedExpansionNumericDeltas {
+	operatingIncomeDays61To90: number;
+	operatingCashFlowDays61To90: number;
+	totalDirectDebits: number;
+	totalOperatingCashFlow: number;
+	totalFinancingCashFlow: number;
+	cashAt93: number | null;
+	debtAdjustedCashAtHorizon: number | null;
+}
+
+/**
+ * Per-seed delayed-minus-baseline differences from the slot summaries only
+ * (no report slicing). Available only when BOTH members are valid completed
+ * trajectories; a stopped or invalid member yields its blocking reason.
+ */
+function delayedExpansionPairDeltas(
+	judged: DelayedExpansionJudgment,
+	summaries: readonly DelayedExpansionArmRunResult[],
+	seed: number,
+	baselineArm: Exclude<DelayedExpansionArm, 'delayed'>
+): { deltas: DelayedExpansionNumericDeltas } | { unavailable: string } {
+	const complete: Partial<Record<DelayedExpansionArm, DelayedExpansionArmRunComplete>> = {};
+	for (const arm of ['delayed', baselineArm] as const) {
+		const role = ARM_ROLES[arm];
+		const summary = findSummary(summaries, seed, arm);
+		const judgedArm = judged.arms.find((entry) => entry.seed === seed && entry.arm === arm);
+		if (!summary) return { unavailable: `${role} arm missing` };
+		if (summary.status === 'invalid') {
+			return { unavailable: `${role} arm ${slotInvalidReason(judged, summaries, seed, arm)}` };
+		}
+		if (summary.outcome === 'policy-failure') {
+			return {
+				unavailable: `${role} arm stopped at a day-31 policy failure: ${summary.reason}`
+			};
+		}
+		if (!judgedArm || judgedArm.invalidReasons.length > 0) {
+			return {
+				unavailable: `${role} arm INVALID${judgedArm ? `: ${judgedArm.invalidReasons.join('; ')}` : ''}`
+			};
+		}
+		complete[arm] = summary;
+	}
+	const delayedRun = complete.delayed!;
+	const baselineRun = complete[baselineArm]!;
+	const delayedEvidence = delayedRun.evidence;
+	const baselineEvidence = baselineRun.evidence;
+	const delayedCash = delayedEvidence.cashAt[93];
+	const baselineCash = baselineEvidence.cashAt[93];
+	const delayedDebt = delayedEvidence.debtAdjustedCashAtHorizon;
+	const baselineDebt = baselineEvidence.debtAdjustedCashAtHorizon;
+	return {
+		deltas: {
+			operatingIncomeDays61To90:
+				delayedEvidence.operatingIncomeDays61To90 - baselineEvidence.operatingIncomeDays61To90,
+			operatingCashFlowDays61To90:
+				delayedEvidence.operatingCashFlowDays61To90 - baselineEvidence.operatingCashFlowDays61To90,
+			totalDirectDebits: delayedRun.directDebit - baselineRun.directDebit,
+			totalOperatingCashFlow:
+				delayedEvidence.totalOperatingCashFlow - baselineEvidence.totalOperatingCashFlow,
+			totalFinancingCashFlow:
+				delayedEvidence.totalFinancingCashFlow - baselineEvidence.totalFinancingCashFlow,
+			cashAt93: delayedCash === null || baselineCash === null ? null : delayedCash - baselineCash,
+			debtAdjustedCashAtHorizon:
+				delayedDebt === null || baselineDebt === null ? null : delayedDebt - baselineDebt
+		}
+	};
+}
+
+/**
+ * Per-seed numeric delayed deltas against both same-seed controls, from the
+ * shared summary fields only. The final line of an available pair shows the
+ * cash composition `cash 93 Δ = −direct debits Δ + total OCF Δ + financing Δ`
+ * for interpretation; it is not a verdict or gate, and no payback label is
+ * claimed. Pairs with a stopped or invalid member print one
+ * `unavailable: <reason>` line naming the blocking arm.
+ */
+export function formatDelayedExpansionDeltas(
+	judged: DelayedExpansionJudgment,
+	summaries: readonly DelayedExpansionArmRunResult[]
+): string {
+	const lines: string[] = [];
+	for (const seed of HARBOR_SEEDS) {
+		for (const baselineArm of ['one', 'immediate'] as const) {
+			lines.push(`delayed deltas seed ${seed} (delayed − ${baselineArm})`);
+			const result = delayedExpansionPairDeltas(judged, summaries, seed, baselineArm);
+			if ('unavailable' in result) {
+				lines.push(`  unavailable: ${result.unavailable}`);
+				continue;
+			}
+			const deltas = result.deltas;
+			lines.push(
+				`  operating income days 61-90: ${formatSignedDelta(deltas.operatingIncomeDays61To90)}`
+			);
+			lines.push(
+				`  operating cash flow days 61-90: ${formatSignedDelta(deltas.operatingCashFlowDays61To90)}`
+			);
+			lines.push(`  actual direct debits: ${formatSignedDelta(deltas.totalDirectDebits)}`);
+			lines.push(
+				`  total operating cash flow: ${formatSignedDelta(deltas.totalOperatingCashFlow)}`
+			);
+			lines.push(
+				`  total financing cash flow: ${formatSignedDelta(deltas.totalFinancingCashFlow)}`
+			);
+			lines.push(
+				`  cash 93: ${deltas.cashAt93 === null ? '—' : formatSignedDelta(deltas.cashAt93)}`
+			);
+			lines.push(
+				`  debt-adjusted cash 93: ${deltas.debtAdjustedCashAtHorizon === null ? '—' : formatSignedDelta(deltas.debtAdjustedCashAtHorizon)}`
+			);
+			if (deltas.cashAt93 !== null) {
+				lines.push(
+					`  cash 93 = −direct debits Δ + total OCF Δ + financing Δ: (${formatSignedDelta(-deltas.totalDirectDebits)}) + (${formatSignedDelta(deltas.totalOperatingCashFlow)}) + (${formatSignedDelta(deltas.totalFinancingCashFlow)}) = (${formatSignedDelta(deltas.cashAt93)})`
+				);
+			}
+		}
+	}
+	return lines.join('\n');
+}
+
+/**
+ * CLI entrypoint: judge the pinned runs, print the verdict line, the
+ * deterministic per-slot evidence table and the per-seed delayed deltas.
+ * Exit code via `exitCodeFor`; INVALID reasons go to stderr. The summaries
+ * parameter is the spec seam; direct CLI execution runs and summarizes the
+ * real fixed matrix.
  */
 export function main(
-	summaries: readonly DelayedExpansionSlotSummary[] = summarizeDelayedExpansionMatrix(
+	summaries: readonly DelayedExpansionArmRunResult[] = summarizeDelayedExpansionMatrix(
 		runDelayedExpansionMatrix()
 	)
 ): number {
 	const judged = judgeDelayedExpansionFromSummaries(summaries);
 	console.log(`verdict: ${judged.verdict}`);
+	console.log(formatDelayedExpansionTable(judged, summaries));
+	console.log(formatDelayedExpansionDeltas(judged, summaries));
 	if (judged.verdict === 'INVALID') {
 		for (const entry of judged.invalid) {
 			console.error(

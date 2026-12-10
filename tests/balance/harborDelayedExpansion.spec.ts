@@ -13,7 +13,7 @@
  * Silent on success; every assertion reads native helpers, never a copied
  * formula.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getTileById } from '$lib/game/city';
 import { getTotalAmountDue } from '$lib/game/finance';
 import { getExpansionSetupCost } from '$lib/game/state';
@@ -24,12 +24,17 @@ import {
 	DELAYED_EXPANSION_DAYS,
 	DELAYED_EXPANSION_OPEN_DAY,
 	DELAYED_EXPANSION_SLOTS,
+	formatDelayedExpansionDeltas,
+	formatDelayedExpansionTable,
 	judgeDelayedExpansionFromSummaries,
+	main,
 	runDelayedExpansionMatrix,
 	summarizeDelayedExpansionMatrix,
 	type DelayedExpansionArm,
 	type DelayedExpansionArmEvidence,
 	type DelayedExpansionArmRun,
+	type DelayedExpansionArmRunComplete,
+	type DelayedExpansionArmRunResult,
 	type DelayedExpansionSlotSummary,
 	type DelayedExpansionTrajectorySlot
 } from './harborDelayedExpansion';
@@ -58,6 +63,7 @@ import {
 	type DelayedHarborStoreHook,
 	type HarborCompleteArm,
 	type HarborDiagnosticArmResult,
+	type HorizonArmEvidence,
 	type SetupReceipt
 } from './harborSelfFunding';
 
@@ -1462,6 +1468,440 @@ describe('HPA-1102 runner-invalid delayed runs and cross-arm isolation', () => {
 		expect(judged.policyFailures).toEqual([
 			{ seed: FIRST_SEED, arm: 'delayed', reason: policyFailureReason }
 		]);
+	});
+});
+
+/* --- HPA-1102 output fixtures: full horizon evidence, deterministic numbers --- */
+
+/** Full horizon evidence (the narrow fixture's fields plus every display-only field the table reads). */
+function horizonEvidenceFixture(
+	storeIds: readonly string[],
+	overrides: Partial<HorizonArmEvidence> = {}
+): HorizonArmEvidence {
+	const base: HorizonArmEvidence = {
+		paidStockSalesBounds: storeIds.flatMap((storeId) =>
+			HARBOR_TARGET_PRODUCT_IDS.map((productId) => ({
+				storeId,
+				productId,
+				paidImportUnits: 10,
+				paidImportSpend: 120,
+				openingFreeUnits: 2,
+				otherFreeUnits: 0,
+				cumulativeSold: 8,
+				lowerBound: 6
+			}))
+		),
+		payrollAt: { 30: 11_000, 60: 11_000, 90: 11_000 },
+		expectedPayroll: 11_000,
+		minObservableCash: 5_000,
+		missedPayments: 0,
+		terminalArrears: false,
+		reportsComplete: true,
+		newPrincipalBorrowed: 0,
+		refinancedPrincipal: 0,
+		unexpectedSkus: [],
+		productCatalogUnchanged: true,
+		unexpectedFreeReceipts: 0,
+		invalidReasons: [],
+		upgrade: undefined,
+		cashAt: { 7: 8_000, 30: 6_500, 60: 4_000, 62: 3_900, 63: 3_800, 90: 3_700, 93: null },
+		operatingIncomeDays31To60: 2_500,
+		operatingCashFlowDays31To60: 2_000,
+		operatingIncomeDays61To90: 3_000,
+		operatingCashFlowDays61To90: 2_000,
+		totalOperatingCashFlow: 6_000,
+		totalFinancingCashFlow: -1_000,
+		totalImportSpend: 240,
+		firstPaidOrder: null,
+		scheduledPayments: 2,
+		onTimePayments: 2,
+		scheduledPaymentsAtEnd: 3,
+		onTimePaymentsAtEnd: 3,
+		debtAdjustedCashAt63: 3_000,
+		debtAdjustedCashAtHorizon: null,
+		totalDirectDebits: 0
+	};
+	return { ...base, ...overrides };
+}
+
+/**
+ * One fully valid trajectory slot with arm-level display numbers. Each seed's
+ * delayed-vs-baseline cash composition identity holds exactly
+ * (cash 93 Δ = −direct debits Δ + total OCF Δ + financing Δ) so the
+ * interpretation line is meaningful in the frozen transcript.
+ */
+function horizonSlotFixture(
+	seed: number,
+	arm: DelayedExpansionArm
+): DelayedExpansionArmRunComplete {
+	const foundingId = `store-${seed}-founding`;
+	const secondId = `store-${seed}-second`;
+	if (arm === 'delayed') {
+		const firstSeed = seed === FIRST_SEED;
+		const directDebit = firstSeed ? 22_000 : 22_500;
+		return {
+			status: 'complete',
+			outcome: 'trajectory',
+			seed,
+			arm,
+			expectedStoreIds: [foundingId, secondId],
+			receipts: [
+				receiptFixture(1, [foundingId]),
+				receiptFixture(DELAYED_EXPANSION_OPEN_DAY, [foundingId, secondId])
+			],
+			evidence: horizonEvidenceFixture([foundingId, secondId], {
+				operatingIncomeDays61To90: firstSeed ? 4_000 : 4_500,
+				operatingCashFlowDays61To90: firstSeed ? 3_000 : 3_600,
+				totalOperatingCashFlow: firstSeed ? 10_000 : 10_500,
+				totalFinancingCashFlow: firstSeed ? -1_200 : -1_150,
+				totalDirectDebits: directDebit,
+				cashAt: {
+					7: 8_000,
+					30: 6_500,
+					60: 4_000,
+					62: 3_900,
+					63: 3_800,
+					90: 3_700,
+					93: firstSeed ? 13_800 : 13_850
+				},
+				debtAdjustedCashAtHorizon: firstSeed ? 13_000 : 13_050
+			}),
+			directDebit,
+			tileId: `tile-${secondId}`
+		};
+	}
+	if (arm === 'immediate') {
+		return {
+			status: 'complete',
+			outcome: 'trajectory',
+			seed,
+			arm,
+			expectedStoreIds: [foundingId, secondId],
+			receipts: [receiptFixture(1, [foundingId, secondId])],
+			evidence: horizonEvidenceFixture([foundingId, secondId], {
+				operatingIncomeDays61To90: 3_500,
+				operatingCashFlowDays61To90: 2_500,
+				totalOperatingCashFlow: 9_000,
+				totalFinancingCashFlow: -1_100,
+				totalDirectDebits: 20_000,
+				cashAt: { 7: 8_000, 30: 6_500, 60: 4_000, 62: 3_900, 63: 3_800, 90: 3_700, 93: 14_900 },
+				debtAdjustedCashAtHorizon: 14_400
+			}),
+			directDebit: 20_000
+		};
+	}
+	return {
+		status: 'complete',
+		outcome: 'trajectory',
+		seed,
+		arm,
+		expectedStoreIds: [foundingId],
+		receipts: [receiptFixture(1, [foundingId])],
+		evidence: horizonEvidenceFixture([foundingId], {
+			cashAt: { 7: 8_000, 30: 6_500, 60: 4_000, 62: 3_900, 63: 3_800, 90: 3_700, 93: 32_000 },
+			debtAdjustedCashAtHorizon: 31_000
+		}),
+		directDebit: 0
+	};
+}
+
+function horizonValidMatrix(): DelayedExpansionArmRunComplete[] {
+	return DELAYED_EXPANSION_SLOTS.map(({ seed, arm }) => horizonSlotFixture(seed, arm));
+}
+
+const FIRST_SEED_DELTA_BLOCKS = [
+	`delayed deltas seed ${FIRST_SEED} (delayed − one)`,
+	'  operating income days 61-90: +1,000',
+	'  operating cash flow days 61-90: +1,000',
+	'  actual direct debits: +22,000',
+	'  total operating cash flow: +4,000',
+	'  total financing cash flow: -200',
+	'  cash 93: -18,200',
+	'  debt-adjusted cash 93: -18,000',
+	'  cash 93 = −direct debits Δ + total OCF Δ + financing Δ: (-22,000) + (+4,000) + (-200) = (-18,200)',
+	`delayed deltas seed ${FIRST_SEED} (delayed − immediate)`,
+	'  operating income days 61-90: +500',
+	'  operating cash flow days 61-90: +500',
+	'  actual direct debits: +2,000',
+	'  total operating cash flow: +1,000',
+	'  total financing cash flow: -100',
+	'  cash 93: -1,100',
+	'  debt-adjusted cash 93: -1,400',
+	'  cash 93 = −direct debits Δ + total OCF Δ + financing Δ: (-2,000) + (+1,000) + (-100) = (-1,100)'
+];
+
+const SECOND_SEED_DELTA_BLOCKS = [
+	`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
+	'  operating income days 61-90: +1,500',
+	'  operating cash flow days 61-90: +1,600',
+	'  actual direct debits: +22,500',
+	'  total operating cash flow: +4,500',
+	'  total financing cash flow: -150',
+	'  cash 93: -18,150',
+	'  debt-adjusted cash 93: -17,950',
+	'  cash 93 = −direct debits Δ + total OCF Δ + financing Δ: (-22,500) + (+4,500) + (-150) = (-18,150)',
+	`delayed deltas seed ${SECOND_SEED} (delayed − immediate)`,
+	'  operating income days 61-90: +1,000',
+	'  operating cash flow days 61-90: +1,100',
+	'  actual direct debits: +2,500',
+	'  total operating cash flow: +1,500',
+	'  total financing cash flow: -50',
+	'  cash 93: -1,050',
+	'  debt-adjusted cash 93: -1,350',
+	'  cash 93 = −direct debits Δ + total OCF Δ + financing Δ: (-2,500) + (+1,500) + (-50) = (-1,050)'
+];
+
+/** Expected literal table header; a removed/merged column fails regardless of the renderer. */
+const EXPECTED_TABLE_COLUMNS = [
+	'| seed',
+	'arm',
+	'arm verdict',
+	'direct debits',
+	'cash 7',
+	'cash 30',
+	'cash 60',
+	'cash 63',
+	'cash 90',
+	'cash 93',
+	'min cash',
+	'paid-stock bounds (store×sku: lower bound)',
+	'paid-stock coverage',
+	'payroll 30',
+	'payroll 60',
+	'payroll 90',
+	'missed (Δ since setup)',
+	'on-time/scheduled (lifetime)',
+	'terminal arrears',
+	'new borrow/refi',
+	'op income 31-60',
+	'op cash flow 31-60',
+	'op income 61-90',
+	'op cash flow 61-90',
+	'total OCF',
+	'total financing',
+	'debt-adj cash 93',
+	'reason |'
+];
+
+const EXPECTED_TABLE_COLUMN_COUNT = 28;
+
+describe('HPA-1102 output formatting and CLI (synthetic, no ticks)', () => {
+	it('formats the deterministic table for a fully valid six-slot judgment', () => {
+		const summaries = horizonValidMatrix();
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('GO');
+		expect(judged.invalid).toEqual([]);
+
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		expect(lines).toHaveLength(8);
+		expect(EXPECTED_TABLE_COLUMNS).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		expect(lines[0]!.split(' | ')).toEqual(EXPECTED_TABLE_COLUMNS);
+		for (const line of lines) {
+			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		}
+
+		// One full trajectory row pinned cell-for-cell (the delayed arm on the first seed).
+		const delayedRow = lines.find((line) => line.startsWith(`| ${FIRST_SEED} | delayed |`))!;
+		const expectedDelayedRow = [
+			`| ${FIRST_SEED}`,
+			'delayed',
+			'SOLVENT',
+			'22,000',
+			'8,000',
+			'6,500',
+			'4,000',
+			'3,800',
+			'3,700',
+			'13,800',
+			'5,000',
+			[
+				`store-${FIRST_SEED}-founding×bottled-water: 6`,
+				`store-${FIRST_SEED}-founding×snacks: 6`,
+				`store-${FIRST_SEED}-second×bottled-water: 6`,
+				`store-${FIRST_SEED}-second×snacks: 6`
+			].join('; '),
+			'2/2 stores × 2 skus',
+			'11,000',
+			'11,000',
+			'11,000',
+			'0',
+			'3/3',
+			'no',
+			'0/0',
+			'2,500',
+			'2,000',
+			'4,000',
+			'3,000',
+			'10,000',
+			'-1,200',
+			'13,000',
+			' |'
+		].join(' | ');
+		expect(delayedRow).toBe(expectedDelayedRow);
+
+		const oneRow = lines.find((line) => line.startsWith(`| ${FIRST_SEED} | one |`))!;
+		expect(oneRow).toContain('| SOLVENT | 0 |');
+		const immediateRow = lines.find((line) => line.startsWith(`| ${FIRST_SEED} | immediate |`))!;
+		expect(immediateRow).toContain('| SOLVENT | 20,000 |');
+	});
+
+	it('formats the four available delayed delta blocks from the shared summary', () => {
+		const summaries = horizonValidMatrix();
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('GO');
+		expect(formatDelayedExpansionDeltas(judged, summaries)).toBe(
+			[...FIRST_SEED_DELTA_BLOCKS, ...SECOND_SEED_DELTA_BLOCKS].join('\n')
+		);
+	});
+
+	it('suppresses only the blocked delta pair and labels the table row for an invalid arm', () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		summaries[3] = {
+			status: 'invalid',
+			seed: SECOND_SEED,
+			arm: 'one',
+			reason: 'native setup failed'
+		};
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{ seed: SECOND_SEED, arm: 'one', reason: 'native setup failed' }
+		]);
+
+		const deltas = formatDelayedExpansionDeltas(judged, summaries);
+		expect(deltas).toBe(
+			[
+				...FIRST_SEED_DELTA_BLOCKS,
+				`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
+				'  unavailable: one-store arm native setup failed',
+				...SECOND_SEED_DELTA_BLOCKS.slice(9)
+			].join('\n')
+		);
+		expect(deltas).not.toContain(`delayed deltas seed ${SECOND_SEED} (delayed − one)\n  operating`);
+
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		expect(lines).toHaveLength(8);
+		for (const line of lines) {
+			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		}
+		const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+		expect(invalidRow.split(' | ')[2]).toBe('INVALID');
+		expect(invalidRow.split(' | ').filter((cell) => cell === '—')).toHaveLength(24);
+		expect(invalidRow.endsWith('| native setup failed |')).toBe(true);
+		// The delayed arm itself stays valid: SOLVENT is exactly its own economics.
+		const delayedRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
+		expect(delayedRow).toContain('| SOLVENT | 22,500 |');
+	});
+
+	it('renders a policy-failure slot row without economics and suppresses its delta pairs', () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		const reason = 'no legal expansion candidate on day 31';
+		summaries[5] = {
+			status: 'complete',
+			outcome: 'policy-failure',
+			seed: SECOND_SEED,
+			arm: 'delayed',
+			reason
+		};
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.policyFailures).toEqual([{ seed: SECOND_SEED, arm: 'delayed', reason }]);
+
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		const stoppedRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
+		expect(stoppedRow.split(' | ')[2]).toBe('policy-failure');
+		expect(stoppedRow.split(' | ').filter((cell) => cell === '—')).toHaveLength(24);
+		expect(stoppedRow.endsWith(`| ${reason} |`)).toBe(true);
+
+		expect(formatDelayedExpansionDeltas(judged, summaries)).toBe(
+			[
+				...FIRST_SEED_DELTA_BLOCKS,
+				`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
+				`  unavailable: delayed arm stopped at a day-31 policy failure: ${reason}`,
+				`delayed deltas seed ${SECOND_SEED} (delayed − immediate)`,
+				`  unavailable: delayed arm stopped at a day-31 policy failure: ${reason}`
+			].join('\n')
+		);
+	});
+
+	it('escapes Markdown table separators, backslashes and newlines without changing stderr reasons', () => {
+		const backslash = String.fromCharCode(92);
+		const reason = `target rejected | stock unchanged\nsecond line ${backslash}|`;
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		summaries[3] = { status: 'invalid', seed: SECOND_SEED, arm: 'one', reason };
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		expect(lines).toHaveLength(8);
+		for (const line of lines) {
+			expect(line.split(' | ')).toHaveLength(EXPECTED_TABLE_COLUMN_COUNT);
+		}
+		const invalidRow = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | one |`))!;
+		expect(invalidRow).toContain(
+			`target rejected ${backslash}| stock unchanged<br>second line ${backslash.repeat(3)}|`
+		);
+		expect(invalidRow).not.toContain(reason);
+
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(main(summaries)).toBe(1);
+			expect(errorSpy).toHaveBeenCalledWith(
+				`harbor-delayed-expansion INVALID: seed ${SECOND_SEED} arm one: ${reason}`
+			);
+			expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+	});
+
+	it('maps the CLI verdict to stdout lines, stderr INVALID reasons and exit codes', () => {
+		const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const summaries = horizonValidMatrix();
+			const judged = judgeDelayedExpansionFromSummaries(summaries);
+			expect(judged.verdict).toBe('GO');
+			expect(main(summaries)).toBe(0);
+			expect(logSpy.mock.calls.map((call) => call[0])).toEqual([
+				'verdict: GO',
+				formatDelayedExpansionTable(judged, summaries),
+				formatDelayedExpansionDeltas(judged, summaries)
+			]);
+			expect(errorSpy).not.toHaveBeenCalled();
+
+			logSpy.mockClear();
+			errorSpy.mockClear();
+			// A recognized policy failure is a valid NO-GO: exit 0, empty stderr.
+			const stopped: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+			stopped[5] = {
+				status: 'complete',
+				outcome: 'policy-failure',
+				seed: SECOND_SEED,
+				arm: 'delayed',
+				reason: 'no legal expansion candidate on day 31'
+			};
+			expect(main(stopped)).toBe(0);
+			expect(logSpy.mock.calls[0]![0]).toBe('verdict: NO-GO');
+			expect(logSpy.mock.calls).toHaveLength(3);
+			expect(errorSpy).not.toHaveBeenCalled();
+
+			logSpy.mockClear();
+			errorSpy.mockClear();
+			expect(main([])).toBe(1);
+			expect(logSpy.mock.calls[0]![0]).toBe('verdict: INVALID');
+			expect(logSpy.mock.calls).toHaveLength(3);
+			expect(errorSpy.mock.calls.map((call) => call[0])).toEqual(
+				DELAYED_EXPANSION_SLOTS.map(
+					({ seed, arm }) =>
+						`harbor-delayed-expansion INVALID: seed ${seed} arm ${arm}: missing matrix slot: no arm for seed ${seed} arm ${arm}`
+				)
+			);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
 	});
 });
 
