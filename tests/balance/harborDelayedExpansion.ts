@@ -198,15 +198,21 @@ export type DelayedExpansionVerdict = 'GO' | 'NO-GO' | 'INVALID';
 export interface DelayedExpansionArmJudgment {
 	seed: number;
 	arm: DelayedExpansionArm;
-	/** True only for a valid completed trajectory whose GO gates all pass. */
+	/** Financial solvency only (spec §5): false for stopped/invalid slots. */
 	solvent: boolean;
 	/**
-	 * Gate failures of a valid trajectory: solvency, the delayed day-31
-	 * staffing prerequisite and the incremental contribution vs the one-store
-	 * control. One/immediate failures are diagnostic and never change the
-	 * verdict.
+	 * Solvency failure reasons (empty = SOLVENT). One/immediate failures are
+	 * diagnostic and never change the verdict; the additional GO gates live in
+	 * `openedAndStaffed`/`incremental*`/`gateFailures`, never here.
 	 */
 	failures: string[];
+	/** Day-31 staffing prerequisite; always true on one/immediate trajectories. */
+	openedAndStaffed: boolean;
+	/** Days 61–90 flows vs the same-seed one-store control (0 when not computable). */
+	incrementalIncomeDays61To90: number;
+	incrementalCashFlowDays61To90: number;
+	/** NO-GO reasons from the staffing prerequisite + the incremental gates. */
+	gateFailures: string[];
 	invalidReasons: string[];
 }
 
@@ -225,6 +231,21 @@ export interface DelayedExpansionJudgment {
  * shortage). The receipt day itself is the shared horizon summarizer's
  * INVALID check; this gate only reads counts and staffing.
  */
+/** Arm judgment for a slot with no trajectory evidence (stopped or invalid). */
+function stoppedArmJudgment(seed: number, arm: DelayedExpansionArm): DelayedExpansionArmJudgment {
+	return {
+		seed,
+		arm,
+		solvent: false,
+		failures: [],
+		openedAndStaffed: false,
+		incrementalIncomeDays61To90: 0,
+		incrementalCashFlowDays61To90: 0,
+		gateFailures: [],
+		invalidReasons: []
+	};
+}
+
 function delayedOpeningPrerequisiteReasons(slot: DelayedExpansionTrajectorySlot): string[] {
 	if (slot.arm !== 'delayed') return [];
 	const opening = slot.receipts.at(-1);
@@ -272,7 +293,7 @@ export function judgeDelayedExpansionFromSummaries(
 			if (!slot) continue;
 			if (slot.outcome === 'policy-failure') {
 				policyFailures.push({ seed, arm, reason: slot.reason });
-				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons: [] });
+				arms.push(stoppedArmJudgment(seed, arm));
 				continue;
 			}
 			// Runtime presence guard: only a forged summary can lack evidence.
@@ -280,7 +301,7 @@ export function judgeDelayedExpansionFromSummaries(
 			if (!evidence) {
 				const reason = `${ARM_ROLES[arm]} arm carried no horizon evidence`;
 				invalid.push({ seed, arm, reason });
-				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons: [reason] });
+				arms.push({ ...stoppedArmJudgment(seed, arm), invalidReasons: [reason] });
 				continue;
 			}
 			const role = ARM_ROLES[arm];
@@ -301,16 +322,21 @@ export function judgeDelayedExpansionFromSummaries(
 			];
 			if (invalidReasons.length > 0) {
 				for (const reason of invalidReasons) invalid.push({ seed, arm, reason });
-				arms.push({ seed, arm, solvent: false, failures: [], invalidReasons });
+				arms.push({ ...stoppedArmJudgment(seed, arm), invalidReasons });
 				continue;
 			}
+			// Solvency stays strictly financial (spec §5); the day-31 staffing
+			// prerequisite and the incremental gates are separate GO gates.
 			const failures = evaluateDelayedArmSolvent(evidence);
-			failures.push(...delayedOpeningPrerequisiteReasons(slot));
+			const gateFailures = delayedOpeningPrerequisiteReasons(slot);
+			const openedAndStaffed = gateFailures.length === 0;
+			let incrementalIncome = 0;
+			let incrementalCash = 0;
 			if (arm === 'delayed') {
 				const control = complete.get(slotKey(seed, 'one'));
 				const controlJudged = arms.find((entry) => entry.seed === seed && entry.arm === 'one');
 				if (control?.outcome === 'policy-failure') {
-					failures.push(
+					gateFailures.push(
 						'incremental contribution cannot be evaluated: the one-store arm stopped at a day-31 policy failure'
 					);
 				} else if (
@@ -322,8 +348,10 @@ export function judgeDelayedExpansionFromSummaries(
 					const controlEvidence = control.evidence as DelayedExpansionArmEvidence;
 					for (const { field, label } of GATE_FLOWS) {
 						const delta = evidence[field] - controlEvidence[field];
+						if (field === 'operatingIncomeDays61To90') incrementalIncome = delta;
+						else incrementalCash = delta;
 						if (delta <= 0) {
-							failures.push(
+							gateFailures.push(
 								`incremental ${GATE_WINDOW_LABEL} ${label} vs the one-store control ${formatSignedDelta(delta)} is not positive`
 							);
 						}
@@ -332,10 +360,29 @@ export function judgeDelayedExpansionFromSummaries(
 				// A missing or invalid one-store control is already INVALID via
 				// the slot audit / validity reasons — no incremental reason there.
 			}
-			arms.push({ seed, arm, solvent: failures.length === 0, failures, invalidReasons: [] });
+			arms.push({
+				seed,
+				arm,
+				solvent: failures.length === 0,
+				failures,
+				openedAndStaffed,
+				incrementalIncomeDays61To90: incrementalIncome,
+				incrementalCashFlowDays61To90: incrementalCash,
+				gateFailures,
+				invalidReasons: []
+			});
 		}
 	}
-	const delayedBlocked = arms.some((entry) => entry.arm === 'delayed' && entry.failures.length > 0);
+	// GO iff both delayed arms opened+staffed, are SOLVENT, and carry strictly
+	// positive incremental days 61–90 income AND cash flow vs their control.
+	const delayedBlocked = arms.some(
+		(entry) =>
+			entry.arm === 'delayed' &&
+			(!entry.solvent ||
+				!entry.openedAndStaffed ||
+				entry.incrementalIncomeDays61To90 <= 0 ||
+				entry.incrementalCashFlowDays61To90 <= 0)
+	);
 	const verdict: DelayedExpansionVerdict =
 		invalid.length > 0 ? 'INVALID' : policyFailures.length > 0 || delayedBlocked ? 'NO-GO' : 'GO';
 	return { verdict, arms, policyFailures, invalid };
@@ -384,7 +431,9 @@ export function runDelayedExpansionArm(
 			days: DELAYED_EXPANSION_DAYS,
 			onDay: (state, day) => hook!.onDay(state, day)
 		});
-		if (!hook) throw new Error('delayed arm setup wrapper never created the day-31 hook');
+		// Never throw: a failed hook creation (e.g. no legal expansion
+		// candidate) surfaces as the runner's own INVALID result and is
+		// summarized as an invalid slot — the other five slots still run.
 		return { seed, arm, result, hook };
 	}
 	return {
@@ -423,7 +472,9 @@ export type DelayedExpansionArmRunResult =
  * Summarize the fixed matrix in run order. A runner result maps to an
  * accounted policy-failure slot ONLY when it stopped at exactly 30 closed
  * reports on the delayed hook's own `policyFailureReason`; everything else
- * stays an invalid summary with its reason. Cross-arm checks per seed: the
+ * stays an invalid summary with its reason (a completed delayed run without
+ * a hook — impossible from the real runner — summarizes as INVALID
+ * `delayed arm produced no day-31 hook`). Cross-arm checks per seed: the
  * completed trajectories share one founding identity, the immediate arm's
  * second-store tile equals the delayed hook's pinned tile (including a
  * stopped delayed run), and the one/delayed arms match on the day-1 state and
@@ -530,9 +581,12 @@ function summarizeDelayedExpansionArm(
 ): DelayedExpansionArmRunResult {
 	const { seed, arm } = result;
 	if (arm === 'delayed') {
+		if (!hook) {
+			return { status: 'invalid', seed, arm, reason: 'delayed arm produced no day-31 hook' };
+		}
 		// The day-31 receipt is REQUIRED: a completed delayed arm without one
 		// is INVALID evidence, never a silently one-store horizon.
-		if (!hook?.receipt) {
+		if (!hook.receipt) {
 			return {
 				status: 'invalid',
 				seed,
