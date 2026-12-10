@@ -403,6 +403,19 @@ interface CompletedDelayedExpansionArmRun extends DelayedExpansionArmRun {
 }
 
 /**
+ * A cross-arm participant: a completed one/immediate result, or a completed
+ * delayed run that carries its day-31 hook. A completed delayed run without
+ * a hook is a local evidence defect of that slot alone — it is classified
+ * INVALID before any cross-arm check and never participates (so it cannot
+ * contaminate its seed's other slots).
+ */
+function isCrossArmParticipant(
+	run: DelayedExpansionArmRun | undefined
+): run is CompletedDelayedExpansionArmRun {
+	return run?.result.status === 'complete' && (run.arm !== 'delayed' || run.hook !== undefined);
+}
+
+/**
  * Native runner for one pinned slot: all arms share the same seeded founding
  * recipe through `runBot`/`createFoundingGame`; `one` runs the founding-store
  * staffing playbook, `immediate` opens the cash-only best legal Harbor
@@ -472,9 +485,12 @@ export type DelayedExpansionArmRunResult =
  * Summarize the fixed matrix in run order. A runner result maps to an
  * accounted policy-failure slot ONLY when it stopped at exactly 30 closed
  * reports on the delayed hook's own `policyFailureReason`; everything else
- * stays an invalid summary with its reason (a completed delayed run without
- * a hook — impossible from the real runner — summarizes as INVALID
- * `delayed arm produced no day-31 hook`). Cross-arm checks per seed: the
+ * stays an invalid summary with its reason; a completed delayed run without
+ * a hook — impossible from the real runner — is classified INVALID
+ * `delayed arm produced no day-31 hook` BEFORE any cross-arm check, so that
+ * local evidence defect neither participates in those checks nor
+ * contaminates the seed's other slots. Cross-arm checks per seed, over the
+ * cross-arm participants only: the
  * completed trajectories share one founding identity, the immediate arm's
  * second-store tile equals the delayed hook's pinned tile (including a
  * stopped delayed run), and the one/delayed arms match on the day-1 state and
@@ -488,7 +504,7 @@ export function summarizeDelayedExpansionMatrix(
 	for (const seed of HARBOR_SEEDS) {
 		const byArm = new Map(runs.filter((run) => run.seed === seed).map((run) => [run.arm, run]));
 		const completed = DELAYED_EXPANSION_ARMS.map((arm) => byArm.get(arm)).filter(
-			(run): run is CompletedDelayedExpansionArmRun => run?.result.status === 'complete'
+			isCrossArmParticipant
 		);
 		const flagSlots = (arms: readonly DelayedExpansionArm[], reason: string) => {
 			for (const arm of arms) {
@@ -533,7 +549,7 @@ export function summarizeDelayedExpansionMatrix(
 		// (c) The one and delayed arms are the same experiment until close 30:
 		// their day-1 states and reports 1–30 must be deep-equal; the day-31
 		// hook (before close 31) is the first legitimate divergence.
-		if (one?.result.status === 'complete' && delayed?.result.status === 'complete') {
+		if (isCrossArmParticipant(one) && isCrossArmParticipant(delayed)) {
 			const oneResult = one.result;
 			const delayedResult = delayed.result;
 			if (!isDeepStrictEqual(oneResult.day1, delayedResult.day1)) {
@@ -557,6 +573,12 @@ export function summarizeDelayedExpansionMatrix(
 	}
 	return runs.map((run) => {
 		const { seed, arm, result } = run;
+		// Missing-hook precedence: a completed delayed run without its hook is
+		// that slot's own evidence defect, classified ahead of every cross-arm
+		// reason.
+		if (arm === 'delayed' && result.status === 'complete' && !run.hook) {
+			return { status: 'invalid', seed, arm, reason: 'delayed arm produced no day-31 hook' };
+		}
 		const crossArmReason = crossArmReasons.get(slotKey(seed, arm));
 		if (crossArmReason) return { status: 'invalid', seed, arm, reason: crossArmReason };
 		if (result.status === 'invalid') {

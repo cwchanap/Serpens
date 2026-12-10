@@ -1196,6 +1196,43 @@ describe('HPA-1102 delayed run without a day-31 hook', () => {
 		const judged = judgeDelayedExpansionFromSummaries(summaries);
 		expect(judged.verdict).toBe('INVALID');
 	});
+
+	it('classifies a forged complete no-hook delayed run before any cross-arm check', () => {
+		// The real matrix with the seed-20260503 delayed run replaced by a
+		// forged complete result carrying NO hook but a day-1 state and a
+		// reports-1–30 field that differ from the one-store arm — so both
+		// cross-arm prefix checks WOULD fire if the slot participated in them.
+		const runs = realDelayedMatrix();
+		const baseline = summarizeDelayedExpansionMatrix(runs);
+		const original = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'delayed')!;
+		if (original.result.status !== 'complete') throw new Error('real delayed run did not complete');
+		const forged = structuredClone(original.result);
+		forged.day1.cash -= 1;
+		forged.game.reports[0]!.revenue += 1;
+		const forgedRuns: DelayedExpansionArmRun[] = runs.map((run) =>
+			run === original ? { seed: run.seed, arm: run.arm, result: forged } : run
+		);
+		const summaries = summarizeDelayedExpansionMatrix(forgedRuns);
+		for (const slot of baseline) {
+			const after = summaries.find(
+				(candidate) => candidate.seed === slot.seed && candidate.arm === slot.arm
+			)!;
+			if (slot.seed === FIRST_SEED && slot.arm === 'delayed') {
+				// Exactly the slot's own evidence defect — never a cross-arm reason.
+				expect(after).toEqual({
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'delayed',
+					reason: 'delayed arm produced no day-31 hook'
+				});
+			} else {
+				// The forged seed's one/immediate slots and the other seed's
+				// slots are untouched: complete trajectories, no cross-arm reason.
+				expect(after).toEqual(slot);
+			}
+		}
+		expect(judgeDelayedExpansionFromSummaries(summaries).verdict).toBe('INVALID');
+	});
 });
 
 /** The real six-slot matrix, executed exactly once and shared by every live assertion. */
