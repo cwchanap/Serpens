@@ -1235,6 +1235,156 @@ describe('HPA-1102 delayed run without a day-31 hook', () => {
 	});
 });
 
+/**
+ * Runner-invalid delayed runs that DO carry a hook (controller classification
+ * ruling): only the recognized day-30 policy stop enters the pinned-tile
+ * check — an accounted NO-GO slot on a matching tile, a shared cross-arm
+ * INVALID on a mismatch — while any other runner-invalid run keeps its own
+ * reason and never contaminates its seed's one/immediate slots.
+ */
+describe('HPA-1102 runner-invalid delayed runs and cross-arm isolation', () => {
+	/** The real seed-20260503 delayed/immediate tile anchors, guarded to completed trajectories. */
+	function realFirstSeedTiles(): { immediateSecondTileId: string; foundingTileId: string } {
+		const runs = realDelayedMatrix();
+		const delayed = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'delayed')!;
+		if (delayed.result.status !== 'complete') throw new Error('real delayed run did not complete');
+		const immediate = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'immediate')!;
+		if (immediate.result.status !== 'complete')
+			throw new Error('real immediate run did not complete');
+		return {
+			immediateSecondTileId: immediate.result.setup.stores[1]!.tileId,
+			// The founding tile cannot host the second store: guaranteed to differ.
+			foundingTileId: immediate.result.setup.stores[0]!.tileId
+		};
+	}
+
+	/** The real matrix with the seed-20260503 delayed run replaced by the forged run. */
+	function withForgedDelayedRun(forged: DelayedExpansionArmRun): DelayedExpansionArmRun[] {
+		return realDelayedMatrix().map((run) =>
+			run.seed === FIRST_SEED && run.arm === 'delayed' ? forged : run
+		);
+	}
+
+	it('keeps a runner-invalid hooked delayed run out of every cross-arm check', () => {
+		const { foundingTileId, immediateSecondTileId } = realFirstSeedTiles();
+		expect(foundingTileId).not.toBe(immediateSecondTileId);
+		const baseline = summarizeDelayedExpansionMatrix(realDelayedMatrix());
+		const runnerReason = 'openStore on tile harbor-city-1-1 did not change the game';
+		// Runner-invalid at 0 reports (not a recognized policy stop) with a hook
+		// whose pinned tile MISMATCHES the immediate arm — the pinned-tile check
+		// would fire if this run participated in it.
+		const summaries = summarizeDelayedExpansionMatrix(
+			withForgedDelayedRun({
+				seed: FIRST_SEED,
+				arm: 'delayed',
+				result: {
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'delayed',
+					reason: runnerReason,
+					reportsAtFailure: 0
+				},
+				hook: { tileId: foundingTileId, onDay: (state) => state }
+			})
+		);
+		for (const slot of baseline) {
+			const after = summaries.find(
+				(candidate) => candidate.seed === slot.seed && candidate.arm === slot.arm
+			)!;
+			if (slot.seed === FIRST_SEED && slot.arm === 'delayed') {
+				// Exactly the runner's own reason — never a cross-arm reason.
+				expect(after).toEqual({
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'delayed',
+					reason: runnerReason
+				});
+			} else {
+				// The forged seed's one/immediate slots and the other seed's
+				// slots are untouched: no cross-arm contamination.
+				expect(after).toEqual(slot);
+			}
+		}
+		expect(judgeDelayedExpansionFromSummaries(summaries).verdict).toBe('INVALID');
+	});
+
+	it('invalidates both arm slots when a recognized policy stop pins a mismatching tile', () => {
+		const { foundingTileId, immediateSecondTileId } = realFirstSeedTiles();
+		const policyFailureReason = `day-31 openStore on tile ${immediateSecondTileId} was rejected by policy: {}`;
+		const summaries = summarizeDelayedExpansionMatrix(
+			withForgedDelayedRun({
+				seed: FIRST_SEED,
+				arm: 'delayed',
+				result: {
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'delayed',
+					reason: policyFailureReason,
+					reportsAtFailure: 30
+				},
+				hook: { tileId: foundingTileId, onDay: (state) => state, policyFailureReason }
+			})
+		);
+		const crossReason = `immediate arm second-store tile ${immediateSecondTileId} does not match the delayed arm's pinned tile ${foundingTileId}`;
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'delayed')).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'delayed',
+			reason: crossReason
+		});
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'immediate')).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'immediate',
+			reason: crossReason
+		});
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		// The demoted slot is no longer an accounted policy failure.
+		expect(judged.policyFailures).toEqual([]);
+	});
+
+	it('keeps a recognized policy stop on the pinned tile an accounted NO-GO slot', () => {
+		const { immediateSecondTileId } = realFirstSeedTiles();
+		const baseline = summarizeDelayedExpansionMatrix(realDelayedMatrix());
+		const policyFailureReason = `day-31 openStore on tile ${immediateSecondTileId} was rejected by policy: {}`;
+		const policyFailureSlot = {
+			status: 'complete' as const,
+			outcome: 'policy-failure' as const,
+			seed: FIRST_SEED,
+			arm: 'delayed' as const,
+			reason: policyFailureReason
+		};
+		// The hook pins the SAME tile as the immediate arm's second store.
+		const summaries = summarizeDelayedExpansionMatrix(
+			withForgedDelayedRun({
+				seed: FIRST_SEED,
+				arm: 'delayed',
+				result: {
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'delayed',
+					reason: policyFailureReason,
+					reportsAtFailure: 30
+				},
+				hook: { tileId: immediateSecondTileId, onDay: (state) => state, policyFailureReason }
+			})
+		);
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'delayed')).toEqual(
+			policyFailureSlot
+		);
+		// The immediate slot is untouched.
+		expect(summaries.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'immediate')).toEqual(
+			baseline.find((slot) => slot.seed === FIRST_SEED && slot.arm === 'immediate')
+		);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('NO-GO');
+		expect(judged.policyFailures).toEqual([
+			{ seed: FIRST_SEED, arm: 'delayed', reason: policyFailureReason }
+		]);
+	});
+});
+
 /** The real six-slot matrix, executed exactly once and shared by every live assertion. */
 let delayedMatrixMemo: ReturnType<typeof runDelayedExpansionMatrix> | undefined;
 function realDelayedMatrix(): ReturnType<typeof runDelayedExpansionMatrix> {

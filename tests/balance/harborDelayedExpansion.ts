@@ -47,6 +47,7 @@ import {
 	type DelayedHarborStoreHook,
 	type HarborDiagnosticArmResult,
 	type HarborDiagnosticCompleteArm,
+	type HarborDiagnosticInvalidArm,
 	type HorizonArmEvidence,
 	type SetupReceipt,
 	type SolvencyCriterionEvidence
@@ -403,16 +404,42 @@ interface CompletedDelayedExpansionArmRun extends DelayedExpansionArmRun {
 }
 
 /**
- * A cross-arm participant: a completed one/immediate result, or a completed
- * delayed run that carries its day-31 hook. A completed delayed run without
- * a hook is a local evidence defect of that slot alone — it is classified
- * INVALID before any cross-arm check and never participates (so it cannot
- * contaminate its seed's other slots).
+ * A cross-arm participant for the founding-identity and matched-prefix
+ * checks: a completed one/immediate result, or a completed delayed run that
+ * carries its day-31 hook. A completed delayed run without a hook is a local
+ * evidence defect of that slot alone, and a runner-invalid delayed run — with
+ * or without a hook — is never a completed trajectory: none of them
+ * participates here or contaminates the seed's other slots.
  */
 function isCrossArmParticipant(
 	run: DelayedExpansionArmRun | undefined
 ): run is CompletedDelayedExpansionArmRun {
 	return run?.result.status === 'complete' && (run.arm !== 'delayed' || run.hook !== undefined);
+}
+
+/**
+ * The recognized day-30 policy stop: the runner reported invalid at exactly
+ * 30 closed reports with the delayed hook's own `policyFailureReason`. This
+ * is the only runner-invalid delayed shape that enters a cross-arm check —
+ * the pinned-tile comparison against the immediate arm only, because a
+ * stopped delayed arm records its pinned tile — and a tile mismatch demotes
+ * it from the accounted policy-failure slot to a cross-arm INVALID shared
+ * with the immediate slot. Every other runner-invalid delayed run keeps its
+ * own reason and participates in no cross-arm check.
+ */
+function isRecognizedPolicyStop(run: DelayedExpansionArmRun): run is DelayedExpansionArmRun & {
+	result: HarborDiagnosticInvalidArm<DelayedExpansionArm>;
+	hook: DelayedHarborStoreHook;
+} {
+	const { result, hook } = run;
+	return (
+		run.arm === 'delayed' &&
+		result.status === 'invalid' &&
+		result.reportsAtFailure === 30 &&
+		hook !== undefined &&
+		hook.policyFailureReason !== undefined &&
+		result.reason === hook.policyFailureReason
+	);
 }
 
 /**
@@ -482,20 +509,23 @@ export type DelayedExpansionArmRunResult =
 	| DelayedExpansionInvalidSlot;
 
 /**
- * Summarize the fixed matrix in run order. A runner result maps to an
- * accounted policy-failure slot ONLY when it stopped at exactly 30 closed
- * reports on the delayed hook's own `policyFailureReason`; everything else
- * stays an invalid summary with its reason; a completed delayed run without
- * a hook — impossible from the real runner — is classified INVALID
- * `delayed arm produced no day-31 hook` BEFORE any cross-arm check, so that
- * local evidence defect neither participates in those checks nor
- * contaminates the seed's other slots. Cross-arm checks per seed, over the
- * cross-arm participants only: the
- * completed trajectories share one founding identity, the immediate arm's
- * second-store tile equals the delayed hook's pinned tile (including a
- * stopped delayed run), and the one/delayed arms match on the day-1 state and
- * reports 1–30 before the day-31 divergence. A cross-arm mismatch invalidates
- * the affected slots; the first recorded reason per slot wins.
+ * Summarize the fixed matrix in run order. Every delayed run is classified
+ * by its own evidence BEFORE any cross-arm check: a runner-invalid run
+ * without its hook keeps the runner's own reason; a completed run without
+ * its hook — impossible from the real runner — is the local INVALID defect
+ * `delayed arm produced no day-31 hook`; a runner invalid at exactly 30
+ * closed reports on the delayed hook's own `policyFailureReason` is the
+ * accounted policy-failure slot unless the pinned-tile check mismatches
+ * (then it and the immediate slot invalidate with the cross-arm reason);
+ * any OTHER runner-invalid run keeps its own reason and participates in no
+ * cross-arm check. Cross-arm checks per seed, over the participants of
+ * each: completed trajectories share one founding identity and match on the
+ * day-1 state and reports 1–30 before the day-31 divergence, and the
+ * immediate arm's second-store tile equals the delayed hook's pinned tile
+ * whenever the delayed side is a completed trajectory or a recognized
+ * policy stop. A cross-arm mismatch invalidates the affected slots; the
+ * first recorded reason per slot wins; everything else stays an invalid
+ * summary with its own reason.
  */
 export function summarizeDelayedExpansionMatrix(
 	runs: readonly DelayedExpansionArmRun[]
@@ -536,8 +566,14 @@ export function summarizeDelayedExpansionMatrix(
 		const delayed = byArm.get('delayed');
 		// (b) The immediate arm's second store must sit on the tile pinned by
 		// the delayed hook — checked whenever the immediate arm completed and
-		// the delayed run produced its hook, even if that run then stopped.
-		if (immediate?.result.status === 'complete' && delayed?.hook) {
+		// the delayed run is a completed trajectory or a recognized day-30
+		// policy stop; any other runner-invalid delayed run keeps its own
+		// reason and never contaminates the immediate slot.
+		if (
+			immediate?.result.status === 'complete' &&
+			delayed?.hook !== undefined &&
+			(delayed.result.status === 'complete' || isRecognizedPolicyStop(delayed))
+		) {
 			const secondStore = immediate.result.setup.stores[1];
 			if (!secondStore || secondStore.tileId !== delayed.hook.tileId) {
 				flagSlots(
