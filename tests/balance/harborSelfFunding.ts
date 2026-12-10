@@ -188,11 +188,25 @@ function harborSetupLedger(seed: number, game: GameState, foundingCash = game.ca
 }
 
 /**
+ * The explicit staffing-shortage failure of `staffHarborStores`: the playbook
+ * left a store without full role coverage. Recognized by TYPE (never by
+ * message text), so an unrelated error carrying similar text cannot turn
+ * invalid evidence into a policy stop; the message itself is unchanged.
+ */
+export class HarborStaffingShortageError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = 'HarborStaffingShortageError';
+	}
+}
+
+/**
  * Run the existing staffing playbook over every store and require full role
  * coverage. The playbook only records into a local typed ledger; coverage is
  * verified against the resulting native state, so an idempotent no-op is fine.
- * Exported for the delayed HPA-1102 hook, which staffs the freshly opened
- * day-31 store through this same playbook.
+ * Throws `HarborStaffingShortageError` (message unchanged) when any store is
+ * left short. Exported for the delayed HPA-1102 hook, which staffs the freshly
+ * opened day-31 store through this same playbook.
  */
 export function staffHarborStores(
 	game: GameState,
@@ -203,7 +217,7 @@ export function staffHarborStores(
 	for (const store of sortStoresById(staffed.stores)) {
 		const summary = summarizeStoreStaffing(staffed, store);
 		if (summary.shortage.manager > 0 || summary.shortage.general > 0) {
-			throw new Error(
+			throw new HarborStaffingShortageError(
 				`store ${store.id} not fully staffed after playbook (manager shortage ${summary.shortage.manager}, general shortage ${summary.shortage.general})`
 			);
 		}
@@ -585,9 +599,10 @@ export function createDelayedHarborStoreHook(
 			try {
 				staffed = staffHarborStores(opened.game, seed, cashBefore);
 			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (message.startsWith('store ') && message.includes('not fully staffed after playbook')) {
-					hook.policyFailureReason = message;
+				// Typed recognition only: an ordinary error — however similar its
+				// text — stays an ordinary failure (INVALID evidence).
+				if (error instanceof HarborStaffingShortageError) {
+					hook.policyFailureReason = error.message;
 				}
 				throw error;
 			}
@@ -1702,6 +1717,15 @@ export interface HarborHorizonSummaryOptions {
 	receipts?: SetupReceipt[];
 	expectUpgrade: boolean;
 	expectTargets?: boolean;
+	/**
+	 * When true, the terminal-vs-last-receipt identity block runs even without
+	 * later receipts, against the LAST declared receipt (for single-receipt
+	 * arms that is the day-one receipt, labeled `day-1`): the terminal store
+	 * count equals `expectedFinalStoreCount` and every last-receipt store is
+	 * present at terminal with the same tile, level and ordered product ids.
+	 * Default false keeps the legacy single-receipt behavior exactly.
+	 */
+	compareTerminalToLastReceipt?: boolean;
 }
 
 /**
@@ -1724,7 +1748,8 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		expectedFinalStoreCount = expectedInitialStoreCount,
 		days = HARBOR_RUN_DAYS,
 		expectUpgrade,
-		expectTargets = false
+		expectTargets = false,
+		compareTerminalToLastReceipt = false
 	} = options;
 	const reports = result.game.reports;
 	const invalidReasons: string[] = [];
@@ -2239,19 +2264,25 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		invalidReasons.push(...cashContinuityReasons);
 	}
 	// The terminal store count and the terminal-vs-last-receipt identity
-	// checks run ONLY for a declared expansion or an arm carrying later
-	// receipts: legacy single-receipt arms (initial === final) must return
-	// exactly their pre-change reasons, and their historical
-	// day-one-to-final checks already pin the store set there.
-	if (delayedDeclared || laterReceipts.length > 0) {
+	// checks run for a declared expansion, an arm carrying later receipts, or
+	// an explicit `compareTerminalToLastReceipt` request (the HPA-1102
+	// no-upgrade arms compare even single-receipt evidence): legacy
+	// single-receipt arms (initial === final, no request) must return exactly
+	// their pre-change reasons, and their historical day-one-to-final checks
+	// already pin the store set there.
+	if (delayedDeclared || laterReceipts.length > 0 || compareTerminalToLastReceipt) {
 		if (result.game.stores.length !== expectedFinalStoreCount) {
 			invalidReasons.push(
 				`terminal state holds ${result.game.stores.length} store(s), expected ${expectedFinalStoreCount}`
 			);
 		}
 	}
-	if (laterReceipts.length > 0) {
-		const lastReceipt = laterReceipts[laterReceipts.length - 1]!;
+	// Identity is compared against the LAST receipt: the latest later receipt
+	// when one exists, else — only for the explicit-comparison arms — the
+	// day-one receipt (labeled `day-1` in the same style).
+	const lastReceipt =
+		laterReceipts.at(-1) ?? (compareTerminalToLastReceipt ? declaredReceipts.at(-1) : undefined);
+	if (lastReceipt) {
 		for (const receiptStore of lastReceipt.stores) {
 			const store = result.game.stores.find((candidate) => candidate.id === receiptStore.id);
 			if (!store) {

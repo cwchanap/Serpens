@@ -229,12 +229,6 @@ export interface DelayedExpansionJudgment {
 	invalid: { seed: number; arm: DelayedExpansionArm; reason: string }[];
 }
 
-/**
- * The delayed arm's GO prerequisite beyond solvency: the day-31 opening
- * receipt lists exactly two stores and both are fully staffed (zero native
- * shortage). The receipt day itself is the shared horizon summarizer's
- * INVALID check; this gate only reads counts and staffing.
- */
 /** Arm judgment for a slot with no trajectory evidence (stopped or invalid). */
 function stoppedArmJudgment(seed: number, arm: DelayedExpansionArm): DelayedExpansionArmJudgment {
 	return {
@@ -250,6 +244,12 @@ function stoppedArmJudgment(seed: number, arm: DelayedExpansionArm): DelayedExpa
 	};
 }
 
+/**
+ * The delayed arm's GO prerequisite beyond solvency: the day-31 opening
+ * receipt lists exactly two stores and both are fully staffed (zero native
+ * shortage). The receipt day itself is the shared horizon summarizer's
+ * INVALID check; this gate only reads counts and staffing.
+ */
 function delayedOpeningPrerequisiteReasons(slot: DelayedExpansionTrajectorySlot): string[] {
 	if (slot.arm !== 'delayed') return [];
 	const opening = slot.receipts.at(-1);
@@ -354,7 +354,9 @@ export function judgeDelayedExpansionFromSummaries(
 						const delta = evidence[field] - controlEvidence[field];
 						if (field === 'operatingIncomeDays61To90') incrementalIncome = delta;
 						else incrementalCash = delta;
-						if (delta <= 0) {
+						// Strictly positive, NaN-aware: a non-numeric delta must fail
+						// the gate, not slip through a `<= 0` comparison.
+						if (!(delta > 0)) {
 							gateFailures.push(
 								`incremental ${GATE_WINDOW_LABEL} ${label} vs the one-store control ${formatSignedDelta(delta)} is not positive`
 							);
@@ -378,14 +380,15 @@ export function judgeDelayedExpansionFromSummaries(
 		}
 	}
 	// GO iff both delayed arms opened+staffed, are SOLVENT, and carry strictly
-	// positive incremental days 61–90 income AND cash flow vs their control.
+	// positive incremental days 61–90 income AND cash flow vs their control
+	// (NaN-aware: only `x > 0` passes).
 	const delayedBlocked = arms.some(
 		(entry) =>
 			entry.arm === 'delayed' &&
 			(!entry.solvent ||
 				!entry.openedAndStaffed ||
-				entry.incrementalIncomeDays61To90 <= 0 ||
-				entry.incrementalCashFlowDays61To90 <= 0)
+				!(entry.incrementalIncomeDays61To90 > 0) ||
+				!(entry.incrementalCashFlowDays61To90 > 0))
 	);
 	const verdict: DelayedExpansionVerdict =
 		invalid.length > 0 ? 'INVALID' : policyFailures.length > 0 || delayedBlocked ? 'NO-GO' : 'GO';
@@ -631,13 +634,16 @@ export function summarizeDelayedExpansionMatrix(
 		const crossArmReason = crossArmReasons.get(slotKey(seed, arm));
 		if (crossArmReason) return { status: 'invalid', seed, arm, reason: crossArmReason };
 		if (result.status === 'invalid') {
-			const { hook } = run;
-			if (
-				result.reportsAtFailure === 30 &&
-				hook?.policyFailureReason !== undefined &&
-				result.reason === hook.policyFailureReason
-			) {
-				return { status: 'complete', outcome: 'policy-failure', seed, arm, reason: result.reason };
+			// The shared recognized-stop predicate (arm check included); the
+			// non-delayed arms carry no hook, so behavior is identical.
+			if (isRecognizedPolicyStop(run)) {
+				return {
+					status: 'complete',
+					outcome: 'policy-failure',
+					seed,
+					arm,
+					reason: run.result.reason
+				};
 			}
 			return { status: 'invalid', seed, arm, reason: result.reason };
 		}
@@ -672,7 +678,10 @@ function summarizeDelayedExpansionArm(
 			days: DELAYED_EXPANSION_DAYS,
 			receipts,
 			expectUpgrade: DELAYED_EXPANSION_UPGRADE_DAY !== null,
-			expectTargets: true
+			expectTargets: true,
+			// All HPA-1102 arms compare the terminal state to their LAST declared
+			// receipt (for the delayed arm that is the day-31 opening receipt).
+			compareTerminalToLastReceipt: true
 		});
 		return {
 			status: 'complete',
@@ -692,7 +701,10 @@ function summarizeDelayedExpansionArm(
 		days: DELAYED_EXPANSION_DAYS,
 		receipts,
 		expectUpgrade: DELAYED_EXPANSION_UPGRADE_DAY !== null,
-		expectTargets: true
+		expectTargets: true,
+		// The one/immediate arms compare the terminal state to their day-one
+		// receipt (their LAST declared receipt), not the day-one snapshot.
+		compareTerminalToLastReceipt: true
 	});
 	return {
 		status: 'complete',
