@@ -1817,9 +1817,89 @@ describe('HPA-1102 output formatting and CLI (synthetic, no ticks)', () => {
 			[
 				...FIRST_SEED_DELTA_BLOCKS,
 				`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
-				`  unavailable: delayed arm stopped at a day-31 policy failure: ${reason}`,
+				`  unavailable: delayed arm stopped by policy failure: ${reason}`,
 				`delayed deltas seed ${SECOND_SEED} (delayed − immediate)`,
-				`  unavailable: delayed arm stopped at a day-31 policy failure: ${reason}`
+				`  unavailable: delayed arm stopped by policy failure: ${reason}`
+			].join('\n')
+		);
+	});
+
+	it('renders an invalid completed trajectory as an INVALID row without any figures', () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		trajectorySlot(summaries, SECOND_SEED, 'delayed').evidence.reportsComplete = false;
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const judgedArm = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		);
+		const invalidReasons = ['delayed arm reports are not the complete ordered days 1..93'];
+		expect(judgedArm?.invalidReasons).toEqual(invalidReasons);
+
+		// A judged-invalid COMPLETED trajectory must render exactly like an
+		// INVALID row: `—` in every numeric cell, never its usable figures.
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		const row = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
+		const cells = row.split(' | ');
+		expect(cells[2]).toBe('INVALID');
+		expect(cells.filter((cell) => cell === '—')).toHaveLength(24);
+		expect(row.endsWith(`| ${invalidReasons.join('; ')} |`)).toBe(true);
+
+		// Its delta pairs are suppressed by the trajectory's joined reasons.
+		const deltas = formatDelayedExpansionDeltas(judged, summaries);
+		expect(deltas).toContain(
+			`delayed deltas seed ${SECOND_SEED} (delayed − one)\n  unavailable: delayed arm ${invalidReasons.join('; ')}`
+		);
+		expect(deltas).toContain(FIRST_SEED_DELTA_BLOCKS[1]!);
+	});
+
+	it("suppresses duplicated-slot deltas with the audit reason, not the first entry's stop", () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		const stopReason = 'no legal expansion candidate on day 31';
+		// A second summary for the same seed+arm whose FIRST entry is a
+		// policy-failure slot: the duplicate audit must win over that stop.
+		summaries.splice(5, 0, {
+			status: 'complete',
+			outcome: 'policy-failure',
+			seed: SECOND_SEED,
+			arm: 'delayed',
+			reason: stopReason
+		});
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const duplicateReason = `duplicate matrix slot: seed ${SECOND_SEED} arm delayed`;
+		expect(judged.invalid).toEqual([
+			{ seed: SECOND_SEED, arm: 'delayed', reason: duplicateReason }
+		]);
+
+		expect(formatDelayedExpansionDeltas(judged, summaries)).toBe(
+			[
+				...FIRST_SEED_DELTA_BLOCKS,
+				`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
+				`  unavailable: delayed arm ${duplicateReason}`,
+				`delayed deltas seed ${SECOND_SEED} (delayed − immediate)`,
+				`  unavailable: delayed arm ${duplicateReason}`
+			].join('\n')
+		);
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		const row = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
+		expect(row.endsWith(`| ${duplicateReason} |`)).toBe(true);
+		expect(row).not.toContain(stopReason);
+	});
+
+	it('carries the missing-slot audit reason in the unavailable delta line', () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		summaries.splice(3, 1); // drop the second seed's one-store slot
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const missingReason = `missing matrix slot: no arm for seed ${SECOND_SEED} arm one`;
+		expect(judged.invalid).toEqual([{ seed: SECOND_SEED, arm: 'one', reason: missingReason }]);
+
+		expect(formatDelayedExpansionDeltas(judged, summaries)).toBe(
+			[
+				...FIRST_SEED_DELTA_BLOCKS,
+				`delayed deltas seed ${SECOND_SEED} (delayed − one)`,
+				`  unavailable: one-store arm ${missingReason}`,
+				...SECOND_SEED_DELTA_BLOCKS.slice(9)
 			].join('\n')
 		);
 	});

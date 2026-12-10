@@ -801,7 +801,10 @@ function paidStockCoverageCell(
  * Deterministic Markdown evidence table: one row per pinned slot in protocol
  * order, every displayed value read from the slot summary and judgment (no
  * report re-summing). A valid non-solvent trajectory shows its solvency
- * failures (plus the delayed arm's gate failures); a policy-failure slot row
+ * failures (plus the delayed arm's gate failures); a completed trajectory
+ * whose arm judgment carries invalid reasons renders like an invalid slot
+ * row — INVALID with `—` cells and the joined invalid reasons, never its
+ * figures; a policy-failure slot row
  * shows `policy-failure` with only `—` cells and its native reason; an
  * invalid slot row shows INVALID with its own reason. Payrolls are reported
  * actual-only; no annual payback is claimed anywhere.
@@ -819,6 +822,12 @@ export function formatDelayedExpansionTable(
 			rows.push(
 				stoppedRowCells(seed, arm, 'INVALID', slotInvalidReason(judged, summaries, seed, arm))
 			);
+			continue;
+		}
+		// A completed trajectory whose arm judgment carries invalid reasons is
+		// INVALID: its numeric evidence must never print as usable figures.
+		if (judgedArm.invalidReasons.length > 0) {
+			rows.push(stoppedRowCells(seed, arm, 'INVALID', judgedArm.invalidReasons.join('; ')));
 			continue;
 		}
 		if (summary.status === 'complete' && summary.outcome === 'policy-failure') {
@@ -839,18 +848,11 @@ export function formatDelayedExpansionTable(
 			);
 			continue;
 		}
-		const reason =
-			judgedArm.invalidReasons.length > 0
-				? judgedArm.invalidReasons.join('; ')
-				: [...judgedArm.failures, ...judgedArm.gateFailures].join('; ');
+		const reason = [...judgedArm.failures, ...judgedArm.gateFailures].join('; ');
 		rows.push([
 			String(seed),
 			arm,
-			judgedArm.invalidReasons.length > 0
-				? 'INVALID'
-				: judgedArm.solvent
-					? 'SOLVENT'
-					: 'non-solvent',
+			judgedArm.solvent ? 'SOLVENT' : 'non-solvent',
 			formatMoney(summary.directDebit),
 			formatMoneyOrNull(evidence.cashAt[7]),
 			formatMoneyOrNull(evidence.cashAt[30]),
@@ -908,20 +910,20 @@ function delayedExpansionPairDeltas(
 	for (const arm of ['delayed', baselineArm] as const) {
 		const role = ARM_ROLES[arm];
 		const summary = findSummary(summaries, seed, arm);
-		const judgedArm = judged.arms.find((entry) => entry.seed === seed && entry.arm === arm);
+		// The slot audit leads: a missing or duplicate slot is named by its
+		// judged INVALID reason before any pair classification.
+		const slotInvalidReasons = judged.invalid
+			.filter((entry) => entry.seed === seed && entry.arm === arm)
+			.map((entry) => entry.reason);
+		if (slotInvalidReasons.length > 0) {
+			return { unavailable: `${role} arm ${slotInvalidReasons.join('; ')}` };
+		}
 		if (!summary) return { unavailable: `${role} arm missing` };
-		if (summary.status === 'invalid') {
+		if (summary.status === 'complete' && summary.outcome === 'policy-failure') {
+			return { unavailable: `${role} arm stopped by policy failure: ${summary.reason}` };
+		}
+		if (summary.status !== 'complete') {
 			return { unavailable: `${role} arm ${slotInvalidReason(judged, summaries, seed, arm)}` };
-		}
-		if (summary.outcome === 'policy-failure') {
-			return {
-				unavailable: `${role} arm stopped at a day-31 policy failure: ${summary.reason}`
-			};
-		}
-		if (!judgedArm || judgedArm.invalidReasons.length > 0) {
-			return {
-				unavailable: `${role} arm INVALID${judgedArm ? `: ${judgedArm.invalidReasons.join('; ')}` : ''}`
-			};
 		}
 		complete[arm] = summary;
 	}
