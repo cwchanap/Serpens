@@ -159,7 +159,7 @@ Per design §5: a **separate diagnostic into seed 20260515's weak second-store r
 
 ## Acceptance
 
-All outcomes at `80ce8c47` (clean tree), then the same light acceptance re-run at the final code revision `7b7dabe5` (clean tree); the full unit suite was executed at `7b7dabe5` (clean tree). The CLI transcript embedded in this document is identical at both revisions. Artifacts in the SDD workspace:
+All outcomes at `80ce8c47` (clean tree), then the same light acceptance re-run at `7b7dabe5` (clean tree); the full unit suite was executed at `7b7dabe5` (clean tree). The diagnostic's executed evidence above therefore remains at `7b7dabe5`; the branch's final code revision is now `f47d3d22` — the post-review hardening wave touched only the shared validity checks and tests, and the CLI transcript embedded in this document is byte-identical at both revisions. Artifacts in the SDD workspace:
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
@@ -176,7 +176,7 @@ svelte-check found 0 errors and 0 warnings
 All matched files use Prettier code style!
 CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
 
-$ # light acceptance re-run at the final code revision `7b7dabe5` (clean tree)
+$ # light acceptance re-run at `7b7dabe5` (clean tree)
 $ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
  Test Files  3 passed (3)
       Tests  170 passed (170)
@@ -209,7 +209,7 @@ FULL-SUITE-EXIT=0
 
 # the repository's CI `Unit Tests` job (bun run test:coverage, default budgets) skips draft pull requests and runs once the PR is marked ready for review
 
-$ git diff --name-only 0d4806b5..HEAD   # code under test at 7b7dabe5; the doc-only finalization commit changes nothing in this list
+$ git diff --name-only 0d4806b5..HEAD   # code under test at f47d3d22; the list is unchanged from the listing at 7b7dabe5 (doc-only commits and the test-only hardening wave change no file here)
 docs/balance/hpa-1102-harbor-delayed-expansion.md
 docs/superpowers/plans/2026-12-08-hpa-1102-harbor-delayed-expansion.md
 docs/superpowers/specs/2026-12-08-hpa-1102-harbor-delayed-expansion-design.md
@@ -219,3 +219,22 @@ tests/balance/harborExpansionDiagnostic.ts
 tests/balance/harborSelfFunding.spec.ts
 tests/balance/harborSelfFunding.ts
 ```
+
+### Post-review hardening at `f47d3d22`
+
+After the whole-branch review and its fix wave, the remaining deferred review items were addressed in `tests/balance/harborSelfFunding.ts` and `tests/balance/harborDelayedExpansion.spec.ts` only — nothing in the fixed protocol, the decision rule, the renderer or any `src/` file changed:
+
+- per-close report-row coverage in the shared traversal (one reason per store, and per store × pinned SKU, missing after the store's opening receipt; it cannot fire on native reports, which always carry one row per store and product);
+- with `compareTerminalToLastReceipt`, the last receipt is the sole terminal-catalog authority for every HPA-1102 arm, with a regression driven through the diagnostic's own summarizer and judge;
+- an injectable staffing seam proving that only the typed `HarborStaffingShortageError` is a policy stop (a plain error with the same text is not), driven on a real day-31 state;
+- a NaN-safe native oracle; both suppressed delta pairs asserted; a single parameterized receipt-day case that skips on a legitimate policy stop;
+- a comment mapping each forged-input test group to its spec anchor.
+
+Acceptance at `f47d3d22` (clean tree, 2026-12-11 16:02–16:23 UTC):
+
+- Focused specs: exit 0 — `Test Files  3 passed (3)`, `Tests  176 passed (176)`.
+- `bun tests/balance/harborDelayedExpansion.ts`: exit 0, 45 stdout lines, 0 bytes stderr, byte-identical to the transcript embedded in this document (unchanged since `80ce8c47`).
+- Plan §3 POSIX script, verbatim: exit 0 (new CLI twice byte-identical; all stderr empty; both historical CLIs byte-exact against their frozen transcripts).
+- `bun run check`: `svelte-check found 0 errors and 0 warnings`; `bun run lint`: prettier + eslint clean; `git diff --check`: clean.
+- Full suite, same test set, serialized with 60 s budgets — `bun run test:unit -- --run --maxWorkers=1 --testTimeout=60000 --hookTimeout=60000`: **exit 0 — `Test Files  226 passed (226)`, `Tests  5803 passed (5803)`**.
+- Known toolchain noise only: the focused-spec log's single warning is Node's `DEP0205` `module.register()` deprecation warning, emitted by `@tailwindcss/node` while Vite loads the config — a dependency, not changed by this branch.
