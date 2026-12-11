@@ -470,6 +470,17 @@ describe('HPA-1102 native delayed arm (Task 1 invariants)', () => {
 	}
 });
 
+/**
+ * Forged-input groups and their design anchors: receipt enforcement → spec §3
+ * ordered receipts (required day-31 receipt, ordered receipt days, in-horizon
+ * coverage) and §4 cash reconciliation over every declared debit; terminal-
+ * vs-last-receipt → spec §3; typed shortage / no-hook / cross-arm isolation →
+ * §2 policy-failure mapping and pinned-tile comparison; legacy store-slicing
+ * regression → legacy projections unchanged; decision table and formatting →
+ * spec §6 synthetic summaries; per-close row coverage → native reports always
+ * carry one row per store and SKU, so the check can only fire on mutated
+ * evidence.
+ */
 describe('HPA-1102 horizon summary receipt enforcement', () => {
 	/**
 	 * The real completed delayed arm (memoized) for receipt-declaration
@@ -585,95 +596,92 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 		expect(evidence.invalidReasons.length).toBeGreaterThan(0);
 	});
 
-	it('rejects an out-of-horizon receipt day and still reconciles its debit', (ctx) => {
-		// A day-94 receipt in the 93-day horizon has no report at its boundary
-		// — itself invalid — and its declared debit must still count in the
-		// terminal cash reconciliation. The debit is inflated by 100 so a
-		// reconciliation that omitted the out-of-horizon receipt would
-		// silently pass; the exact mismatch proves it is included.
-		const { result, day31Receipt } = completedDelayedArm(ctx, HARBOR_SEEDS[0]);
-		const day94: SetupReceipt = {
-			...structuredClone(day31Receipt),
-			day: 94,
-			debit: day31Receipt.debit + 100
-		};
-		const evidence = summarizeHarborHorizonArm(result, {
-			expectedInitialStoreCount: 1,
-			expectedFinalStoreCount: 2,
-			days: HARBOR_DELAYED_DAYS,
-			receipts: [result.setup, day94],
-			expectUpgrade: false,
-			expectTargets: true
-		});
-		expect(evidence.invalidReasons).toContain(
+	/**
+	 * Both uncovered-receipt shapes through one body: a receipt day that no
+	 * report covers is itself invalid, yet its declared (+100-inflated) debit
+	 * must still reach the terminal cash reconciliation — the exact mismatch
+	 * proves it is included, and subtracting only the genuine day-31 debit
+	 * reconciles, proving the forged receipt is the sole cause.
+	 */
+	type UncoveredReceiptCase = [
+		label: string,
+		forgedDay: number,
+		/** Whether the genuine day-31 receipt stays declared before the forged one. */
+		keepsDay31Receipt: boolean,
+		uncoveredReason: string
+	];
+	it.each<UncoveredReceiptCase>([
+		// A day-94 receipt lies outside the 1..93 report horizon: no report
+		// carries its boundary (the forged receipt REPLACES the day-31 one).
+		[
+			'an out-of-horizon receipt day',
+			94,
+			false,
 			'day-94 receipt lies outside the 1..93 report horizon'
-		);
-		let reconciliationCash = result.setup.cashAfter - day94.debit;
-		let totalOperating = 0;
-		let totalFinancing = 0;
-		for (const report of result.game.reports) {
-			reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
-			totalOperating += report.operatingCashFlow;
-			totalFinancing += report.financingCashFlow;
-		}
-		const totalDirectDebits = result.setup.debit + day94.debit;
-		expect(evidence.totalDirectDebits).toBe(totalDirectDebits);
-		expect(evidence.invalidReasons).toContain(
-			`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(totalDirectDebits)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
-		);
-		// Without the out-of-horizon debit the accumulator would have matched
-		// the real terminal cash — the mismatch is caused by the +100 alone.
-		let reconciliationWithoutDay94 = result.setup.cashAfter - day31Receipt.debit;
-		for (const report of result.game.reports) {
-			reconciliationWithoutDay94 += report.operatingCashFlow + report.financingCashFlow;
-		}
-		expect(reconciliationWithoutDay94).toBe(result.game.reports[92]!.cashAfter);
-	});
-
-	it('rejects a non-integer receipt day inside the horizon and still reconciles its debit', (ctx) => {
-		// Numeric range is not receipt-day coverage: a day-31.5 receipt sits
-		// inside 1..93 but no report carries that day, so it has no boundary to
-		// check and must be flagged itself. Its declared debit still counts in
-		// the reconciliation (inflated by 100 so a reconciliation that omitted
-		// it would silently pass; the exact mismatch proves it is included).
-		const { result, day31Receipt } = completedDelayedArm(ctx, HARBOR_SEEDS[0]);
-		const day315: SetupReceipt = {
-			...structuredClone(day31Receipt),
-			day: 31.5,
-			debit: day31Receipt.debit + 100
-		};
-		const evidence = summarizeHarborHorizonArm(result, {
-			expectedInitialStoreCount: 1,
-			expectedFinalStoreCount: 2,
-			days: HARBOR_DELAYED_DAYS,
-			receipts: [result.setup, structuredClone(day31Receipt), day315],
-			expectUpgrade: false,
-			expectTargets: true
-		});
-		expect(evidence.invalidReasons).toContain(
+		],
+		// A day-31.5 receipt sits inside the horizon but no report carries that
+		// day: numeric range alone is not receipt-day coverage (the genuine
+		// day-31 receipt stays declared before it).
+		[
+			'a non-integer receipt day inside the horizon',
+			31.5,
+			true,
 			'day-31.5 receipt has no matching report in the horizon'
-		);
-		let reconciliationCash = result.setup.cashAfter - day31Receipt.debit - day315.debit;
-		let totalOperating = 0;
-		let totalFinancing = 0;
-		for (const report of result.game.reports) {
-			reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
-			totalOperating += report.operatingCashFlow;
-			totalFinancing += report.financingCashFlow;
+		]
+	])(
+		'rejects %s and still reconciles its debit',
+		(_label, forgedDay, keepsDay31Receipt, uncoveredReason) => {
+			// it.each callbacks get no TestContext: the pinned matrix completes
+			// every trajectory, so the guards throw instead of skipping.
+			const run = delayedArm(HARBOR_SEEDS[0]);
+			if (run.result.status !== 'complete') {
+				throw new Error(
+					`real delayed arm for seed ${HARBOR_SEEDS[0]} is not a completed trajectory: ${run.result.reason}`
+				);
+			}
+			const day31Receipt = run.hook.receipt;
+			if (!day31Receipt) throw new Error('completed delayed arm has no day-31 receipt');
+			const { result } = run;
+			const forged: SetupReceipt = {
+				...structuredClone(day31Receipt),
+				day: forgedDay,
+				debit: day31Receipt.debit + 100
+			};
+			const receipts = keepsDay31Receipt
+				? [result.setup, structuredClone(day31Receipt), forged]
+				: [result.setup, forged];
+			const evidence = summarizeHarborHorizonArm(result, {
+				expectedInitialStoreCount: 1,
+				expectedFinalStoreCount: 2,
+				days: HARBOR_DELAYED_DAYS,
+				receipts,
+				expectUpgrade: false,
+				expectTargets: true
+			});
+			expect(evidence.invalidReasons).toContain(uncoveredReason);
+			let reconciliationCash = result.setup.cashAfter;
+			for (const receipt of receipts.slice(1)) reconciliationCash -= receipt.debit;
+			let totalOperating = 0;
+			let totalFinancing = 0;
+			for (const report of result.game.reports) {
+				reconciliationCash += report.operatingCashFlow + report.financingCashFlow;
+				totalOperating += report.operatingCashFlow;
+				totalFinancing += report.financingCashFlow;
+			}
+			const totalDirectDebits = receipts.reduce((total, receipt) => total + receipt.debit, 0);
+			expect(evidence.totalDirectDebits).toBe(totalDirectDebits);
+			expect(evidence.invalidReasons).toContain(
+				`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(totalDirectDebits)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
+			);
+			// Without the forged +100 the accumulator would have matched the real
+			// terminal cash — the mismatch is caused by the forged receipt alone.
+			let reconciliationWithoutForged = result.setup.cashAfter - day31Receipt.debit;
+			for (const report of result.game.reports) {
+				reconciliationWithoutForged += report.operatingCashFlow + report.financingCashFlow;
+			}
+			expect(reconciliationWithoutForged).toBe(result.game.reports[92]!.cashAfter);
 		}
-		const totalDirectDebits = result.setup.debit + day31Receipt.debit + day315.debit;
-		expect(evidence.totalDirectDebits).toBe(totalDirectDebits);
-		expect(evidence.invalidReasons).toContain(
-			`cash continuity: terminal cash ${formatMoney(result.game.reports[92]!.cashAfter)} does not equal founding cash ${formatMoney(result.setup.debit + result.setup.cashAfter)} - total direct debits ${formatMoney(totalDirectDebits)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
-		);
-		// Without the day-31.5 debit the accumulator would have matched the
-		// real terminal cash — the mismatch is caused by that receipt alone.
-		let reconciliationWithoutDay315 = result.setup.cashAfter - day31Receipt.debit;
-		for (const report of result.game.reports) {
-			reconciliationWithoutDay315 += report.operatingCashFlow + report.financingCashFlow;
-		}
-		expect(reconciliationWithoutDay315).toBe(result.game.reports[92]!.cashAfter);
-	});
+	);
 
 	it('requires the delayed opening receipt to sit at the day-31 boundary', (ctx) => {
 		const { result, day31Receipt } = completedDelayedArm(ctx, HARBOR_SEEDS[0]);
@@ -767,6 +775,47 @@ describe('HPA-1102 terminal-vs-last-receipt comparison mode', () => {
 		]);
 	});
 
+	it('invalidates the one-store judgment on the same reversed day-one receipt (HPA-1102 path)', (ctx: TestContext) => {
+		// The same forge through the HPA-1102 path: the FULL cloned matrix with
+		// the first seed's one-store arm's day-one receipt lots reversed —
+		// the judgment must turn INVALID via the terminal-vs-last-receipt
+		// identity reason carried on that slot's evidence.
+		const runs: DelayedExpansionArmRun[] = realDelayedMatrix().map((run) => ({
+			...run,
+			// Results are cloned so the memoized matrix stays pristine; the
+			// hooks are read-only in the summarizer and shared by reference.
+			result: structuredClone(run.result)
+		}));
+		const oneRun = runs.find(
+			(candidate) => candidate.seed === FIRST_SEED && candidate.arm === 'one'
+		)!;
+		if (oneRun.result.status !== 'complete') {
+			ctx.skip(
+				`real one-store arm for seed ${FIRST_SEED} is not a completed trajectory: ${oneRun.result.reason}`
+			);
+		}
+		for (const store of oneRun.result.setup.stores) store.openingLots.reverse();
+		const summaries = summarizeDelayedExpansionMatrix(runs);
+		const storeId = oneRun.result.setup.stores[0]!.id;
+		const terminalProductIds = oneRun.result.game.stores
+			.find((store) => store.id === storeId)!
+			.products.map((product) => product.productId);
+		const receiptProductIds = oneRun.result.setup.stores[0]!.openingLots.map(
+			(lot) => lot.productId
+		);
+		const productOrderReason = `terminal store ${storeId} product ids [${terminalProductIds.join(', ')}] do not match the day-1 receipt ordered ids [${receiptProductIds.join(', ')}]`;
+		// The slot stays a completed trajectory; the identity reason lives in
+		// its evidence — exactly that one reason, nothing else.
+		expect(trajectorySlot(summaries, FIRST_SEED, 'one').evidence.invalidReasons).toEqual([
+			productOrderReason
+		]);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'one')?.invalidReasons
+		).toEqual([`one-store arm: ${productOrderReason}`]);
+	});
+
 	it('keeps the legacy projection unchanged on the same reversed day-one receipt', (ctx) => {
 		const pristine = realOneStoreRun(ctx);
 		const forged = structuredClone(pristine);
@@ -782,6 +831,111 @@ describe('HPA-1102 terminal-vs-last-receipt comparison mode', () => {
 		expect(summarizeHarborDiagnosticArm(forged, legacyOptions).invalidReasons).toEqual(
 			summarizeHarborDiagnosticArm(pristine, legacyOptions).invalidReasons
 		);
+	});
+});
+
+describe('HPA-1102 per-close report-row coverage', () => {
+	/** Only the per-close coverage reasons: a deleted row also causes stock-balance reasons, which stay out of the pin. */
+	function coverageReasons(evidence: HorizonArmEvidence): string[] {
+		return evidence.invalidReasons.filter((reason) => reason.includes('has no report row'));
+	}
+
+	/** The real completed seed-20260503 one-store run (memoized) as a fresh clone. */
+	function clonedOneStoreRun(ctx: TestContext) {
+		const run = realDelayedMatrix().find(
+			(entry) => entry.seed === FIRST_SEED && entry.arm === 'one'
+		)!;
+		if (run.result.status !== 'complete') {
+			ctx.skip(
+				`real one-store arm for seed ${FIRST_SEED} is not a completed trajectory: ${run.result.reason}`
+			);
+		}
+		return structuredClone(run.result);
+	}
+
+	it('flags a deleted store row and a deleted pinned-SKU row on the one-store arm', (ctx: TestContext) => {
+		const forged = clonedOneStoreRun(ctx);
+		const storeId = forged.setup.stores[0]!.id;
+		// Close 40 loses the whole store row: the store-coverage reason.
+		const close40 = forged.game.reports.find((report) => report.day === 40)!;
+		close40.storeReports = close40.storeReports.filter((row) => row.storeId !== storeId);
+		// Close 41 keeps the store row but loses its pinned snacks row: the SKU-coverage reason.
+		const close41 = forged.game.reports.find((report) => report.day === 41)!;
+		const row41 = close41.storeReports.find((row) => row.storeId === storeId)!;
+		row41.productReports = row41.productReports.filter(
+			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[1]
+		);
+		const evidence = summarizeHarborHorizonArm(forged, {
+			expectedInitialStoreCount: 1,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [forged.setup],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		// Exactly the two coverage reasons — count 1, the right first closes,
+		// and the day-1 birth day.
+		expect(coverageReasons(evidence)).toEqual([
+			`store ${storeId} has no report row on 1 close(s) after its day-1 opening receipt (first close 40)`,
+			`store ${storeId} ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 41)`
+		]);
+	});
+
+	it("flags a deleted delayed-arm row with the new store's day-31 birth day", (ctx: TestContext) => {
+		const run = delayedArm(FIRST_SEED);
+		if (run.result.status !== 'complete') {
+			ctx.skip(
+				`real delayed arm for seed ${FIRST_SEED} is not a completed trajectory: ${run.result.reason}`
+			);
+		}
+		const day31Receipt = run.hook.receipt;
+		if (!day31Receipt) throw new Error('completed delayed arm has no day-31 receipt');
+		const forged = structuredClone(run.result);
+		const close45 = forged.game.reports.find((report) => report.day === 45)!;
+		close45.storeReports = close45.storeReports.filter((row) => row.storeId !== 'store-2');
+		const evidence = summarizeHarborHorizonArm(forged, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [forged.setup, day31Receipt],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		// The birth day is the store's FIRST receipt appearance (day 31), so the
+		// reason names day 31 — not the close where the row went missing.
+		expect(coverageReasons(evidence)).toEqual([
+			'store store-2 has no report row on 1 close(s) after its day-31 opening receipt (first close 45)'
+		]);
+	});
+
+	it('reports no coverage reasons on the untouched arms', (ctx: TestContext) => {
+		const one = clonedOneStoreRun(ctx);
+		const oneEvidence = summarizeHarborHorizonArm(one, {
+			expectedInitialStoreCount: 1,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [one.setup],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		expect(coverageReasons(oneEvidence)).toEqual([]);
+		const delayedRun = delayedArm(FIRST_SEED);
+		if (delayedRun.result.status !== 'complete') {
+			ctx.skip(
+				`real delayed arm for seed ${FIRST_SEED} is not a completed trajectory: ${delayedRun.result.reason}`
+			);
+		}
+		const delayedEvidence = summarizeHarborHorizonArm(delayedRun.result, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [delayedRun.result.setup, delayedRun.hook.receipt!],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		expect(coverageReasons(delayedEvidence)).toEqual([]);
 	});
 });
 
@@ -809,13 +963,48 @@ describe('HPA-1102 typed staffing-shortage recognition', () => {
 		expect(hook.policyFailureReason).toBe(shortage.message);
 	});
 
-	it('an ordinary error with the same text is not the recognized type', () => {
+	it('an ordinary same-text error stays an ordinary failure and the typed shortage is recognized, both through the hook', () => {
 		const message =
 			'store store-2 not fully staffed after playbook (manager shortage 1, general shortage 2)';
-		// Recognition is `instanceof` only: identical text on a plain Error
-		// stays an ordinary failure (invalid evidence), never a policy stop.
-		expect(new Error(message)).not.toBeInstanceOf(HarborStaffingShortageError);
-		expect(new HarborStaffingShortageError(message).message).toBe(message);
+		const seed = HARBOR_SEEDS[0];
+		const founded = setupSingleHarborStore(createFoundingGame('convenience', seed).game, seed).game;
+		// (i) A plain Error with the shortage's exact text, thrown by the
+		// injected staff on a real day-31 hook call: rethrown unchanged — the
+		// same error instance, never wrapped — and recognition stays off.
+		const plainShortage = new Error(message);
+		const plainHook = createDelayedHarborStoreHook(founded, seed, {
+			staff: () => {
+				throw plainShortage;
+			}
+		});
+		let plainThrown: unknown;
+		try {
+			plainHook.onDay(founded, DELAYED_EXPANSION_OPEN_DAY);
+		} catch (error) {
+			plainThrown = error;
+		}
+		expect(plainThrown).toBe(plainShortage);
+		expect(plainThrown).not.toBeInstanceOf(HarborStaffingShortageError);
+		expect((plainThrown as Error).message).toBe(message);
+		expect(plainHook.policyFailureReason).toBeUndefined();
+
+		// (ii) The typed shortage through the same seam on the same call shape:
+		// recognized as the policy stop; the typed error itself propagates
+		// unchanged (no replacement throw), with its message preserved.
+		const typedShortage = new HarborStaffingShortageError(message);
+		const typedHook = createDelayedHarborStoreHook(founded, seed, {
+			staff: () => {
+				throw typedShortage;
+			}
+		});
+		let typedThrown: unknown;
+		try {
+			typedHook.onDay(founded, DELAYED_EXPANSION_OPEN_DAY);
+		} catch (error) {
+			typedThrown = error;
+		}
+		expect(typedThrown).toBe(typedShortage);
+		expect(typedHook.policyFailureReason).toBe(message);
 	});
 });
 
@@ -1363,22 +1552,17 @@ describe('HPA-1102 delayed run without a day-31 hook', () => {
  */
 describe('HPA-1102 runner-invalid delayed runs and cross-arm isolation', () => {
 	/**
-	 * The real seed-20260503 delayed/immediate tile anchors, guarded to
-	 * completed trajectories; a non-complete real arm skips the test instead
-	 * of failing it.
+	 * The real seed-20260503 immediate-arm tile anchors, guarded to a
+	 * completed IMMEDIATE trajectory — the only trajectory these anchors
+	 * read; a non-complete real arm skips the test instead of failing it.
 	 */
 	function realFirstSeedTiles(ctx: TestContext): {
 		immediateSecondTileId: string;
 		foundingTileId: string;
 	} {
-		const runs = realDelayedMatrix();
-		const delayed = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'delayed')!;
-		if (delayed.result.status !== 'complete') {
-			ctx.skip(
-				`real delayed arm for seed ${FIRST_SEED} is not a completed trajectory: ${delayed.result.reason}`
-			);
-		}
-		const immediate = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'immediate')!;
+		const immediate = realDelayedMatrix().find(
+			(run) => run.seed === FIRST_SEED && run.arm === 'immediate'
+		)!;
 		if (immediate.result.status !== 'complete') {
 			ctx.skip(
 				`real immediate arm for seed ${FIRST_SEED} is not a completed trajectory: ${immediate.result.reason}`
@@ -1975,6 +2159,9 @@ describe('HPA-1102 output formatting and CLI (synthetic, no ticks)', () => {
 		expect(deltas).toContain(
 			`delayed deltas seed ${SECOND_SEED} (delayed − one)\n  unavailable: delayed arm ${invalidReasons.join('; ')}`
 		);
+		expect(deltas).toContain(
+			`delayed deltas seed ${SECOND_SEED} (delayed − immediate)\n  unavailable: delayed arm ${invalidReasons.join('; ')}`
+		);
 		expect(deltas).toContain(FIRST_SEED_DELTA_BLOCKS[1]!);
 	});
 
@@ -2272,8 +2459,9 @@ describe('HPA-1102 native six-slot delayed-expansion matrix (memoized)', () => {
 				!solventInline ||
 				!openedAndStaffedInline ||
 				!controlEvidence ||
-				evidence.operatingIncomeDays61To90 - controlEvidence.operatingIncomeDays61To90 <= 0 ||
-				evidence.operatingCashFlowDays61To90 - controlEvidence.operatingCashFlowDays61To90 <= 0
+				// NaN-safe: a NaN delta is not positive, so the gate fires.
+				!(evidence.operatingIncomeDays61To90 - controlEvidence.operatingIncomeDays61To90 > 0) ||
+				!(evidence.operatingCashFlowDays61To90 - controlEvidence.operatingCashFlowDays61To90 > 0)
 			) {
 				anyNoGo = true;
 			}

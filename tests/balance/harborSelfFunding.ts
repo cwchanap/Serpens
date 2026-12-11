@@ -548,11 +548,14 @@ export interface DelayedHarborStoreHook {
  * unchanged `targetStateReasons` validation, boundary invariants
  * (2 stores, day 31, 30 closed reports) and one `buildSetupReceipt`. The
  * closure exposes the later receipt or the recognized policy-failure reason;
- * no scheduler, no retries, no prefix capture.
+ * no scheduler, no retries, no prefix capture. `deps.staff` optionally
+ * overrides the staffing playbook (test seam for error-type recognition);
+ * the default is the playbook itself.
  */
 export function createDelayedHarborStoreHook(
 	foundedGame: GameState,
-	seed: number
+	seed: number,
+	deps: { staff?: typeof staffHarborStores } = {}
 ): DelayedHarborStoreHook {
 	if (foundedGame.day !== 1) {
 		throw new Error(
@@ -597,7 +600,7 @@ export function createDelayedHarborStoreHook(
 			const newStore = opened.game.stores.find((store) => store.tileId === tile.id)!;
 			let staffed: GameState;
 			try {
-				staffed = staffHarborStores(opened.game, seed, cashBefore);
+				staffed = (deps.staff ?? staffHarborStores)(opened.game, seed, cashBefore);
 			} catch (error) {
 				// Typed recognition only: an ordinary error — however similar its
 				// text — stays an ordinary failure (INVALID evidence).
@@ -1980,9 +1983,39 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		? setup.cashAfter - laterReceipts.reduce((total, receipt) => total + receipt.debit, 0)
 		: null;
 	const cashContinuityReasons: string[] = [];
+	// Per-close report-row coverage: after a store's birth day, EVERY close
+	// must carry that store's row and, on it, one row per pinned SKU. Native
+	// reports are built from the game state, so a gap can only be mutated
+	// evidence; counted in this same traversal and reported after the loop.
+	const missingStoreRows = new Map<string, { count: number; firstClose: number }>();
+	const missingSkuRows = new Map<string, { count: number; firstClose: number }>();
+	const countMissingRow = (
+		coverage: Map<string, { count: number; firstClose: number }>,
+		key: string,
+		day: number
+	) => {
+		const entry = coverage.get(key);
+		if (entry) entry.count += 1;
+		else coverage.set(key, { count: 1, firstClose: day });
+	};
 	for (const [index, report] of reports.entries()) {
 		reportDays.add(report.day);
 		if (report.day !== index + 1) reportsOrdered = false;
+		for (const [storeId, birthDay] of birthDayByStore) {
+			// A store is active on every close from its birth day onward; a
+			// missing store row suppresses the per-SKU scan for that close.
+			if (birthDay > report.day) continue;
+			const storeReport = report.storeReports.find((row) => row.storeId === storeId);
+			if (!storeReport) {
+				countMissingRow(missingStoreRows, storeId, report.day);
+				continue;
+			}
+			for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+				if (!storeReport.productReports.some((row) => row.productId === productId)) {
+					countMissingRow(missingSkuRows, boundKey(storeId, productId), report.day);
+				}
+			}
+		}
 		if (!expectUpgrade) {
 			if (index === 0 && setup && report.cashBefore !== setup.cashAfter) {
 				cashContinuityReasons.push(
@@ -2135,6 +2168,27 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		invalidReasons.push(
 			`store ${storeId} has report rows before its day-${birthDayByStore.get(storeId)} opening receipt`
 		);
+	}
+	// Missing per-close rows after a store's birth day: one reason per store,
+	// then one per (store, pinned SKU), sorted by store id then pinned SKU
+	// order. Unconditional: native reports always carry these rows, so this
+	// can only fire on mutated evidence. A missing day-one receipt (no birth
+	// days) adds nothing — that evidence is already invalid above.
+	for (const storeId of [...birthDayByStore.keys()].sort()) {
+		const missingStore = missingStoreRows.get(storeId);
+		if (missingStore) {
+			invalidReasons.push(
+				`store ${storeId} has no report row on ${missingStore.count} close(s) after its day-${birthDayByStore.get(storeId)} opening receipt (first close ${missingStore.firstClose})`
+			);
+		}
+		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
+			const missingSku = missingSkuRows.get(boundKey(storeId, productId));
+			if (missingSku) {
+				invalidReasons.push(
+					`store ${storeId} ${productId} has no report row on ${missingSku.count} close(s) (first close ${missingSku.firstClose})`
+				);
+			}
+		}
 	}
 	if (expectUpgrade && upgrade) {
 		const report61 = reports.find((report) => report.day === HARBOR_UPGRADE_DAY - 1);
@@ -2338,10 +2392,14 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		firstPaidOrder,
 		paidStockSalesBounds,
 		// The legacy day1→final catalog comparison only fits arms whose store set
-		// never changes; multi-receipt arms carry their catalog validity in the
+		// never changes AND whose terminal catalog is not already validated
+		// against the last receipt (compareTerminalToLastReceipt): multi-receipt
+		// arms and explicit-comparison arms carry their catalog validity in the
 		// receipt-extension and terminal-vs-last-receipt reasons above.
 		productCatalogUnchanged:
-			day1 && laterReceipts.length === 0 ? catalogUnchangedAcrossRun(day1, result.game) : true,
+			day1 && laterReceipts.length === 0 && !compareTerminalToLastReceipt
+				? catalogUnchangedAcrossRun(day1, result.game)
+				: true,
 		unexpectedFreeReceipts,
 		unexpectedSkus: [...unexpectedSkus].sort(),
 		invalidReasons,
