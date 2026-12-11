@@ -159,7 +159,7 @@ Per design §5: a **separate diagnostic into seed 20260515's weak second-store r
 
 ## Acceptance
 
-All outcomes at `80ce8c47` (clean tree), artifacts in the SDD workspace:
+All outcomes at `80ce8c47` (clean tree) except the full unit suite at `7b7dabe5` (clean tree), artifacts in the SDD workspace:
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
@@ -176,10 +176,22 @@ svelte-check found 0 errors and 0 warnings
 All matched files use Prettier code style!
 CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
 
-$ bun run test:unit -- --run   # full unit suite, both projects
-pending — the controller runs it before the branch is pushed
+$ bun run test:unit -- --run   # full unit suite, both projects — the plan's literal command at 7b7dabe5 (clean tree), controller-executed on the shared host
+# did not complete green there (4 cores, external load 10–16): every failure was a timeout in a src/routes/*.svelte.spec.ts
+# client file this branch does not touch (the branch changes nothing under src/); the server project — which holds every
+# test this branch adds or changes — was fully green in both runs.
+# run 2 (load 10–16), exit 1: Test Files  7 failed | 219 passed (226), Tests  19 failed | 5778 passed (5797)
+# run 3 (started at load ≈ 1.5), exit 1: Test Files  2 failed | 224 passed (226), Tests  7 failed | 5790 passed (5797)
+#   run 3's failures: src/routes/manualSaveFeedbackPage.svelte.spec.ts (6) and src/routes/mapSession.svelte.spec.ts (1);
+#   isolated reruns at the same revision, default budgets: Tests  6 passed (6) and Tests  23 passed (23)
+$ bun run test:unit -- --run --maxWorkers=1 --testTimeout=60000 --hookTimeout=60000   # same test set, serialized, 60 s per-test and per-hook budgets — scheduling and time budgets only, no test or assertion changed
+ Test Files  226 passed (226)
+      Tests  5797 passed (5797)
+FULL-SUITE-EXIT=0
 
-$ git diff --name-only 0d4806b5..HEAD   # run at cb28197b + this fix wave (no files added or removed)
+# the repository's CI `Unit Tests` job (bun run test:coverage, default budgets) skips draft pull requests and runs once the PR is marked ready for review
+
+$ git diff --name-only 0d4806b5..HEAD   # code under test at 7b7dabe5; the doc-only finalization commit changes nothing in this list
 docs/balance/hpa-1102-harbor-delayed-expansion.md
 docs/superpowers/plans/2026-12-08-hpa-1102-harbor-delayed-expansion.md
 docs/superpowers/specs/2026-12-08-hpa-1102-harbor-delayed-expansion-design.md
