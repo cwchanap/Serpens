@@ -22,7 +22,7 @@ One ticket, one PR: the design, the shared-core implementation and this evidence
 bun tests/balance/harborDelayedExpansion.ts
 ```
 
-Exit code `0` — a complete valid NO-GO exits successfully by design; only missing/invalid evidence exits nonzero. Executed at `80ce8c47`: 45 stdout lines, 0 bytes on stderr; the acceptance script ran the CLI twice more — byte-identical (below). The CLI prints only the verdict line, the six-slot evidence table and the per-seed delayed-minus-control deltas.
+Exit code `0` — a complete valid NO-GO exits successfully by design; only missing/invalid evidence exits nonzero. Executed at `80ce8c47`: 45 stdout lines, 0 bytes on stderr; the acceptance script ran the CLI twice more — byte-identical (below); re-executed at `7b7dabe5` with byte-identical output (see Acceptance). The CLI prints only the verdict line, the six-slot evidence table and the per-seed delayed-minus-control deltas.
 
 ## CLI output (verbatim)
 
@@ -133,7 +133,7 @@ The 20260515 delayed arm fails its gates in the printed order: `negative observa
 - The one and delayed arms' day-one states and reports 1–30 are deep-equal — asserted by the summarizer's matched-prefix check (`isDeepStrictEqual` on the day-1 states and on report slices 1–30) and passed on the live matrix; the day-31 hook is the first legitimate divergence.
 - No INVALID or policy-failure slots: all six slots are complete trajectories, so the NO-GO is a valid economic verdict, not an evidence defect.
 - Paid-stock coverage 2/2 stores × 2 skus on immediate/delayed and 1/1 × 2 on one-store arms, all bounds positive (above). Stock and cash reconciliation hold: receipt-boundary continuity (close-30 cashAfter = day-31 receipt cashAfter + debit; close-31 cashBefore = receipt cashAfter), per-store/SKU paid-stock bounds, and terminal cash = founding cash − Σ direct debits + cumulative OCF + financing (the CLI's cash equations), all enforced by the shared horizon summarizer.
-- Focused specs at `80ce8c47`: 3 files, **165 passed (165)** (delayed-expansion, expansion-diagnostic and self-funding specs; the memoized native delayed-arm spec asserts the day-31 receipt, tile, setup-cost debit, store birth, staffing, target readback and bounds).
+- Focused specs at `80ce8c47`: 3 files, **165 passed (165)** (delayed-expansion, expansion-diagnostic and self-funding specs; the memoized native delayed-arm spec asserts the day-31 receipt, tile, setup-cost debit, store birth, staffing, target readback and bounds); re-run at `7b7dabe5`: 3 files, **170 passed (170)**.
 - Both historical CLIs byte-exact: the plan §3 POSIX script (exit 0) diffs `bun tests/balance/harborSelfFunding.ts` and `bun tests/balance/harborExpansionDiagnostic.ts` against the frozen transcripts in `docs/balance/hpa-1147-harbor-self-funding.md` and `docs/balance/hpa-1091-harbor-expansion-diagnostic.md` — both identical, all stderr empty, and the new CLI's two runs byte-identical.
 
 ## Decision
@@ -159,7 +159,7 @@ Per design §5: a **separate diagnostic into seed 20260515's weak second-store r
 
 ## Acceptance
 
-All outcomes at `80ce8c47` (clean tree) except the full unit suite at `7b7dabe5` (clean tree), artifacts in the SDD workspace:
+All outcomes at `80ce8c47` (clean tree), then the same light acceptance re-run at the final code revision `7b7dabe5` (clean tree); the full unit suite was executed at `7b7dabe5` (clean tree). The CLI transcript embedded in this document is identical at both revisions. Artifacts in the SDD workspace:
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
@@ -176,6 +176,21 @@ svelte-check found 0 errors and 0 warnings
 All matched files use Prettier code style!
 CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
 
+$ # light acceptance re-run at the final code revision `7b7dabe5` (clean tree)
+$ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
+ Test Files  3 passed (3)
+      Tests  170 passed (170)
+FOCUSED-EXIT=0
+
+$ bun tests/balance/harborDelayedExpansion.ts   # single run, then the plan §3 POSIX script (two more runs)
+CLI-EXIT=0          # 45 stdout lines, 0 bytes stderr, byte-identical to the transcript above
+SCRIPT-EXIT=0       # the two CLI runs byte-identical; both historical CLIs byte-exact vs their frozen transcripts
+
+$ bun run check && bun run lint && git diff --check
+svelte-check found 0 errors and 0 warnings
+# prettier + eslint clean; git diff --check clean
+CHECK-EXIT=0 / LINT-EXIT=0 / DIFF-CHECK-EXIT=0
+
 $ bun run test:unit -- --run   # full unit suite, both projects — the plan's literal command at 7b7dabe5 (clean tree), controller-executed on the shared host
 # did not complete green there (4 cores, external load 10–16): every failure was a timeout in a src/routes/*.svelte.spec.ts
 # client file this branch does not touch (the branch changes nothing under src/); the server project — which holds every
@@ -184,6 +199,9 @@ $ bun run test:unit -- --run   # full unit suite, both projects — the plan's l
 # run 3 (started at load ≈ 1.5), exit 1: Test Files  2 failed | 224 passed (226), Tests  7 failed | 5790 passed (5797)
 #   run 3's failures: src/routes/manualSaveFeedbackPage.svelte.spec.ts (6) and src/routes/mapSession.svelte.spec.ts (1);
 #   isolated reruns at the same revision, default budgets: Tests  6 passed (6) and Tests  23 passed (23)
+$ bun run test:unit -- --run --maxWorkers=1   # run 4: same test set, serialized, default budgets — exit 1 (external load spike ≈ 13)
+# Test Files  3 failed | 223 passed (226), Tests  15 failed | 5782 passed (5797)
+# timeouts only, in mapSession, saveUi and manualSaveFeedbackPage .svelte.spec.ts
 $ bun run test:unit -- --run --maxWorkers=1 --testTimeout=60000 --hookTimeout=60000   # same test set, serialized, 60 s per-test and per-hook budgets — scheduling and time budgets only, no test or assertion changed
  Test Files  226 passed (226)
       Tests  5797 passed (5797)
