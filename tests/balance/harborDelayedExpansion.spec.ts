@@ -908,7 +908,7 @@ describe('HPA-1102 per-close report-row coverage', () => {
 		]);
 	});
 
-	it('orders coverage reasons across stores with counts and first closes on the delayed arm', (ctx: TestContext) => {
+	it('orders coverage reasons across stores and within a store by pinned SKU', (ctx: TestContext) => {
 		const run = delayedArm(FIRST_SEED);
 		if (run.result.status !== 'complete') {
 			ctx.skip(
@@ -916,19 +916,25 @@ describe('HPA-1102 per-close report-row coverage', () => {
 			);
 		}
 		const forged = structuredClone(run.result);
-		// store-2 loses its whole row on closes 45 and 46: one store reason,
+		// store-2 loses its whole row on closes 45 and 47: one store reason,
 		// counting 2 at first close 45 (a missing store row suppresses the
-		// per-SKU scan for that close).
-		for (const day of [45, 46]) {
+		// per-SKU scan for that close, so store-2 gets no SKU reasons).
+		for (const day of [45, 47]) {
 			const close = forged.game.reports.find((report) => report.day === day)!;
 			close.storeReports = close.storeReports.filter((row) => row.storeId !== 'store-2');
 		}
-		// One later close loses only store-1's pinned water row: count 1 at
-		// first close 50.
+		// store-1 keeps every store row (the per-SKU scan keeps running) but
+		// loses one pinned SKU per close: water on close 50, snacks on 52 —
+		// two per-SKU reasons, count 1 each.
 		const close50 = forged.game.reports.find((report) => report.day === 50)!;
 		const row50 = close50.storeReports.find((row) => row.storeId === 'store-1')!;
 		row50.productReports = row50.productReports.filter(
 			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[0]
+		);
+		const close52 = forged.game.reports.find((report) => report.day === 52)!;
+		const row52 = close52.storeReports.find((row) => row.storeId === 'store-1')!;
+		row52.productReports = row52.productReports.filter(
+			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[1]
 		);
 		const evidence = summarizeHarborHorizonArm(forged, {
 			expectedInitialStoreCount: 1,
@@ -939,14 +945,24 @@ describe('HPA-1102 per-close report-row coverage', () => {
 			expectTargets: true,
 			compareTerminalToLastReceipt: true
 		});
-		// Store-1's SKU reason sorts before store-2's store reason; a missing
-		// store row suppresses the per-SKU scan for that close, so store-2's
-		// whole-row gap contributes only the store reason. Exact counts and
-		// first closes for both.
-		expect(coverageReasons(evidence)).toEqual([
-			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[0]} has no report row on 1 close(s) (first close 50)`,
+		// Pin only these three reasons — by their indices in invalidReasons
+		// (the forged rows also cause stock-balance reasons, which stay out of
+		// the pin): store-1's SKU reasons in pinned-SKU order, then store-2's
+		// store reason. Cross-store AND within-store order at once, with the
+		// exact counts and first closes baked into the searched messages.
+		const reasons = evidence.invalidReasons;
+		const waterAt = reasons.indexOf(
+			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[0]} has no report row on 1 close(s) (first close 50)`
+		);
+		const snacksAt = reasons.indexOf(
+			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 52)`
+		);
+		const store2At = reasons.indexOf(
 			'store store-2 has no report row on 2 close(s) after its day-31 opening receipt (first close 45)'
-		]);
+		);
+		expect(waterAt).toBeGreaterThanOrEqual(0);
+		expect(snacksAt).toBeGreaterThan(waterAt);
+		expect(store2At).toBeGreaterThan(snacksAt);
 	});
 
 	it('reports no coverage reasons on the untouched arms', (ctx: TestContext) => {
