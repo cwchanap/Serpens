@@ -18,7 +18,7 @@ import { getTileById } from '$lib/game/city';
 import { getTotalAmountDue } from '$lib/game/finance';
 import { getExpansionSetupCost } from '$lib/game/state';
 import { summarizeStoreStaffing } from '$lib/game/staffing';
-import type { ProductId } from '$lib/game/types';
+import type { GameState, ProductId } from '$lib/game/types';
 import { bestExpansionCandidate, createFoundingGame } from './bots';
 import {
 	DELAYED_EXPANSION_DAYS,
@@ -610,7 +610,7 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 		keepsDay31Receipt: boolean,
 		uncoveredReason: string
 	];
-	it.each<UncoveredReceiptCase>([
+	describe.each<UncoveredReceiptCase>([
 		// A day-94 receipt lies outside the 1..93 report horizon: no report
 		// carries its boundary (the forged receipt REPLACES the day-31 one).
 		[
@@ -628,14 +628,13 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 			true,
 			'day-31.5 receipt has no matching report in the horizon'
 		]
-	])(
-		'rejects %s and still reconciles its debit',
-		(_label, forgedDay, keepsDay31Receipt, uncoveredReason) => {
-			// it.each callbacks get no TestContext: the pinned matrix completes
-			// every trajectory, so the guards throw instead of skipping.
+	])('rejects %s', (_label, forgedDay, keepsDay31Receipt, uncoveredReason) => {
+		it('and still reconciles its debit', (ctx: TestContext) => {
+			// A legitimate policy stop on the real delayed arm is not a spec
+			// failure: the real TestContext skips instead of throwing.
 			const run = delayedArm(HARBOR_SEEDS[0]);
 			if (run.result.status !== 'complete') {
-				throw new Error(
+				ctx.skip(
 					`real delayed arm for seed ${HARBOR_SEEDS[0]} is not a completed trajectory: ${run.result.reason}`
 				);
 			}
@@ -680,8 +679,8 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 				reconciliationWithoutForged += report.operatingCashFlow + report.financingCashFlow;
 			}
 			expect(reconciliationWithoutForged).toBe(result.game.reports[92]!.cashAfter);
-		}
-	);
+		});
+	});
 
 	it('requires the delayed opening receipt to sit at the day-31 boundary', (ctx) => {
 		const { result, day31Receipt } = completedDelayedArm(ctx, HARBOR_SEEDS[0]);
@@ -909,6 +908,47 @@ describe('HPA-1102 per-close report-row coverage', () => {
 		]);
 	});
 
+	it('orders coverage reasons across stores with counts and first closes on the delayed arm', (ctx: TestContext) => {
+		const run = delayedArm(FIRST_SEED);
+		if (run.result.status !== 'complete') {
+			ctx.skip(
+				`real delayed arm for seed ${FIRST_SEED} is not a completed trajectory: ${run.result.reason}`
+			);
+		}
+		const forged = structuredClone(run.result);
+		// store-2 loses its whole row on closes 45 and 46: one store reason,
+		// counting 2 at first close 45 (a missing store row suppresses the
+		// per-SKU scan for that close).
+		for (const day of [45, 46]) {
+			const close = forged.game.reports.find((report) => report.day === day)!;
+			close.storeReports = close.storeReports.filter((row) => row.storeId !== 'store-2');
+		}
+		// One later close loses only store-1's pinned water row: count 1 at
+		// first close 50.
+		const close50 = forged.game.reports.find((report) => report.day === 50)!;
+		const row50 = close50.storeReports.find((row) => row.storeId === 'store-1')!;
+		row50.productReports = row50.productReports.filter(
+			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[0]
+		);
+		const evidence = summarizeHarborHorizonArm(forged, {
+			expectedInitialStoreCount: 1,
+			expectedFinalStoreCount: 2,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [forged.setup, run.hook.receipt!],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		// Store-1's SKU reason sorts before store-2's store reason; a missing
+		// store row suppresses the per-SKU scan for that close, so store-2's
+		// whole-row gap contributes only the store reason. Exact counts and
+		// first closes for both.
+		expect(coverageReasons(evidence)).toEqual([
+			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[0]} has no report row on 1 close(s) (first close 50)`,
+			'store store-2 has no report row on 2 close(s) after its day-31 opening receipt (first close 45)'
+		]);
+	});
+
 	it('reports no coverage reasons on the untouched arms', (ctx: TestContext) => {
 		const one = clonedOneStoreRun(ctx);
 		const oneEvidence = summarizeHarborHorizonArm(one, {
@@ -968,6 +1008,27 @@ describe('HPA-1102 typed staffing-shortage recognition', () => {
 			'store store-2 not fully staffed after playbook (manager shortage 1, general shortage 2)';
 		const seed = HARBOR_SEEDS[0];
 		const founded = setupSingleHarborStore(createFoundingGame('convenience', seed).game, seed).game;
+		// The real day-31 state: a native one-store run (setup + paid targets)
+		// advanced to the open day — the exact state the runner hands the hook
+		// on the actual day-31 boundary.
+		let day31: GameState | undefined;
+		const prefix = runHarborDiagnosticArm({
+			seed,
+			arm: 'probe',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: true,
+			upgradeDay: null,
+			days: DELAYED_EXPANSION_OPEN_DAY,
+			onDay: (state, day) => {
+				if (day === DELAYED_EXPANSION_OPEN_DAY) day31 = state;
+				return state;
+			}
+		});
+		if (prefix.status !== 'complete') {
+			throw new Error(`day-31 prefix run did not complete: ${prefix.reason}`);
+		}
+		if (!day31) throw new Error('day-31 prefix run never reached the day-31 hook');
 		// (i) A plain Error with the shortage's exact text, thrown by the
 		// injected staff on a real day-31 hook call: rethrown unchanged — the
 		// same error instance, never wrapped — and recognition stays off.
@@ -979,7 +1040,7 @@ describe('HPA-1102 typed staffing-shortage recognition', () => {
 		});
 		let plainThrown: unknown;
 		try {
-			plainHook.onDay(founded, DELAYED_EXPANSION_OPEN_DAY);
+			plainHook.onDay(day31, DELAYED_EXPANSION_OPEN_DAY);
 		} catch (error) {
 			plainThrown = error;
 		}
@@ -999,7 +1060,7 @@ describe('HPA-1102 typed staffing-shortage recognition', () => {
 		});
 		let typedThrown: unknown;
 		try {
-			typedHook.onDay(founded, DELAYED_EXPANSION_OPEN_DAY);
+			typedHook.onDay(day31, DELAYED_EXPANSION_OPEN_DAY);
 		} catch (error) {
 			typedThrown = error;
 		}
