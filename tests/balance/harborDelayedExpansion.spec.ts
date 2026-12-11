@@ -476,10 +476,10 @@ describe('HPA-1102 native delayed arm (Task 1 invariants)', () => {
  * coverage) and §4 cash reconciliation over every declared debit; terminal-
  * vs-last-receipt → spec §3; typed shortage / no-hook / cross-arm isolation →
  * §2 policy-failure mapping and pinned-tile comparison; legacy store-slicing
- * regression → legacy projections unchanged; decision table and formatting →
- * spec §6 synthetic summaries; per-close row coverage → native reports always
- * carry one row per store and SKU, so the check can only fire on mutated
- * evidence.
+ * regression → legacy projections unchanged; decision table → spec §6
+ * synthetic summaries; formatting → spec §5 (Output); per-close row coverage
+ * → spec §3 "gate report rows by birth day" / §4 "reject reports before
+ * birth" and whole-branch review F1.
  */
 describe('HPA-1102 horizon summary receipt enforcement', () => {
 	/**
@@ -630,17 +630,7 @@ describe('HPA-1102 horizon summary receipt enforcement', () => {
 		]
 	])('rejects %s', (_label, forgedDay, keepsDay31Receipt, uncoveredReason) => {
 		it('and still reconciles its debit', (ctx: TestContext) => {
-			// A legitimate policy stop on the real delayed arm is not a spec
-			// failure: the real TestContext skips instead of throwing.
-			const run = delayedArm(HARBOR_SEEDS[0]);
-			if (run.result.status !== 'complete') {
-				ctx.skip(
-					`real delayed arm for seed ${HARBOR_SEEDS[0]} is not a completed trajectory: ${run.result.reason}`
-				);
-			}
-			const day31Receipt = run.hook.receipt;
-			if (!day31Receipt) throw new Error('completed delayed arm has no day-31 receipt');
-			const { result } = run;
+			const { result, day31Receipt } = completedDelayedArm(ctx, HARBOR_SEEDS[0]);
 			const forged: SetupReceipt = {
 				...structuredClone(day31Receipt),
 				day: forgedDay,
@@ -831,6 +821,47 @@ describe('HPA-1102 terminal-vs-last-receipt comparison mode', () => {
 			summarizeHarborDiagnosticArm(pristine, legacyOptions).invalidReasons
 		);
 	});
+
+	it('treats the last receipt as the sole terminal-catalog authority for flag-on arms', (ctx) => {
+		// W2 pin: with `compareTerminalToLastReceipt` the day-one snapshot is
+		// never a catalog authority — permuting ONLY the snapshot's product
+		// order yields no catalog and no identity reason (the matching day-one
+		// receipt stays the sole authority), while the legacy projection still
+		// flags the same forge through its historical day1→final comparison.
+		const pristine = realOneStoreRun(ctx);
+		const forged = structuredClone(pristine);
+		forged.day1.stores[0]!.products.reverse();
+		const evidence = summarizeHarborHorizonArm(forged, {
+			expectedInitialStoreCount: 1,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [forged.setup],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		expect(evidence.productCatalogUnchanged).toBe(true);
+		expect(
+			evidence.invalidReasons.filter(
+				(reason) =>
+					reason.includes('store product catalog changed') ||
+					reason.includes('do not match the day-1 receipt ordered ids')
+			)
+		).toEqual([]);
+		const legacy = summarizeHarborDiagnosticArm(forged, {
+			expectedStoreCount: 1,
+			expectUpgrade: false,
+			expectTargets: true
+		});
+		expect(legacy.productCatalogUnchanged).toBe(false);
+		expect(
+			armValidityReasons(legacy, {
+				role: 'one-store',
+				upgradeDay: null,
+				freeReceiptsInvalid: true,
+				catalogComparable: true
+			})
+		).toContain('one-store arm store product catalog changed across the run');
+	});
 });
 
 describe('HPA-1102 per-close report-row coverage', () => {
@@ -855,15 +886,17 @@ describe('HPA-1102 per-close report-row coverage', () => {
 	it('flags a deleted store row and a deleted pinned-SKU row on the one-store arm', (ctx: TestContext) => {
 		const forged = clonedOneStoreRun(ctx);
 		const storeId = forged.setup.stores[0]!.id;
-		// Close 40 loses the whole store row: the store-coverage reason.
+		// Close 40 keeps the store row but loses its pinned snacks row; close 41
+		// loses the whole store row: the SKU reason is DISCOVERED first (close
+		// 40 before 41) yet the store reason must still be EMITTED before it
+		// (stores sort ahead of their SKUs), so discovery order cannot pass.
 		const close40 = forged.game.reports.find((report) => report.day === 40)!;
-		close40.storeReports = close40.storeReports.filter((row) => row.storeId !== storeId);
-		// Close 41 keeps the store row but loses its pinned snacks row: the SKU-coverage reason.
-		const close41 = forged.game.reports.find((report) => report.day === 41)!;
-		const row41 = close41.storeReports.find((row) => row.storeId === storeId)!;
-		row41.productReports = row41.productReports.filter(
+		const row40 = close40.storeReports.find((row) => row.storeId === storeId)!;
+		row40.productReports = row40.productReports.filter(
 			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[1]
 		);
+		const close41 = forged.game.reports.find((report) => report.day === 41)!;
+		close41.storeReports = close41.storeReports.filter((row) => row.storeId !== storeId);
 		const evidence = summarizeHarborHorizonArm(forged, {
 			expectedInitialStoreCount: 1,
 			days: HARBOR_DELAYED_DAYS,
@@ -875,8 +908,8 @@ describe('HPA-1102 per-close report-row coverage', () => {
 		// Exactly the two coverage reasons — count 1, the right first closes,
 		// and the day-1 birth day.
 		expect(coverageReasons(evidence)).toEqual([
-			`store ${storeId} has no report row on 1 close(s) after its day-1 opening receipt (first close 40)`,
-			`store ${storeId} ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 41)`
+			`store ${storeId} has no report row on 1 close(s) after its day-1 opening receipt (first close 41)`,
+			`store ${storeId} ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 40)`
 		]);
 	});
 
@@ -924,17 +957,19 @@ describe('HPA-1102 per-close report-row coverage', () => {
 			close.storeReports = close.storeReports.filter((row) => row.storeId !== 'store-2');
 		}
 		// store-1 keeps every store row (the per-SKU scan keeps running) but
-		// loses one pinned SKU per close: water on close 50, snacks on 52 —
-		// two per-SKU reasons, count 1 each.
+		// loses one pinned SKU per close: snacks on close 50, water on 52 —
+		// two per-SKU reasons, count 1 each. Snacks is DISCOVERED first (close
+		// 50 before 52), so pinned-SKU order — not close order — must put
+		// water's reason first.
 		const close50 = forged.game.reports.find((report) => report.day === 50)!;
 		const row50 = close50.storeReports.find((row) => row.storeId === 'store-1')!;
 		row50.productReports = row50.productReports.filter(
-			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[0]
+			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[1]
 		);
 		const close52 = forged.game.reports.find((report) => report.day === 52)!;
 		const row52 = close52.storeReports.find((row) => row.storeId === 'store-1')!;
 		row52.productReports = row52.productReports.filter(
-			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[1]
+			(row) => row.productId !== HARBOR_TARGET_PRODUCT_IDS[0]
 		);
 		const evidence = summarizeHarborHorizonArm(forged, {
 			expectedInitialStoreCount: 1,
@@ -952,10 +987,10 @@ describe('HPA-1102 per-close report-row coverage', () => {
 		// exact counts and first closes baked into the searched messages.
 		const reasons = evidence.invalidReasons;
 		const waterAt = reasons.indexOf(
-			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[0]} has no report row on 1 close(s) (first close 50)`
+			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[0]} has no report row on 1 close(s) (first close 52)`
 		);
 		const snacksAt = reasons.indexOf(
-			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 52)`
+			`store store-1 ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 50)`
 		);
 		const store2At = reasons.indexOf(
 			'store store-2 has no report row on 2 close(s) after its day-31 opening receipt (first close 45)'
