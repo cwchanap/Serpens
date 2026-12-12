@@ -44,7 +44,15 @@ Keep prior specs/assertions and evidence unchanged. No production code, assets o
   ```sh
   set -eu
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  cleanup() {
+    status=$?
+    if [ "$status" -eq 0 ]; then
+      rm -rf "$tmp"
+    else
+      printf 'acceptance logs retained in %s\n' "$tmp" >&2
+    fi
+  }
+  trap cleanup EXIT
   bun tests/balance/harborDelayedExpansion.ts > "$tmp/new-1" 2> "$tmp/new-1.err"
   bun tests/balance/harborDelayedExpansion.ts > "$tmp/new-2" 2> "$tmp/new-2.err"
   diff -u "$tmp/new-1" "$tmp/new-2"

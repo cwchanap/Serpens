@@ -370,6 +370,25 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		return structuredClone(result) as HarborCompleteArm;
 	}
 
+	/** Carry a cash delta through both sides of every close from `startDay`. */
+	function shiftCashFromClose(arm: HarborCompleteArm, startDay: number, delta: number): void {
+		for (const report of arm.game.reports) {
+			if (report.day < startDay) continue;
+			report.cashBefore += delta;
+			report.cashAfter += delta;
+		}
+		arm.game.cash += delta;
+	}
+
+	/**
+	 * Keep a mutated upgrade receipt coherent: a different debit changes the
+	 * cash entering close 62 and then carries through every later close.
+	 */
+	function alignReportsAfterUpgradeCash(arm: HarborCompleteArm): void {
+		const report62 = arm.game.reports.find((report) => report.day === 62)!;
+		shiftCashFromClose(arm, 62, arm.upgrade.cashAfter - report62.cashBefore);
+	}
+
 	/** All four real arms, deep-cloned and ready for focused mutations. */
 	function clonedMatrix(): HarborCompleteArm[] {
 		return HARBOR_SEEDS.flatMap((seed) =>
@@ -1281,8 +1300,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			levelAfter: 1,
 			cashAfter: treatment.upgrade.cashBefore
 		};
-		treatment.game.reports.find((report) => report.day === 62)!.cashBefore =
-			treatment.upgrade.cashAfter;
+		alignReportsAfterUpgradeCash(treatment);
 
 		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
 		expect(pair.pass).toBe(false);
@@ -1295,8 +1313,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			...treatment.upgrade,
 			cashAfter: treatment.upgrade.cashBefore - 7_999
 		};
-		treatment.game.reports.find((report) => report.day === 62)!.cashBefore =
-			treatment.upgrade.cashAfter;
+		alignReportsAfterUpgradeCash(treatment);
 
 		const pair = harborSelfFundingVerdict(cloneCompleteArm(SEED, 'control'), treatment);
 		expect(pair.pass).toBe(false);
@@ -1508,6 +1525,8 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		const treatment = cloneCompleteArm(SEED, 'treatment');
 		const controlReport63 = control.game.reports.find((report) => report.day === 63)!;
 		controlReport63.cashAfter += 1_000_000;
+		controlReport63.financingCashFlow += 1_000_000;
+		control.game.cash += 1_000_000;
 
 		const pair = harborSelfFundingVerdict(control, treatment);
 		expect(pair.pass).toBe(false);
@@ -1536,8 +1555,15 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 		control.game.finance.loans[0]!.overdueInterest += 500;
 		const report30 = control.game.reports.find((report) => report.day === 30)!;
 		report30.payrollCost = 0;
-		report30.cashBefore = -10_000;
-		report30.cashAfter = -10_000;
+		const cashDelta = -10_000 - report30.cashAfter;
+		report30.operatingCashFlow += cashDelta;
+		report30.cashAfter += cashDelta;
+		shiftCashFromClose(control, 31, cashDelta);
+		control.upgrade = {
+			...control.upgrade,
+			cashBefore: control.upgrade.cashBefore + cashDelta,
+			cashAfter: control.upgrade.cashAfter + cashDelta
+		};
 
 		const judged = judgeHarborSelfFunding(arms);
 		expect(judged.invalid).toEqual([]);
@@ -1553,6 +1579,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			levelAfter: 1,
 			cashAfter: forcedControl.upgrade.cashBefore
 		};
+		alignReportsAfterUpgradeCash(forcedControl);
 
 		const forcedPair = harborSelfFundingVerdict(forcedControl, treatment);
 		const attribution = forcedPair.attributionExcludingUpgradeDebit;
@@ -1579,14 +1606,14 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			levelAfter: 1,
 			cashAfter: noDebitTreatment.upgrade.cashBefore
 		};
-		noDebitTreatment.game.reports.find((report) => report.day === 62)!.cashBefore =
-			noDebitTreatment.upgrade.cashAfter;
+		alignReportsAfterUpgradeCash(noDebitTreatment);
 		noDebitControl.upgrade = {
 			...noDebitControl.upgrade,
 			changed: false,
 			levelAfter: 1,
 			cashAfter: noDebitControl.upgrade.cashBefore
 		};
+		alignReportsAfterUpgradeCash(noDebitControl);
 		const noDebitPair = harborSelfFundingVerdict(noDebitControl, noDebitTreatment);
 		expect(noDebitPair.attributionExcludingUpgradeDebit).toBeDefined();
 		expect(noDebitPair.attributionExcludingUpgradeDebit?.treatmentDebtAdjustedCashPlusDebit).toBe(
@@ -1597,8 +1624,7 @@ describe('HPA-1147 Harbor self-funding verdict, judge and table (Task 2)', () =>
 			...otherDebitTreatment.upgrade,
 			cashAfter: otherDebitTreatment.upgrade.cashBefore - 7_999
 		};
-		otherDebitTreatment.game.reports.find((report) => report.day === 62)!.cashBefore =
-			otherDebitTreatment.upgrade.cashAfter;
+		alignReportsAfterUpgradeCash(otherDebitTreatment);
 		const otherDebitPair = harborSelfFundingVerdict(forcedControl, otherDebitTreatment);
 		expect(
 			otherDebitPair.attributionExcludingUpgradeDebit?.treatmentDebtAdjustedCashPlusDebit
@@ -2151,9 +2177,34 @@ describe('HPA-1091 diagnostic core mode boundaries (Task 2)', () => {
 			totalFinancing += report.financingCashFlow;
 		}
 		const terminal = arm.game.reports.find((report) => report.day === 63)!.cashAfter;
+		const report41 = arm.game.reports.find((report) => report.day === 41)!;
+		const expectedClose41 =
+			report41.cashBefore + report41.operatingCashFlow + report41.financingCashFlow;
 		expect(evidence.invalidReasons).toEqual([
+			`cash reconciliation: report 41 cashAfter ${formatMoney(report41.cashAfter)} does not equal cashBefore ${formatMoney(report41.cashBefore)} + operating cash flow ${formatMoney(report41.operatingCashFlow)} + financing cash flow ${formatMoney(report41.financingCashFlow)} (expected ${formatMoney(expectedClose41)})`,
 			`cash continuity: terminal cash ${formatMoney(terminal)} does not equal founding cash ${formatMoney(arm.setup.debit + arm.setup.cashAfter)} - total direct debits ${formatMoney(arm.setup.debit)} + operating cash flow ${formatMoney(totalOperating)} + financing cash flow ${formatMoney(totalFinancing)} (expected ${formatMoney(reconciliationCash)})`
 		]);
+	});
+
+	it('reconciles every close before using its stated cash flow', () => {
+		// Move 100 of stated operating cash flow from close 60 to close 61
+		// without touching cash balances: the full-run sum and terminal
+		// reconciliation are unchanged, so only per-close reconciliation can
+		// catch the malformed evidence.
+		const arm = noUpgradeArm(SEED);
+		const report60 = arm.game.reports.find((report) => report.day === 60)!;
+		const report61 = arm.game.reports.find((report) => report.day === 61)!;
+		report60.operatingCashFlow -= 100;
+		report61.operatingCashFlow += 100;
+		const evidence = summarizeHarborDiagnosticArm(arm, {
+			expectedStoreCount: 2,
+			expectUpgrade: false
+		});
+		const reasonFor = (report: typeof report60) => {
+			const expected = report.cashBefore + report.operatingCashFlow + report.financingCashFlow;
+			return `cash reconciliation: report ${report.day} cashAfter ${formatMoney(report.cashAfter)} does not equal cashBefore ${formatMoney(report.cashBefore)} + operating cash flow ${formatMoney(report.operatingCashFlow)} + financing cash flow ${formatMoney(report.financingCashFlow)} (expected ${formatMoney(expected)})`;
+		};
+		expect(evidence.invalidReasons).toEqual([reasonFor(report60), reasonFor(report61)]);
 	});
 
 	it('formats a rounded zero delta without negative zero', () => {
