@@ -720,8 +720,9 @@ export interface HarborDiagnosticArmOptions<TArm extends string> {
 	/** Day the founding-store upgrade runs, or null for a never-upgraded arm. */
 	upgradeDay: 62 | null;
 	/**
-	 * Diagnostic horizon in native closes (default 63). The historical callers
-	 * keep the default; HPA-1102 declares 93.
+	 * Diagnostic horizon in native closes (default 63). Must be a positive safe
+	 * integer; invalid values return an invalid arm before any simulation. The
+	 * historical callers keep the default; HPA-1102 declares 93.
 	 */
 	days?: number;
 	/**
@@ -771,6 +772,15 @@ export function runHarborDiagnosticArm<TArm extends string>(
 		onDay,
 		checkStartState
 	} = options;
+	if (!Number.isSafeInteger(days) || days <= 0) {
+		return {
+			status: 'invalid',
+			seed,
+			arm,
+			reason: `days must be a positive safe integer, got ${days}`,
+			reportsAtFailure: 0
+		};
+	}
 	try {
 		let setupReceipt: SetupReceipt | undefined;
 		let day1: GameState | undefined;
@@ -1989,7 +1999,9 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	// evidence; counted in this same traversal and reported after the loop.
 	const missingStoreRows = new Map<string, { count: number; firstClose: number }>();
 	const missingSkuRows = new Map<string, { count: number; firstClose: number }>();
-	const countMissingRow = (
+	const multipleStoreRows = new Map<string, { count: number; firstClose: number }>();
+	const multipleSkuRows = new Map<string, { count: number; firstClose: number }>();
+	const countRowDefect = (
 		coverage: Map<string, { count: number; firstClose: number }>,
 		key: string,
 		day: number
@@ -2001,18 +2013,32 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 	for (const [index, report] of reports.entries()) {
 		reportDays.add(report.day);
 		if (report.day !== index + 1) reportsOrdered = false;
+		const expectedCloseCash =
+			report.cashBefore + report.operatingCashFlow + report.financingCashFlow;
+		if (report.cashAfter !== expectedCloseCash) {
+			invalidReasons.push(
+				`cash reconciliation: report ${report.day} cashAfter ${formatMoney(report.cashAfter)} does not equal cashBefore ${formatMoney(report.cashBefore)} + operating cash flow ${formatMoney(report.operatingCashFlow)} + financing cash flow ${formatMoney(report.financingCashFlow)} (expected ${formatMoney(expectedCloseCash)})`
+			);
+		}
 		for (const [storeId, birthDay] of birthDayByStore) {
 			// A store is active on every close from its birth day onward; a
 			// missing store row suppresses the per-SKU scan for that close.
 			if (birthDay > report.day) continue;
-			const storeReport = report.storeReports.find((row) => row.storeId === storeId);
-			if (!storeReport) {
-				countMissingRow(missingStoreRows, storeId, report.day);
+			const storeRows = report.storeReports.filter((row) => row.storeId === storeId);
+			if (storeRows.length === 0) {
+				countRowDefect(missingStoreRows, storeId, report.day);
 				continue;
 			}
+			if (storeRows.length > 1) {
+				countRowDefect(multipleStoreRows, storeId, report.day);
+			}
+			const storeReport = storeRows[0]!;
 			for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
-				if (!storeReport.productReports.some((row) => row.productId === productId)) {
-					countMissingRow(missingSkuRows, boundKey(storeId, productId), report.day);
+				const productRows = storeReport.productReports.filter((row) => row.productId === productId);
+				if (productRows.length === 0) {
+					countRowDefect(missingSkuRows, boundKey(storeId, productId), report.day);
+				} else if (productRows.length > 1) {
+					countRowDefect(multipleSkuRows, boundKey(storeId, productId), report.day);
 				}
 			}
 		}
@@ -2169,16 +2195,25 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			`store ${storeId} has report rows before its day-${birthDayByStore.get(storeId)} opening receipt`
 		);
 	}
-	// Missing per-close rows after a store's birth day: one reason per store,
+	// Per-close row cardinality after a store's birth day: exactly one store
+	// row, then exactly one row per pinned SKU on it. One reason per store,
 	// then one per (store, pinned SKU), sorted by store id then pinned SKU
-	// order. Unconditional: native reports always carry these rows, so this
-	// can only fire on mutated evidence. A missing day-one receipt (no birth
-	// days) adds nothing — that evidence is already invalid above.
+	// order. Unconditional: native reports always carry these rows exactly
+	// once, so this can only fire on mutated evidence. A missing day-one
+	// receipt (no birth days) adds nothing — that evidence is already invalid
+	// above.
 	for (const storeId of [...birthDayByStore.keys()].sort()) {
+		const birthDay = birthDayByStore.get(storeId);
 		const missingStore = missingStoreRows.get(storeId);
 		if (missingStore) {
 			invalidReasons.push(
-				`store ${storeId} has no report row on ${missingStore.count} close(s) after its day-${birthDayByStore.get(storeId)} opening receipt (first close ${missingStore.firstClose})`
+				`store ${storeId} has no report row on ${missingStore.count} close(s) after its day-${birthDay} opening receipt (first close ${missingStore.firstClose})`
+			);
+		}
+		const multipleStore = multipleStoreRows.get(storeId);
+		if (multipleStore) {
+			invalidReasons.push(
+				`store ${storeId} has multiple report rows on ${multipleStore.count} close(s) after its day-${birthDay} opening receipt (first close ${multipleStore.firstClose})`
 			);
 		}
 		for (const productId of HARBOR_TARGET_PRODUCT_IDS) {
@@ -2186,6 +2221,12 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 			if (missingSku) {
 				invalidReasons.push(
 					`store ${storeId} ${productId} has no report row on ${missingSku.count} close(s) (first close ${missingSku.firstClose})`
+				);
+			}
+			const multipleSku = multipleSkuRows.get(boundKey(storeId, productId));
+			if (multipleSku) {
+				invalidReasons.push(
+					`store ${storeId} ${productId} has multiple report rows on ${multipleSku.count} close(s) (first close ${multipleSku.firstClose})`
 				);
 			}
 		}
@@ -2404,7 +2445,11 @@ export function summarizeHarborHorizonArm<TArm extends string>(
 		unexpectedSkus: [...unexpectedSkus].sort(),
 		invalidReasons,
 		upgrade: result.upgrade,
-		debtAdjustedCashAt63: cash63 === null ? null : cash63 - getTotalAmountDue(result.game),
+		// The terminal amount-due snapshot is exact for close 63 only when close
+		// 63 is the horizon terminal. Longer horizons have no day-63 finance
+		// snapshot in this summary, so they must not subtract terminal debt here.
+		debtAdjustedCashAt63:
+			cash63 === null || days !== HARBOR_RUN_DAYS ? null : cash63 - getTotalAmountDue(result.game),
 		operatingIncomeDays61To90,
 		operatingCashFlowDays61To90,
 		totalDirectDebits,
@@ -2418,9 +2463,12 @@ export function summarizeHarborHorizonArm<TArm extends string>(
  * single-pass summary with the day-one setup receipt only and the declared
  * store count on both the initial and final boundaries, projected back to the
  * legacy `BaseArmEvidence` keys (no 90/93 checkpoints, payroll 90, 61–90
- * windows, direct-debit sum or terminal debt-adjusted cash). Reasons, key
- * shapes and runtime behavior are identical to the pre-horizon
- * implementation.
+ * windows, direct-debit sum or terminal debt-adjusted cash). The exported
+ * shape and valid native CLI output are unchanged, but the reason arrays are
+ * stricter than the pre-horizon implementation for malformed evidence: the
+ * shared traversal now rejects non-reconciling per-close cash flows and
+ * duplicate active store/SKU report rows, and those reasons flow through this
+ * projection to the legacy judges.
  */
 export function summarizeHarborDiagnosticArm<TArm extends string>(
 	result: HarborDiagnosticCompleteArm<TArm>,

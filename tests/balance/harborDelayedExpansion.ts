@@ -98,6 +98,13 @@ const ARM_ROLES: Record<DelayedExpansionArm, string> = {
 
 const GATE_WINDOW_LABEL = `days ${DELAYED_EXPANSION_GATE_WINDOW.firstDay}-${DELAYED_EXPANSION_GATE_WINDOW.lastDay}`;
 
+/** Terminal store count the fixed protocol requires each arm's last receipt to carry. */
+const DELAYED_EXPANSION_FINAL_STORE_COUNTS: Record<DelayedExpansionArm, 1 | 2> = {
+	one: 1,
+	immediate: 2,
+	delayed: 2
+};
+
 /** The two days 61–90 flow fields the GO rule gates, with their reason labels. */
 const GATE_FLOWS: readonly {
 	field: 'operatingIncomeDays61To90' | 'operatingCashFlowDays61To90';
@@ -185,7 +192,8 @@ export interface DelayedExpansionPolicyFailureSlot {
 	status: 'complete';
 	outcome: 'policy-failure';
 	seed: number;
-	arm: DelayedExpansionArm;
+	/** Only the delayed arm runs a day-31 opening hook that can stop by policy. */
+	arm: 'delayed';
 	reason: string;
 }
 
@@ -225,7 +233,7 @@ export interface DelayedExpansionJudgment {
 	/** One entry per complete slot in fixed matrix order; accounting-invalid slots have none. */
 	arms: DelayedExpansionArmJudgment[];
 	/** Recognized day-31 policy-failure slots; each forces NO-GO unless another slot is INVALID. */
-	policyFailures: { seed: number; arm: DelayedExpansionArm; reason: string }[];
+	policyFailures: { seed: number; arm: 'delayed'; reason: string }[];
 	invalid: { seed: number; arm: DelayedExpansionArm; reason: string }[];
 }
 
@@ -296,8 +304,18 @@ export function judgeDelayedExpansionFromSummaries(
 			const slot = complete.get(slotKey(seed, arm));
 			if (!slot) continue;
 			if (slot.outcome === 'policy-failure') {
-				policyFailures.push({ seed, arm, reason: slot.reason });
-				arms.push(stoppedArmJudgment(seed, arm));
+				// The type admits this stop only on the delayed arm; the broadened
+				// runtime read keeps a forged non-delayed stop INVALID instead of
+				// an accounted NO-GO.
+				const stopArm = (slot as { arm: DelayedExpansionArm }).arm;
+				if (stopArm !== 'delayed') {
+					const reason = `${ARM_ROLES[arm]} arm carries a policy-failure stop, valid only on the delayed arm`;
+					invalid.push({ seed, arm, reason });
+					arms.push({ ...stoppedArmJudgment(seed, arm), invalidReasons: [reason] });
+					continue;
+				}
+				policyFailures.push({ seed, arm: slot.arm, reason: slot.reason });
+				arms.push(stoppedArmJudgment(seed, slot.arm));
 				continue;
 			}
 			// Runtime presence guard: only a forged summary can lack evidence.
@@ -309,6 +327,18 @@ export function judgeDelayedExpansionFromSummaries(
 				continue;
 			}
 			const role = ARM_ROLES[arm];
+			const finalReceipt = slot.receipts.at(-1);
+			const finalReceiptStoreIds = finalReceipt?.stores.map((store) => store.id) ?? [];
+			const receiptAgreementReasons: string[] = [];
+			if (!finalReceipt) {
+				receiptAgreementReasons.push(
+					`${role} arm carries no final receipt for paid-stock coverage`
+				);
+			} else if (!isDeepStrictEqual([...(slot.expectedStoreIds ?? [])], finalReceiptStoreIds)) {
+				receiptAgreementReasons.push(
+					`${role} arm expected store ids [${(slot.expectedStoreIds ?? []).join(', ')}] do not match the day-${finalReceipt.day} final receipt store ids [${finalReceiptStoreIds.join(', ')}]`
+				);
+			}
 			const invalidReasons = [
 				...armValidityReasons(evidence, {
 					role,
@@ -317,10 +347,11 @@ export function judgeDelayedExpansionFromSummaries(
 					catalogComparable: true,
 					days: DELAYED_EXPANSION_DAYS
 				}),
+				...receiptAgreementReasons,
 				...paidStockCoverageReasons(
 					evidence,
-					slot.expectedStoreIds ?? [],
-					slot.expectedStoreIds?.length ?? 0,
+					finalReceiptStoreIds,
+					DELAYED_EXPANSION_FINAL_STORE_COUNTS[arm],
 					role
 				)
 			];
@@ -411,16 +442,21 @@ interface CompletedDelayedExpansionArmRun extends DelayedExpansionArmRun {
 
 /**
  * A cross-arm participant for the founding-identity and matched-prefix
- * checks: a completed one/immediate result, or a completed delayed run that
- * carries its day-31 hook. A completed delayed run without a hook is a local
- * evidence defect of that slot alone, and a runner-invalid delayed run — with
- * or without a hook — is never a completed trajectory: none of them
+ * checks: a completed one/immediate result carrying its day-one setup
+ * receipt, or a completed delayed run that also carries its day-31 hook. A
+ * completed run missing its setup receipt — or, on the delayed arm, its hook
+ * — is a local evidence defect of that slot alone, and a runner-invalid
+ * delayed run is never a completed trajectory either way: none of them
  * participates here or contaminates the seed's other slots.
  */
 function isCrossArmParticipant(
 	run: DelayedExpansionArmRun | undefined
 ): run is CompletedDelayedExpansionArmRun {
-	return run?.result.status === 'complete' && (run.arm !== 'delayed' || run.hook !== undefined);
+	return (
+		run?.result.status === 'complete' &&
+		run.result.setup !== undefined &&
+		(run.arm !== 'delayed' || run.hook !== undefined)
+	);
 }
 
 /**
@@ -435,7 +471,8 @@ function isCrossArmParticipant(
  * own reason and participates in no cross-arm check.
  */
 function isRecognizedPolicyStop(run: DelayedExpansionArmRun): run is DelayedExpansionArmRun & {
-	result: HarborDiagnosticInvalidArm<DelayedExpansionArm>;
+	arm: 'delayed';
+	result: HarborDiagnosticInvalidArm<'delayed'>;
 	hook: DelayedHarborStoreHook;
 } {
 	const { result, hook } = run;
@@ -583,9 +620,9 @@ export function summarizeDelayedExpansionMatrix(
 		// slot so the pair shares one reason (ruling: both defects stay
 		// visible — the one-store slot keeps its founding reason).
 		if (
-			immediate?.result.status === 'complete' &&
+			isCrossArmParticipant(immediate) &&
 			delayed?.hook !== undefined &&
-			(delayed.result.status === 'complete' || isRecognizedPolicyStop(delayed))
+			(isCrossArmParticipant(delayed) || isRecognizedPolicyStop(delayed))
 		) {
 			const secondStore = immediate.result.setup.stores[1];
 			if (!secondStore || secondStore.tileId !== delayed.hook.tileId) {
@@ -641,7 +678,7 @@ export function summarizeDelayedExpansionMatrix(
 					status: 'complete',
 					outcome: 'policy-failure',
 					seed,
-					arm,
+					arm: run.arm,
 					reason: run.result.reason
 				};
 			}
@@ -657,6 +694,11 @@ function summarizeDelayedExpansionArm(
 	hook: DelayedHarborStoreHook | undefined
 ): DelayedExpansionArmRunResult {
 	const { seed, arm } = result;
+	// Runtime presence guard: forged evidence must become that slot's INVALID
+	// result before any receipt-derived read, never a TypeError.
+	if (!result.setup) {
+		return { status: 'invalid', seed, arm, reason: 'missing setup receipt' };
+	}
 	if (arm === 'delayed') {
 		if (!hook) {
 			return { status: 'invalid', seed, arm, reason: 'delayed arm produced no day-31 hook' };

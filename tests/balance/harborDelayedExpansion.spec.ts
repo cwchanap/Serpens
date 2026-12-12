@@ -130,6 +130,46 @@ describe('HPA-1102 shared-core exports (Task 1 pins)', () => {
 		);
 	});
 
+	it('rejects a non-positive or non-integer diagnostic horizon before simulation', () => {
+		for (const days of [3.5, Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
+			let setupCalls = 0;
+			const result = runHarborDiagnosticArm({
+				seed: HARBOR_SEEDS[0],
+				arm: 'probe',
+				setup: () => {
+					setupCalls += 1;
+					throw new Error('setup must not run for an invalid horizon');
+				},
+				expectedStoreCount: 1,
+				applyTargets: false,
+				upgradeDay: null,
+				days
+			});
+			expect(result).toEqual({
+				status: 'invalid',
+				seed: HARBOR_SEEDS[0],
+				arm: 'probe',
+				reason: `days must be a positive safe integer, got ${days}`,
+				reportsAtFailure: 0
+			});
+			expect(setupCalls).toBe(0);
+		}
+
+		const fractional = runHarborDiagnosticArm({
+			seed: HARBOR_SEEDS[0],
+			arm: 'probe',
+			setup: setupSingleHarborStore,
+			expectedStoreCount: 1,
+			applyTargets: false,
+			upgradeDay: null,
+			days: 3.5
+		});
+		expect(fractional.status).toBe('invalid');
+		if (fractional.status === 'invalid') {
+			expect(fractional.reason).toBe('days must be a positive safe integer, got 3.5');
+		}
+	});
+
 	it('runs the post-day-one hook on the upgrade day too', () => {
 		const seen: number[] = [];
 		const result = runHarborDiagnosticArm({
@@ -412,9 +452,9 @@ describe('HPA-1102 native delayed arm (Task 1 invariants)', () => {
 			expect(evidence.payrollAt[60]).toBe(game.reports[59]!.payrollCost);
 			expect(evidence.payrollAt[90]).toBe(game.reports[89]!.payrollCost);
 			expect(evidence.totalDirectDebits).toBe(result.setup.debit + receipt.debit);
-			expect(evidence.debtAdjustedCashAt63).toBe(
-				game.reports[62]!.cashAfter - getTotalAmountDue(game)
-			);
+			// A 93-close horizon has no exact day-63 amount-due snapshot in the
+			// summarized evidence; the terminal amount due belongs to close 93.
+			expect(evidence.debtAdjustedCashAt63).toBeNull();
 			expect(evidence.debtAdjustedCashAtHorizon).toBe(
 				game.reports[92]!.cashAfter - getTotalAmountDue(game)
 			);
@@ -911,6 +951,36 @@ describe('HPA-1102 per-close report-row coverage', () => {
 			`store ${storeId} has no report row on 1 close(s) after its day-1 opening receipt (first close 41)`,
 			`store ${storeId} ${HARBOR_TARGET_PRODUCT_IDS[1]} has no report row on 1 close(s) (first close 40)`
 		]);
+	});
+
+	it('flags duplicated active store and pinned-SKU rows', (ctx: TestContext) => {
+		const forged = clonedOneStoreRun(ctx);
+		const storeId = forged.setup.stores[0]!.id;
+		const close40 = forged.game.reports.find((report) => report.day === 40)!;
+		const storeRow40 = close40.storeReports.find((row) => row.storeId === storeId)!;
+		close40.storeReports.push({ ...storeRow40, productReports: [] });
+		const close41 = forged.game.reports.find((report) => report.day === 41)!;
+		const storeRow41 = close41.storeReports.find((row) => row.storeId === storeId)!;
+		const duplicatedProductRow = storeRow41.productReports.find(
+			(row) => row.productId === HARBOR_TARGET_PRODUCT_IDS[0]
+		)!;
+		storeRow41.productReports.push({ ...duplicatedProductRow });
+		const duplicatedProductId = duplicatedProductRow.productId;
+
+		const evidence = summarizeHarborHorizonArm(forged, {
+			expectedInitialStoreCount: 1,
+			days: HARBOR_DELAYED_DAYS,
+			receipts: [forged.setup],
+			expectUpgrade: false,
+			expectTargets: true,
+			compareTerminalToLastReceipt: true
+		});
+		expect(evidence.invalidReasons).toContain(
+			`store ${storeId} has multiple report rows on 1 close(s) after its day-1 opening receipt (first close 40)`
+		);
+		expect(evidence.invalidReasons).toContain(
+			`store ${storeId} ${duplicatedProductId} has multiple report rows on 1 close(s) (first close 41)`
+		);
 	});
 
 	it("flags a deleted delayed-arm row with the new store's day-31 birth day", (ctx: TestContext) => {
@@ -1483,6 +1553,46 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		expect(exitCodeFor(judged.verdict)).toBe(0);
 	});
 
+	it('INVALID when a non-delayed arm carries a policy-failure stop', () => {
+		const summaries = validMatrix();
+		summaries[1] = {
+			status: 'complete',
+			outcome: 'policy-failure',
+			seed: FIRST_SEED,
+			arm: 'immediate',
+			reason: 'policy stop'
+		} as unknown as DelayedExpansionSlotSummary;
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.policyFailures).toEqual([]);
+		const reason = 'immediate arm carries a policy-failure stop, valid only on the delayed arm';
+		expect(judged.invalid).toEqual([{ seed: FIRST_SEED, arm: 'immediate', reason }]);
+		expect(
+			judged.arms.find((entry) => entry.seed === FIRST_SEED && entry.arm === 'immediate')
+				?.invalidReasons
+		).toEqual([reason]);
+	});
+
+	it('INVALID when expectedStoreIds omit a final-receipt store', () => {
+		const summaries = validMatrix();
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
+		const [foundingId, secondId] = slot.expectedStoreIds;
+		slot.expectedStoreIds = [foundingId!];
+		slot.evidence.paidStockSalesBounds = slot.evidence.paidStockSalesBounds.filter(
+			(bound) => bound.storeId !== secondId
+		);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const failed = judged.arms.find(
+			(entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed'
+		)!;
+		expect(failed.invalidReasons).toEqual([
+			`delayed arm expected store ids [${foundingId}] do not match the day-31 final receipt store ids [${foundingId}, ${secondId}]`,
+			`delayed arm is missing paid-stock evidence for store ${secondId} bottled-water`,
+			`delayed arm is missing paid-stock evidence for store ${secondId} snacks`
+		]);
+	});
+
 	it('stays GO when only an immediate arm is non-solvent (diagnostic only)', () => {
 		const summaries = validMatrix();
 		const slot = trajectorySlot(summaries, SECOND_SEED, 'immediate');
@@ -1560,12 +1670,6 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 				const second = opening.stores.find((store) => store.id !== foundingId)!;
 				second.shortage = { manager: 1, general: 0 };
 			}
-		],
-		[
-			'an opening receipt listing only one store',
-			(opening: SetupReceipt) => {
-				opening.stores = opening.stores.slice(0, 1);
-			}
 		]
 	])('NO-GO when the delayed day-31 staffing prerequisite fails on %s', (_label, mutate) => {
 		const summaries = validMatrix();
@@ -1582,6 +1686,108 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		expect(failed.openedAndStaffed).toBe(false);
 		expect(failed.gateFailures).toHaveLength(1);
 		expect(failed.gateFailures[0]).toContain('day-31');
+	});
+
+	it('INVALID when the delayed final receipt carries fewer than the protocol stores', () => {
+		const summaries = validMatrix();
+		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
+		const [foundingId, secondId] = slot.expectedStoreIds;
+		slot.receipts.at(-1)!.stores = slot.receipts.at(-1)!.stores.slice(0, 1);
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const mismatch = `delayed arm expected store ids [${foundingId}, ${secondId}] do not match the day-31 final receipt store ids [${foundingId}]`;
+		const reasons = [
+			mismatch,
+			'delayed arm declares 1 distinct store id(s), expected 2',
+			`delayed arm has paid-stock evidence outside the expected stores/SKUs: ${secondId} bottled-water`,
+			`delayed arm has paid-stock evidence outside the expected stores/SKUs: ${secondId} snacks`
+		];
+		expect(judged.invalid).toEqual(
+			reasons.map((reason) => ({ seed: SECOND_SEED, arm: 'delayed', reason }))
+		);
+		expect(
+			judged.arms.find((entry) => entry.seed === SECOND_SEED && entry.arm === 'delayed')
+				?.invalidReasons
+		).toEqual(reasons);
+	});
+});
+
+describe('HPA-1102 missing setup receipt handling', () => {
+	it('maps a completed run without its setup receipt to a slot-local INVALID without throwing', (ctx: TestContext) => {
+		const runs = realDelayedMatrix();
+		const original = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'one')!;
+		if (original.result.status !== 'complete') {
+			ctx.skip(
+				`real one-store arm for seed ${FIRST_SEED} is not a completed trajectory: ${original.result.reason}`
+			);
+		}
+		const forgedResult = structuredClone(original.result);
+		Reflect.deleteProperty(forgedResult, 'setup');
+		const forgedRun: DelayedExpansionArmRun = {
+			seed: FIRST_SEED,
+			arm: 'one',
+			result: forgedResult
+		};
+
+		expect(summarizeDelayedExpansionMatrix([forgedRun])).toEqual([
+			{ status: 'invalid', seed: FIRST_SEED, arm: 'one', reason: 'missing setup receipt' }
+		]);
+
+		const baseline = summarizeDelayedExpansionMatrix(runs);
+		const summaries = summarizeDelayedExpansionMatrix(
+			runs.map((run) => (run === original ? forgedRun : run))
+		);
+		for (const slot of baseline) {
+			const after = summaries.find(
+				(candidate) => candidate.seed === slot.seed && candidate.arm === slot.arm
+			)!;
+			if (slot.seed === FIRST_SEED && slot.arm === 'one') {
+				expect(after).toEqual({
+					status: 'invalid',
+					seed: FIRST_SEED,
+					arm: 'one',
+					reason: 'missing setup receipt'
+				});
+			} else {
+				expect(after).toEqual(slot);
+			}
+		}
+	});
+
+	it('excludes a delayed run without its setup receipt from the pinned-tile comparison', (ctx: TestContext) => {
+		const runs = realDelayedMatrix();
+		const original = runs.find((run) => run.seed === FIRST_SEED && run.arm === 'delayed')!;
+		if (original.result.status !== 'complete') {
+			ctx.skip(
+				`real delayed arm for seed ${FIRST_SEED} is not a completed trajectory: ${original.result.reason}`
+			);
+		}
+		if (!original.hook) {
+			ctx.skip(`real delayed arm for seed ${FIRST_SEED} has no day-31 hook`);
+		}
+		const forgedResult = structuredClone(original.result);
+		Reflect.deleteProperty(forgedResult, 'setup');
+		const forgedRun: DelayedExpansionArmRun = {
+			...original,
+			result: forgedResult,
+			hook: { ...original.hook, tileId: 'forged-pinned-tile' }
+		};
+
+		const baseline = summarizeDelayedExpansionMatrix(runs);
+		const summaries = summarizeDelayedExpansionMatrix(
+			runs.map((run) => (run === original ? forgedRun : run))
+		);
+		const slot = (seed: number, arm: DelayedExpansionArm, matrix: DelayedExpansionArmRunResult[]) =>
+			matrix.find((candidate) => candidate.seed === seed && candidate.arm === arm)!;
+		expect(slot(FIRST_SEED, 'delayed', summaries)).toEqual({
+			status: 'invalid',
+			seed: FIRST_SEED,
+			arm: 'delayed',
+			reason: 'missing setup receipt'
+		});
+		expect(slot(FIRST_SEED, 'immediate', summaries)).toEqual(
+			slot(FIRST_SEED, 'immediate', baseline)
+		);
 	});
 });
 
