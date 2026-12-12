@@ -1573,6 +1573,31 @@ describe('HPA-1102 delayed-expansion decision table (pure)', () => {
 		).toEqual([reason]);
 	});
 
+	it('INVALID forged one-arm policy stop adds no incremental gate failure to the delayed arm', () => {
+		const summaries = validMatrix();
+		summaries[0] = {
+			status: 'complete',
+			outcome: 'policy-failure',
+			seed: FIRST_SEED,
+			arm: 'one',
+			reason: 'policy stop'
+		} as unknown as DelayedExpansionSlotSummary;
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		expect(judged.invalid).toEqual([
+			{
+				seed: FIRST_SEED,
+				arm: 'one',
+				reason: 'one-store arm carries a policy-failure stop, valid only on the delayed arm'
+			}
+		]);
+		const delayed = judged.arms.find(
+			(entry) => entry.seed === FIRST_SEED && entry.arm === 'delayed'
+		)!;
+		expect(delayed.invalidReasons).toEqual([]);
+		expect(delayed.gateFailures).toEqual([]);
+	});
+
 	it('INVALID when expectedStoreIds omit a final-receipt store', () => {
 		const summaries = validMatrix();
 		const slot = trajectorySlot(summaries, SECOND_SEED, 'delayed');
@@ -2515,6 +2540,31 @@ describe('HPA-1102 output formatting and CLI (synthetic, no ticks)', () => {
 		const row = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
 		expect(row.endsWith(`| ${duplicateReason} |`)).toBe(true);
 		expect(row).not.toContain(stopReason);
+	});
+
+	it("shows the duplicate audit reason in the table when a duplicated slot's first entry is invalid", () => {
+		const summaries: DelayedExpansionArmRunResult[] = horizonValidMatrix();
+		const entryReason = 'slot evidence rejected';
+		summaries.splice(5, 0, {
+			status: 'invalid',
+			seed: SECOND_SEED,
+			arm: 'delayed',
+			reason: entryReason
+		});
+		const judged = judgeDelayedExpansionFromSummaries(summaries);
+		expect(judged.verdict).toBe('INVALID');
+		const duplicateReason = `duplicate matrix slot: seed ${SECOND_SEED} arm delayed`;
+		expect(judged.invalid).toEqual([
+			{ seed: SECOND_SEED, arm: 'delayed', reason: duplicateReason },
+			{ seed: SECOND_SEED, arm: 'delayed', reason: entryReason }
+		]);
+		const joined = `${duplicateReason}; ${entryReason}`;
+		const lines = formatDelayedExpansionTable(judged, summaries).split('\n');
+		const row = lines.find((line) => line.startsWith(`| ${SECOND_SEED} | delayed |`))!;
+		expect(row.endsWith(`| ${joined} |`)).toBe(true);
+		expect(formatDelayedExpansionDeltas(judged, summaries)).toContain(
+			`delayed deltas seed ${SECOND_SEED} (delayed − one)\n  unavailable: delayed arm ${joined}`
+		);
 	});
 
 	it('carries the missing-slot audit reason in the unavailable delta line', () => {

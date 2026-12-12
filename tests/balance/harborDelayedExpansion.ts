@@ -370,11 +370,7 @@ export function judgeDelayedExpansionFromSummaries(
 			if (arm === 'delayed') {
 				const control = complete.get(slotKey(seed, 'one'));
 				const controlJudged = arms.find((entry) => entry.seed === seed && entry.arm === 'one');
-				if (control?.outcome === 'policy-failure') {
-					gateFailures.push(
-						'incremental contribution cannot be evaluated: the one-store arm stopped at a day-31 policy failure'
-					);
-				} else if (
+				if (
 					control &&
 					control.outcome === 'trajectory' &&
 					controlJudged &&
@@ -808,20 +804,23 @@ function fallbackSlotReason(seed: number, arm: DelayedExpansionArm): string {
 	return `invalid matrix slot: seed ${seed} arm ${arm}`;
 }
 
-/** A slot's INVALID reason: its own summary reason, else the judged one, else a deterministic fallback. */
+/** A slot's INVALID reason: the judged audit reasons first, else its own summary reason, else a deterministic fallback. */
 function slotInvalidReason(
 	judged: DelayedExpansionJudgment,
 	summaries: readonly DelayedExpansionArmRunResult[],
 	seed: number,
 	arm: DelayedExpansionArm
 ): string {
+	// The judged audit leads (mirroring delayedExpansionPairDeltas): on a
+	// duplicate slot the first entry's own reason must not mask the duplicate.
+	const judgedReasons = judged.invalid
+		.filter((entry) => entry.seed === seed && entry.arm === arm)
+		.map((entry) => entry.reason)
+		.filter(nonEmptyReason);
+	if (judgedReasons.length > 0) return judgedReasons.join('; ');
 	const summary = findSummary(summaries, seed, arm);
 	const summaryReason = summary?.status === 'invalid' ? (summary.reason as unknown) : undefined;
 	if (nonEmptyReason(summaryReason)) return summaryReason;
-	const judgedReason = judged.invalid.find(
-		(entry) => entry.seed === seed && entry.arm === arm
-	)?.reason;
-	if (nonEmptyReason(judgedReason)) return judgedReason;
 	return summary?.status === 'invalid' ? fallbackSlotReason(seed, arm) : 'unjudged slot';
 }
 

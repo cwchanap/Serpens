@@ -159,7 +159,7 @@ Per design §5: a **separate diagnostic into seed 20260515's weak second-store r
 
 ## Acceptance
 
-All outcomes at `80ce8c47` (clean tree), then the same light acceptance re-run at `7b7dabe5` (clean tree); the full unit suite was executed at `7b7dabe5` (clean tree). The diagnostic's executed evidence above therefore remains at `7b7dabe5`; the branch's final code revision is now `f47d3d22` — the post-review hardening wave touched only the shared validity checks and tests, and the CLI transcript embedded in this document is byte-identical at both revisions. Artifacts in the SDD workspace:
+All outcomes at `80ce8c47` (clean tree), then the same light acceptance re-run at `7b7dabe5` (clean tree); the full unit suite was executed at `7b7dabe5` (clean tree). The diagnostic's executed evidence above therefore remains at `7b7dabe5`; the branch's final code revision is now the review-fix wave described at the end of this section, on top of `35e26834` (malformed-evidence hardening) and `f47d3d22` (post-review hardening) — those waves touched only shared validity checks, the diagnostic judge/table reasons and tests, and the CLI transcript embedded in this document is byte-identical at every revision. Artifacts in the SDD workspace:
 
 ```sh
 $ bun run test:unit -- --run --project server tests/balance/harborDelayedExpansion.spec.ts tests/balance/harborExpansionDiagnostic.spec.ts tests/balance/harborSelfFunding.spec.ts
@@ -238,3 +238,13 @@ Acceptance at `f47d3d22` (clean tree, 2026-12-11 16:02–16:23 UTC):
 - `bun run check`: `svelte-check found 0 errors and 0 warnings`; `bun run lint`: prettier + eslint clean; `git diff --check`: clean.
 - Full suite, same test set, serialized with 60 s budgets — `bun run test:unit -- --run --maxWorkers=1 --testTimeout=60000 --hookTimeout=60000`: **exit 0 — `Test Files  226 passed (226)`, `Tests  5803 passed (5803)`**.
 - Known toolchain noise only: the focused-spec log's single warning is Node's `DEP0205` `module.register()` deprecation warning, emitted by `@tailwindcss/node` while Vite loads the config — a dependency, not changed by this branch.
+
+### Malformed-evidence hardening at `35e26834` and the review-fix wave
+
+`35e26834` superseded the acceptance record above: it hardened malformed-evidence validation in `tests/balance/harborDelayedExpansion.ts` and `tests/balance/harborSelfFunding.ts`, added coverage in both specs, and updated the plan's acceptance script (no production, protocol, decision-rule or evidence change). The PR had left draft by then, so the repository CI ran on that revision: `Unit Tests`, `Build & Lint`, `Rust Tests`, `E2E Tests` and `codecov/patch` all completed successfully (verified on PR #80 at `35e26834`, 2026-12-12) — the draft-skip note in the `f47d3d22` transcript above no longer applies.
+
+The review-fix wave on top of `35e26834` (2026-12-12) removed the stale one-arm `policy-failure` incremental gate branch (a forged non-delayed stop is already INVALID) and made the table's slot-invalid reason follow the judged audit reasons — joined, mirroring the delta block and stderr — before falling back to the slot's own summary reason. Acceptance for this wave (local, clean tree apart from the wave itself):
+
+- Focused specs (`harborDelayedExpansion.spec.ts`, `harborExpansionDiagnostic.spec.ts`, `harborSelfFunding.spec.ts`, `--project server`): exit 0 — `Test Files  3 passed (3)`, `Tests  185 passed (185)` (includes one regression test per fix above).
+- `bun tests/balance/harborDelayedExpansion.ts`: exit 0, 45 stdout lines, 0 bytes stderr, byte-identical to the transcript embedded in this document.
+- CI for this wave's revision runs on push; no CI result is claimed here for it.
