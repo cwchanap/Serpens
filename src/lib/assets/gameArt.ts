@@ -12,6 +12,77 @@ import type {
 	TerrainId
 } from '$lib/game/types';
 
+/**
+ * Every name `HudIcon` accepts: the existing panel icons plus the HPA-778
+ * ticket names. `UI_ICON_ART` is typed over this list so a misspelled name
+ * fails the type check.
+ */
+export const UI_ICON_NAMES = Object.freeze([
+	'build',
+	'lock',
+	'inventory',
+	'details',
+	'demolish',
+	'edit',
+	'clock',
+	'rail',
+	'dashboard',
+	'policies',
+	'staff',
+	'person',
+	'stores',
+	'decisions',
+	'reports',
+	'productChains',
+	'finance',
+	'logistics',
+	'retail',
+	'industry',
+	'world',
+	'pause',
+	'shortcuts',
+	'resume',
+	'coin',
+	'bank',
+	'chart',
+	'sun',
+	'star',
+	'heart',
+	'smile',
+	'footsteps',
+	'people',
+	'crown',
+	'box',
+	'truck',
+	'ship',
+	'hammer',
+	'gear',
+	'globe',
+	'trophy',
+	'key',
+	'music',
+	'sound',
+	'up',
+	'down',
+	'check',
+	'alert',
+	'rule-pricing',
+	'rule-stock',
+	'rule-staffing',
+	'rule-marketing',
+	'rule-service'
+] as const);
+
+export type UiIconName = (typeof UI_ICON_NAMES)[number];
+
+/**
+ * Optional illustrated art for `HudIcon` names (HPA-785). Empty until that
+ * art lands; unregistered names fall back to HudIcon's line icon.
+ */
+export const UI_ICON_ART: Readonly<Partial<Record<UiIconName, string>>> = Object.freeze({});
+
+export const UI_ICON_ART_LIST: readonly string[] = Object.freeze(Object.values(UI_ICON_ART));
+
 export interface StoreArt {
 	archetypeId: ArchetypeId;
 	path: string;
