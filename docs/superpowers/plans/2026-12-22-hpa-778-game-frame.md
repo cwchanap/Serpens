@@ -10,51 +10,57 @@
 - No aliases for old panel ids and no layout flag. Old components are deleted, not kept beside the new ones.
 - Panel content is moved, not redesigned.
 - Follow `CLAUDE.md` for Svelte work: read the docs sections first, run the autofixer on every changed component.
-- Checks on game results in the E2E suites are not edited. The one exception is the world-map time test.
+- Checks on game results in the E2E suites are not edited. These layout expectations do change, in the cutover commit:
+  - the world map no longer stops time;
+  - the map is no longer paused while the build tray or a panel drawer is open (`data-map-paused`);
+  - store detail is no longer a modal dialog;
+  - the menu no longer lists the panels.
 
 ## Steps
 
 ### 1. Shared E2E helpers, against the old layout
 
 - [ ] Take "before" screenshots at 1440×900, 1280×720 and 390×844 for the PR.
-- [ ] Move the repeated layout steps of `retail-sim`, `recovery-guidance` and `time-flow` into one shared helper module: open a panel, close it, switch map, open the menu, open saves, open store detail, read cash and day, pause.
+- [ ] Move the repeated layout steps of `retail-sim`, `recovery-guidance` and `time-flow` into one shared helper module.
+- [ ] Panel helpers take a meaning, not a label: goals, daily, rules, stores, staff, reports, finance, chains, routes, advisor, events. Today goals and daily both resolve to the Dashboard.
+- [ ] Also cover: open and close the build menu, open the alert list and follow an alert, open store detail without relying on `aria-modal`, read the disabled reason, switch map, open the menu and saves, read cash and day, pause.
 - [ ] Replace direct layout selectors in the tests with these helpers. The full E2E suite passes with no app code changed.
 
-### 2. Look, icons and shells
+### 2. New parts beside the old layout: pure modules, look and shells
 
+- [ ] Add the destination and tab table next to `ManagementPanelId`, with unit tests.
+- [ ] Add the exhaustive alert table and the alert read model, with unit tests. Switch alert text to the light finance snapshot.
 - [ ] Add the wood, brass, cream and frame-edge tokens.
-- [ ] Extend `HudIcon` with the ticket's names, the `UI_ICON_ART` registry and the line-icon fallback.
+- [ ] Extend `HudIcon` with the ticket's names, the typed `UI_ICON_ART` registry and the line-icon fallback.
 - [ ] Build the drawer (normal and wide), tray and modal, including tabs, close button, focus behavior and phone form, with component tests.
 
-### 3. Navigation model and overlay policy
+### 3. New parts beside the old layout: frame components
 
-- [ ] Add the destination and tab table and remove `ManagementPanelId`. Point alerts, guidance, shortcuts, labels and translations at the new ids.
-- [ ] Reduce `routeOverlays.ts` to the surface rules in the spec, separating "stops time" from "blocks shortcuts".
-- [ ] Apply the one-open-panel rule at the route level, and turn off page and map keys while a text field has focus.
-- [ ] Unit tests cover every shortcut letter in a normal game and in a challenge, every Escape case, and every alert and guidance target.
+- [ ] Build the top strip, bottom bar, alert column and time controls with component tests. They are not mounted on the page yet.
 
-### 4. Move panels into the shells
+### 4. Cutover
 
-- [ ] Drawer: stores and rules, staff, money (daily result with scorecard, reports, finance), all map selection cards, store detail.
-- [ ] Tray: build menu, chains, routes, advisor.
-- [ ] Modal: goals, events, menu, saves, challenge catalog and results, shortcut help, finance review.
-- [ ] Remove the panels' own backdrops and windows, and make their breakpoints follow the shell's width.
-- [ ] Measure the advisor and the finance panel open at top speed on a late-game save. If a day tick causes frames over 50 ms, limit the slow one to recompute on open, selection and refresh. Record the numbers in the PR.
+One commit switches the page over, because the state, the shells and the old frame depend on each other.
 
-### 5. Frame parts and alerts
+- [ ] Make `management` the owner of destination and tab, including the advisor. Add the page's one close-the-others helper and send every open, map selection and construction start through it. Close store detail on a map switch.
+- [ ] Reduce `routeOverlays.ts` to the surface rules in the spec, drop `isMenuOpen`, and add the typing-focus gate for the map keys.
+- [ ] Move panels into the shells:
+  - drawer: stores and rules, staff, money, all map selection cards, store detail, and the world city details, extracted from `WorldMap` into their own component;
+  - tray: build menu, chains, routes, advisor;
+  - modal: goals, events, menu, saves, challenge catalog and results, shortcut help, finance review.
+- [ ] Remove the panels' own backdrops, windows and focus traps, make their breakpoints follow the shell, and move their dialog and Escape tests to the shell specs.
+- [ ] Compute the store supply view only while the Stores tab is open, like the finance and routes views.
+- [ ] Mount the frame. Keep the disabled reason, the save-check retry and the alert count announcement.
+- [ ] Point alerts, guidance, shortcuts, labels and translations at the new ids. Delete `ManagementPanelId`, `TopBar`, `ControlDesk`, `RouteHeader`, the menu's panel list and the old rail gap in `MapSurfaceHost`.
+- [ ] Switch the E2E helpers to the new layout and update the expectations listed under Ground rules. Unit tests cover every shortcut letter in a normal game and in a challenge, every Escape case, and every alert and guidance target.
 
-- [ ] Add the urgency ranking to `alerts.ts` without changing collection order, and the pure alert read model, with unit tests.
-- [ ] Build the bottom bar, top strip, alert column and time controls.
-- [ ] Replace the header and control desk with them, then delete `TopBar`, `ControlDesk` and the parts of `RouteHeader` and `GameMenu` they made redundant.
-- [ ] Keep the disabled reason, the save-check retry and the alert count announcement.
+### 5. World map, floating parts and phone
 
-### 6. All maps, floating parts and phone
-
-- [ ] Show the frame on the world map, let time run there and dim Build. Move the world city details into the drawer.
+- [ ] Show the frame on the world map, let time run there and dim Build.
 - [ ] Position the guidance card, placement plaque, challenge strip and world city list from the frame-edge tokens.
 - [ ] Add the 600 px layout, including the map inset and the medallion's map switch.
 
-### 7. Finish
+### 6. Finish
 
 - [ ] Complete the accessible names in all three languages and remove unused messages and styles.
 - [ ] Update the route and overlay sections of `CLAUDE.md`.
@@ -70,8 +76,8 @@ An agent runs all of these with Playwright or the browser MCP tools against the 
 - [ ] **What stops time:** the day does not advance during each modal or while placing a store, building or rail, and resumes afterwards.
 - [ ] **World map:** the day advances on the world map and Build is disabled there. This replaces the old test that expected time to stop.
 - [ ] **Reachability:** a table-driven test opens every destination and tab by mouse and by its shortcut, in a normal game and in a challenge, and checks the panel's heading. Saves, language, audio, shortcut help, challenge actions, rail building and the save-check retry are reached too.
-- [ ] **One panel:** at no point in the reachability test are two panels open. Escape closes surfaces in the spec's order.
-- [ ] **Typing:** entering a value in a store's stock field while days pass keeps the text, does not move the map and does not trigger shortcuts.
+- [ ] **One panel:** at no point in the reachability test are two panels open. Opening a destination cancels a placement or rail route, and starting one closes the destination. With store detail open, switching to another map and back and then clicking a store shows its tile card, not store detail. Escape closes surfaces in the spec's order.
+- [ ] **Typing:** entering a value in a store's stock field while days pass keeps the text, does not move the map and does not trigger shortcuts. After the drawer closes, WASD moves the map again.
 - [ ] **Alerts:** a seeded game with several alert kinds shows them in urgency order, at most five plus "+N"; a single alert opens its place, a group opens its list, badges match the read model, and a running effect shows the effects picture.
 - [ ] **Icons:** a registered name shows its image and an unregistered one shows the line icon.
 

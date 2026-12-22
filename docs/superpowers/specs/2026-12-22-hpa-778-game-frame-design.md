@@ -36,7 +36,7 @@ The page stays a composition root and the route-owner pattern stays. Four pieces
 | --- | --- | --- |
 | Navigation model (pure, `src/lib/game/`) | Destinations, tabs, shortcut letters, default tab per destination | `ManagementPanelId` and its label and shortcut maps |
 | Shells (`GameDrawer`, `GameTray`, `GameModal`) | Frame, title, tabs, close button, focus, phone form | Each panel's own backdrop and window |
-| Frame (`TopStrip`, `BottomBar`, `AlertColumn`, `TimeControls`) | Always-visible controls; read models in, commands out | `TopBar`, `ControlDesk`, `RouteHeader`'s layout |
+| Frame (`TopStrip`, `BottomBar`, `AlertColumn`, `TimeControls`) | Always-visible controls; read models in, commands out | `TopBar`, `ControlDesk`, `RouteHeader` |
 | Overlay policy (`routeOverlays.ts`) | What pauses, what blocks, what Escape closes | The same file, with simpler rules |
 
 ### Navigation model
@@ -62,7 +62,19 @@ One pure module owns this table. Alerts, guidance, shortcuts, labels and hosts a
 
 ### One open panel
 
-A destination and a map selection are the same thing to the player: the open panel. The route owns one rule, in one place: opening a destination clears the selection, and selecting something on the map closes the destination. Selecting another store or building swaps the drawer's content. The finance review is the one exception: it opens over the building step it confirms, as today. Owners keep the state they own today; no panel manager or global store is added.
+A destination and a map selection are the same thing to the player: the open panel. Today that state is spread over several owners, so three things change.
+
+**One owner for the destination.** `management` holds the open destination and tab for Stores, Staff, Supply, Money, Goals and Events. The advisor becomes an ordinary Supply tab: `supplyPlannerUi` loses its own open flag and reads whether its tab is active, and planning a product opens that tab. `construction` keeps the build tray, and the page keeps the menu and shortcut-help flags.
+
+**One rule on the page.** A single helper closes every other surface. Every open, every map selection and every construction start goes through it, and the map session reports selections to the page so that none can bypass it.
+
+- Opening a destination clears the map selection. Selecting something on the map closes the destination, and selecting another store or building swaps the drawer's content.
+- Opening a destination cancels a placement or rail route in progress. Starting one closes the open destination. The two never overlap, which keeps Escape and the map keys unambiguous.
+- Menu, saves and shortcut help are modals. They may open over a placement and return to it, as today. The finance review also opens over the building step it confirms.
+
+**One card per selection.** Store detail replaces the store's tile card in the drawer instead of stacking on it. Switching maps closes store detail, so it cannot reappear on the next store the player clicks.
+
+No panel manager or global store is added.
 
 ### Shells
 
@@ -70,7 +82,7 @@ A destination and a map selection are the same thing to the player: the open pan
 - **Tray:** above the bottom bar, capped so that map stays visible above it.
 - **Modal:** centered, dims the map without blurring it, holds focus. Used by goals, events, menu, saves, challenge catalog and results, shortcut help and the finance review.
 - Panel bodies lose their own backdrops, windows and close buttons. Their content does not change.
-- Old panels adapt to screen width today, which is wrong inside a drawer. The shell becomes the size container and the panels' existing breakpoints follow it. This is the only styling change made to panel content.
+- Old panels adapt to screen width today, which is wrong inside a drawer. The shell becomes a named container measured by width only (`container: shell / inline-size`), and the panels' existing breakpoints follow it. Measuring height as well would collapse trays and modals that size to their content. This is the only styling change made to panel content.
 - Drawers and trays are non-modal dialogs. They take focus on open and return it on close, but never trap it or make the map inert, so `focusTrap` stays modal-only.
 
 ### What stops time, and what Escape closes
@@ -85,8 +97,9 @@ A destination and a map selection are the same thing to the player: the open pan
 | World map | no | no | no, except Build |
 
 - Escape resolves in this order: modal, rail or placement step, drawer or tray, selection, then the menu. Today's exceptions stay: dialogs and the rail canvas that handle Escape themselves keep it, and a finance commit in progress still lets the map render.
-- With a drawer open, Space and 1/2/3 must work. While a text field or select has focus, both the page shortcuts and the map's WASD keys are off. The route passes this through the existing `keyboardEnabled` input, so scenes do not change.
-- **New exposure:** store detail and the Supply Advisor will now see days pass while open. Number inputs already survive a day tick because they are rewritten only when the stored value changes. The advisor recomputes its plan on every game change, so the plan measures it at top speed and, only if it causes long frames, limits it to opening, selecting and a manual refresh.
+- `isMenuOpen` leaves the shortcut rules. Today it turns 1/2/3 off while a panel is open. "Blocks shortcuts" becomes the only gate.
+- With a drawer open, Space and 1/2/3 must work. While a text field or select has focus, the page shortcuts and the map's WASD keys are both off. The scenes read held keys every frame, so checking the key event is not enough: the route tracks whether a typing field has focus and passes that through the existing `keyboardEnabled` input. Closing or swapping a panel must also clear it, so the shells always move focus out of removed content.
+- **Days now pass while store detail and the Supply Advisor are open.** Number inputs already survive a day tick, because they are rewritten only when the stored value changes. The advisor recomputes its plan each day. On a day-121 bot game with 4 stores and 5 cities, one plan took 58 to 76 ms (median) in the cloud container, so at 5x speed it may cause a small hitch once a second. That is accepted for a tab HPA-781 replaces. No throttling or refresh button is added. Finance metrics took 0.1 ms on the same game, and Finance already runs with time moving today.
 
 ### Frame parts
 
@@ -98,26 +111,35 @@ A destination and a map selection are the same thing to the player: the open pan
 
 ### Alerts
 
-`alerts.ts` keeps its collection order, because guidance and cash recovery read the first match. It gains a separate urgency ranking that the frame and HPA-892 share:
+`alerts.ts` keeps its collection order, because guidance and cash recovery read the first match. Alerts become plain facts: `managementPanelId` is removed from `GameAlert`. Beside `GameAlertKind`, one exhaustive table gives every kind its urgency, the place it leads to and its bar badge. Adding a kind without filling in its row fails the type check. HPA-892 reuses the urgency.
 
-1. missed loan payment
-2. low cash
-3. waiting decision
-4. out of stock
-5. factory blocked, warehouse missing, rail disconnected
-6. understaffed store
-7. everything else
+| Urgency | Kinds | Leads to | Badge |
+| --- | --- | --- | --- |
+| 1 | missed loan payment | Money, finance | Money |
+| 2 | low cash runway | Money, finance | Money |
+| 3 | waiting decision | Events | none |
+| 4 | store stock shortage | the store | Stores |
+| 5 | factory blocked, warehouse missing, rail disconnected | the industry tile | Supply |
+| 6 | understaffed store | Staff | Staff |
+| 7 | upcoming loan payment, covenant risk | Money, finance | Money |
+| 8 | route origin stock, route capacity | the route | Supply |
+| 9 | store stock risk | the store | Stores |
+| 10 | manager exception | Staff | Staff |
+| 11 | event effect | Events, or the route it affects | none, or Supply for a route |
 
-One pure read model turns alerts into pictures: subject art, count or days left, target, and the bar button it belongs to. The column, the "+N" list and the bar badges all read it, so their numbers cannot disagree.
+- `alertNavigation.ts` and `mapNavigationRoute.ts` still find the live store, tile or route. They read the kind's destination from the table instead of deciding it again.
+- Stock risk ranks with the rest, not with out of stock, because the shelf is not short yet.
 
-- Badges: stock alerts count on Stores, staffing and manager alerts on Staff, loan and cash alerts on Money, factory, warehouse, rail and route alerts on Supply. Decisions and effects have no bar button, so they show only in the column.
-- One alert goes straight to its place through `alertNavigation.ts`; a group opens a short picture list.
+One pure read model turns alerts into pictures: subject art, count or days left, target and badge. The column, the "+N" list and the bar badges all read it, so their numbers cannot disagree.
+
+- Cash runway and debt coverage come from the light `getAlertFinanceSnapshot`, both in the read model and in the alert text (`gameCopy.ts`), which today runs full credit assessments it does not use.
+- One alert goes straight to its place; a group opens a short picture list.
 - Five pictures at most, then "+N". The effects picture is separate, comes last, and shows while any effect runs.
 - The screen-reader announcement of the alert count moves here from the bell.
 
 ### Icons
 
-`HudIcon` becomes the single name-to-art component. It shows the image registered in `UI_ICON_ART` (`gameArt.ts`) and falls back to a line icon. This PR creates the registry empty if HPA-785 has not merged. Names are the list in the ticket. Product, building and staff pictures keep their current sources.
+`HudIcon` becomes the single name-to-art component. It shows the image registered in `UI_ICON_ART` (`gameArt.ts`) and falls back to a line icon. This PR creates the registry empty if HPA-785 has not merged. The ticket's names join the names `HudIcon` already accepts, which the old panels still use. The registry is typed as a partial map over that list of names, so a misspelled name fails the type check. Product, building and staff pictures keep their current sources.
 
 ### Look and placement tokens
 
@@ -131,20 +153,21 @@ New tokens join `src/lib/styles/tokens.css`; fonts and existing tokens stay.
 | Ink | `#3a2413`, `#6b4e33` |
 | Actions | green `#4d9a57` / `#2f6f3c`, red `#cf4a37` / `#96301f`, blue `#3a86ad`, amber `#eba433` |
 
-Frame edges are also tokens: the space taken by the strip, bar and alert column. Everything that floats over the map (guidance card, placement plaque, challenge strip, world city list, drawer, tray) positions itself from these instead of its own hard-coded offsets.
+Frame edges are also tokens: the space taken by the strip, bar and alert column. Everything that floats over the map (guidance card, placement plaque, challenge strip, world city list, drawer, tray) positions itself from these instead of its own hard-coded offsets. The gap that `MapSurfaceHost` leaves for the old icon rail is removed, so the desktop map runs edge to edge.
 
 ### Phone layout
 
 At 600 px and below: compact strip, full-width bar, a small time cluster above the bar, and drawers that rise from the bottom and leave the top of the map visible. The gear stays, and tapping the medallion opens the map switch.
 
-**One deliberate difference from the mockup:** on phones the map area is inset by the strip and bar heights. The camera stops at the map's edge, so a full-width bar would otherwise hide the last rows for good. On desktop the frame parts leave gaps, so the map runs edge to edge.
+**One deliberate difference from the mockup:** on phones the map area is inset by the strip and bar heights. The camera stops at the map's edge, so a full-width bar would otherwise hide the last rows for good. The small time cluster floats over the corner and is not part of the inset. On desktop the frame parts leave gaps, so no inset is needed.
 
 ## Trade-offs
 
 - **Old panels in new shells look mixed until their tickets land.** Accepted, because it keeps this PR to the frame and lets later tickets each replace one body.
-- **The PR is large.** Splitting it would leave two navigation systems in the code. It stays one PR, with helper-first commits that each keep the tests passing.
+- **The PR is large.** Splitting it would leave two navigation systems in the code. It stays one PR. New parts are added beside the old layout first, then one cutover commit switches over and deletes the old parts, so nothing is rewritten only to be removed.
+- **Opening a panel drops an unfinished rail route.** Accepted for one clear rule. Rail waypoints are quick to place again.
 - **No scene changes.** Phone insets and keyboard gating are handled around the canvas, which avoids touching two renderers.
 
 ## Verification
 
-Automated only: unit tests for the navigation table, overlay policy, urgency ranking and alert read model; component tests for shells and frame parts; E2E for live drawers, reachability, layout and time on the world map; screenshot comparison with the mockups. The plan lists the exact checks.
+Automated only: unit tests for the navigation table, overlay policy, alert table and alert read model; component tests for shells and frame parts; E2E for live drawers, reachability, layout and time on the world map; screenshot comparison with the mockups. The plan lists the exact checks.
