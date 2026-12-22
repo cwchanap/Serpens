@@ -41,4 +41,59 @@
 
 	/* Shared shadow */
 	--shadow-paper: 0 16px 36px rgba(15, 10, 3, 0.45);
+
+	/* HPA-778 frame look: wood, brass, cream, ink */
+	--frame-wood: #4a2e18;
+	--frame-wood-deep: #341f10;
+	--frame-wood-light: #6b4424;
+	--frame-brass: #d9a441;
+	--frame-brass-light: #f3cf7a;
+	--frame-cream: #fff6df;
+	--frame-cream-2: #f6e4bd;
+	--frame-cream-3: #e8cf9a;
+	--frame-ink: #3a2413;
+	--frame-ink-2: #6b4e33;
+	--frame-outline: #23140a;
+
+	/* HPA-778 action colors */
+	--action-green: #4d9a57;
+	--action-green-dark: #2f6f3c;
+	--action-red: #cf4a37;
+	--action-red-dark: #96301f;
+	--action-blue: #3a86ad;
+	--action-amber: #eba433;
+
+	/*
+	 * HPA-778 frame edges: the space taken by the top strip, bottom bar and
+	 * alert column. Floating parts (drawer, tray, guidance, placement plaque,
+	 * challenge strip, world city list) position themselves from these.
+	 */
+	--frame-strip-top: 14px;
+	--frame-strip-height: 68px;
+	--frame-strip-gap: 22px;
+	--frame-bar-bottom: 16px;
+	--frame-bar-height: 104px;
+	--frame-alert-column-left: 18px;
+	--frame-alert-column-width: 64px;
+	--frame-alert-column-gap: 12px;
+	--frame-edge-top: calc(
+		var(--frame-strip-top) + var(--frame-strip-height) + var(--frame-strip-gap)
+	);
+	--frame-edge-bottom: calc(var(--frame-bar-bottom) + var(--frame-bar-height));
+	--frame-edge-left: calc(
+		var(--frame-alert-column-left) + var(--frame-alert-column-width) + var(--frame-alert-column-gap)
+	);
+	--frame-edge-right: 20px;
+	--frame-gap: 20px;
+	--frame-drawer-width: 392px;
+}
+
+@media (max-width: 600px) {
+	:root {
+		--frame-strip-top: 12px;
+		--frame-strip-height: 58px;
+		--frame-strip-gap: 0px;
+		--frame-bar-bottom: 10px;
+		--frame-bar-height: 80px;
+	}
 }

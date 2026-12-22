@@ -1,0 +1,148 @@
+import '$lib/styles/tokens.css';
+import { createRawSnippet } from 'svelte';
+import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import GameDrawer from './GameDrawer.svelte';
+
+const children = createRawSnippet(() => ({ render: () => '<p>Drawer body</p>' }));
+
+function baseProps(overrides: Record<string, unknown> = {}) {
+	return {
+		title: 'Stores',
+		closeLabel: 'Close Stores',
+		onClose: vi.fn(),
+		children,
+		...overrides
+	};
+}
+
+async function nextFrame(): Promise<void> {
+	await new Promise((resolve) => window.requestAnimationFrame(resolve));
+}
+
+describe('GameDrawer', () => {
+	let outside: HTMLButtonElement;
+
+	beforeEach(() => {
+		outside = document.createElement('button');
+		outside.textContent = 'Map control';
+		document.body.appendChild(outside);
+	});
+
+	afterEach(() => {
+		outside.remove();
+	});
+
+	it('renders a non-modal dialog with title, body and close button', async () => {
+		const props = baseProps();
+		const { container } = render(GameDrawer, props);
+
+		const dialog = page.getByRole('dialog', { name: 'Stores' });
+		await expect.element(dialog).toBeVisible();
+		await expect.element(page.getByText('Drawer body')).toBeVisible();
+		expect(dialog.element().getAttribute('aria-modal')).toBeNull();
+		expect(container.textContent).toContain('Drawer body');
+		await page.getByRole('button', { name: 'Close Stores' }).click();
+		expect(props.onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not inert or trap the page behind it', async () => {
+		render(GameDrawer, baseProps());
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+
+		expect(outside.hasAttribute('inert')).toBe(false);
+		expect(dialog.getAttribute('aria-modal')).toBeNull();
+	});
+
+	it('shows tabs when there is more than one and reports selection', async () => {
+		const onSelectTab = vi.fn();
+		render(
+			GameDrawer,
+			baseProps({
+				tabs: [
+					{ id: 'stores', label: 'Stores' },
+					{ id: 'rules', label: 'Rules', icon: 'rule-pricing' }
+				],
+				activeTab: 'stores',
+				tabsLabel: 'Store sections',
+				onSelectTab
+			})
+		);
+
+		await expect
+			.element(page.getByRole('button', { name: 'Stores', exact: true }))
+			.toHaveAttribute('aria-pressed', 'true');
+		const rules = page.getByRole('button', { name: 'Rules', exact: true });
+		await expect.element(rules).toHaveAttribute('aria-pressed', 'false');
+		await rules.click();
+		expect(onSelectTab).toHaveBeenCalledWith('rules');
+	});
+
+	it('hides the tab strip when a destination has zero or one tab', async () => {
+		const { unmount } = render(
+			GameDrawer,
+			baseProps({ tabs: [{ id: 'staff', label: 'Staff' }], activeTab: 'staff' })
+		);
+
+		expect(document.querySelector('[role="navigation"]')).toBeNull();
+		await unmount();
+	});
+
+	it('moves focus in on open and returns it on close', async () => {
+		outside.focus();
+		const { unmount } = render(GameDrawer, baseProps());
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+
+		await nextFrame();
+		expect(document.activeElement).toBe(dialog);
+		await unmount();
+		expect(document.activeElement).toBe(outside);
+	});
+
+	it('establishes a width-only shell container query and the mockup width', async () => {
+		await page.viewport(1440, 900);
+		const { unmount } = render(GameDrawer, baseProps());
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const style = getComputedStyle(dialog);
+		const rect = dialog.getBoundingClientRect();
+
+		expect(style.containerName).toBe('shell');
+		expect(style.containerType).toBe('inline-size');
+		expect(rect.width).toBeCloseTo(392, 0);
+		expect(rect.right).toBeCloseTo(1440 - 20, 0);
+		await unmount();
+	});
+
+	it('caps the wide variant at 60% of the desktop screen', async () => {
+		await page.viewport(1440, 900);
+		const { unmount } = render(GameDrawer, baseProps({ variant: 'wide' }));
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const rect = dialog.getBoundingClientRect();
+
+		expect(dialog.getAttribute('data-variant')).toBe('wide');
+		expect(rect.width).toBeGreaterThan(392);
+		expect(rect.width).toBeLessThanOrEqual(1440 * 0.6 + 1);
+		await unmount();
+	});
+
+	it('rises from the bottom on phones and leaves the top of the map visible', async () => {
+		await page.viewport(390, 844);
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall drawer body</div>'
+		}));
+		const { unmount } = render(GameDrawer, {
+			...baseProps({ children: tallContent }),
+			variant: 'wide'
+		});
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const rect = dialog.getBoundingClientRect();
+
+		expect(rect.left).toBeCloseTo(0, 0);
+		expect(rect.right).toBeCloseTo(390, 0);
+		expect(rect.bottom).toBeCloseTo(844, 0);
+		expect(rect.top).toBeGreaterThan(0);
+		expect(rect.width).toBeCloseTo(390, 0);
+		await unmount();
+	});
+});
