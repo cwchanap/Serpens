@@ -318,19 +318,30 @@ export async function resumeSimulation(page: Page): Promise<void> {
 
 export async function pauseSimulation(page: Page): Promise<void> {
 	const pause = pauseButton(page);
-	if ((await pause.isVisible().catch(() => false)) && (await pause.isEnabled())) {
-		await pause.focus();
-		await pause.press('Space');
-		const resume = resumeButton(page);
-		const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
-		await expect
-			.poll(
-				async () =>
-					(await resume.isVisible().catch(() => false)) ||
-					(await terminalResults.isVisible().catch(() => false)),
-				{ timeout: 2_500 }
-			)
-			.toBe(true);
+	await expect(pause).toBeVisible();
+	await expect(pause).toBeEnabled();
+	await pause.focus();
+	await pause.press('Space');
+	const resume = resumeButton(page);
+	const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
+	await expect
+		.poll(
+			async () =>
+				(await resume.isVisible().catch(() => false)) ||
+				(await terminalResults.isVisible().catch(() => false)),
+			{ timeout: 2_500 }
+		)
+		.toBe(true);
+}
+
+/** Tolerates a clock that is already paused or has no enabled Pause control. */
+export async function pauseSimulationIfPossible(page: Page): Promise<void> {
+	const pause = pauseButton(page);
+	if (
+		(await pause.isVisible().catch(() => false)) &&
+		(await pause.isEnabled().catch(() => false))
+	) {
+		await pauseSimulation(page);
 	}
 }
 
@@ -338,7 +349,7 @@ export async function pauseActiveSimulation(page: Page): Promise<void> {
 	await expect(timeControls(page).getByRole('button', { name: /^(pause|resume)$/i })).toBeEnabled({
 		timeout: 2_500
 	});
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 }
 
 // ---- Layout checks -------------------------------------------------------
