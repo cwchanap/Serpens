@@ -15,6 +15,16 @@ import {
 	createEmptySaveStore,
 	validateSaveStoreSnapshot
 } from '../lib/persistence/saveCodec';
+import {
+	activeMapCanvas,
+	followAlert,
+	openBuildMenu,
+	openMenu,
+	panel,
+	resumeAutoSave,
+	savesDialog,
+	switchMap
+} from './gameE2eHelpers';
 
 test.beforeEach(async ({ page }) => {
 	await page.addInitScript(
@@ -43,16 +53,9 @@ async function resumeSandboxSave(page: Page, game: GameState): Promise<void> {
 		value: JSON.stringify(snapshot)
 	});
 	await page.goto('/');
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /^saves$/i }).click();
 	// Loading a save starts paused, so the state stays put while we look.
-	// Scope to the dialog: the paused control desk also exposes a Resume button.
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /saves/i })).toHaveCount(0);
+	await resumeAutoSave(page, 'escape');
+	await expect(savesDialog(page)).toHaveCount(0);
 }
 
 function buildOnFirstValidTile(game: GameState, buildingTypeId: IndustrialBuildingTypeId) {
@@ -74,11 +77,7 @@ test('a rail-less water chain raises a rail alert that starts routing from the s
 	expect(game.industrialBuildings).toHaveLength(3);
 	await resumeSandboxSave(page, { ...game, decisions: [] });
 
-	await page.locator('button.alerts-bell').click();
-	await page
-		.getByRole('group', { name: 'Alerts list' })
-		.getByRole('button', { name: /buildings have no rail link; start with Water Pump\.$/ })
-		.click();
+	await followAlert(page, /buildings have no rail link; start with Water Pump\.$/);
 
 	await expect(page.getByRole('status', { name: /placement status/i })).toContainText(
 		'Select waypoints, then the destination building'
@@ -109,11 +108,7 @@ test('a warehouse alert with no legal warehouse tile inspects the building inste
 	};
 	await resumeSandboxSave(page, game);
 
-	await page.locator('button.alerts-bell').click();
-	await page
-		.getByRole('group', { name: 'Alerts list' })
-		.getByRole('button', { name: /has no warehouse, so .+ output has nowhere to go\.$/ })
-		.click();
+	await followAlert(page, /has no warehouse, so .+ output has nowhere to go\.$/);
 
 	const notice = page.getByTestId('industry-link-issue');
 	await expect(notice).toBeVisible();
@@ -123,13 +118,11 @@ test('a warehouse alert with no legal warehouse tile inspects the building inste
 
 test('water pump placement names the resource and emphasises its tiles', async ({ page }) => {
 	await resumeSandboxSave(page, { ...createNewGame('convenience', 20260917), cash: 100_000 });
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /industry city map/i }).click();
-	const canvas = page.locator('.active-map-surface .map-canvas canvas');
+	await switchMap(page, 'industry');
+	const canvas = activeMapCanvas(page);
 	await expect(canvas).toHaveAttribute('data-industry-terrain-asset-mode', 'image');
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
+	const buildMenu = await openBuildMenu(page);
 	await expect(buildMenu.getByTestId('build-menu-rail-hint')).toBeVisible();
 	await buildMenu.getByRole('button', { name: /build water pump/i }).click();
 
@@ -160,26 +153,20 @@ test('cash recovery appears after the opening window and releases idle staff', a
 	await page.getByTestId('cash-recovery-dismiss').click();
 	await expect(card).toHaveCount(0);
 	// Re-localizing rebuilds alerts/plans, but the same crisis kind stays dismissed.
-	await page.getByTestId('game-menu-trigger').click();
+	await openMenu(page);
 	await page.getByTestId('language-selector').selectOption('ja');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 	await expect(card).toHaveCount(0);
-	await page.getByTestId('game-menu-trigger').click();
+	await openMenu(page);
 	await page.getByTestId('language-selector').selectOption('en');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 	await expect(card).toHaveCount(0);
 	// A successful load explicitly re-arms even this same-kind crisis.
-	await page.getByTestId('game-menu-trigger').click();
-	await page.getByRole('button', { name: /^saves$/i }).click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page.keyboard.press('Escape');
+	await resumeAutoSave(page, 'escape');
 	await expect(card).toBeVisible();
 	await card.getByRole('button', { name: 'Release 1 idle staff member' }).click();
 
-	const staffPanel = page.getByRole('dialog', { name: /staff/i });
+	const staffPanel = panel(page, 'staff');
 	await expect(staffPanel).toBeVisible();
 	page.once('dialog', (dialog) => void dialog.accept());
 	await staffPanel.getByTestId(`release-staff-${candidate.id}`).click();
