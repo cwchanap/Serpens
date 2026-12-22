@@ -73,7 +73,7 @@ import {
 	openStoreDetail,
 	panel,
 	pauseActiveSimulation,
-	pauseSimulation,
+	pauseSimulationIfPossible,
 	readCash,
 	readDay,
 	resumeAutoSave,
@@ -711,7 +711,7 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 					{ timeout: 2_500 }
 				)
 				.toBe(true);
-			await pauseSimulation(page);
+			await pauseSimulationIfPossible(page);
 		} finally {
 			await releaseMapRenderFrames(page);
 		}
@@ -1812,7 +1812,7 @@ async function expectRetailMapSceneReady(page: Page): Promise<Locator> {
 
 async function expectRetailMapReady(page: Page): Promise<Locator> {
 	const canvas = await expectRetailMapSceneReady(page);
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 
 	return canvas;
 }
@@ -1825,7 +1825,7 @@ async function expectIndustryMapReady(page: Page): Promise<Locator> {
 	await expect(canvas).toHaveAttribute('data-industry-terrain-asset-mode', 'image');
 	await expect(canvas).toHaveAttribute('data-industry-terrain-sprite-count', /^[1-9]\d*$/);
 	await expectMapCameraReady(canvas);
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 
 	return canvas;
 }
@@ -1962,7 +1962,7 @@ async function buildRetailStoreAt(
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.expectedStoreCount));
 	await expect(canvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 }
 
 function escapeRegExp(value: string): string {
@@ -4074,11 +4074,10 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 	const fmt = createI18n('en').format;
 	await installSandboxAutoSave(page, game);
 
-	// 'o' is the dashboard mnemonic; the control desk hides its manage cluster
-	// at this width, so open the panel by keyboard.
-	await page.keyboard.press('o');
-	const dashboard = panel(page, 'daily');
-	await expect(dashboard).toBeVisible();
+	// Open Daily through the shared helper: before founding the 'o' shortcut
+	// belongs to Goals. The card's supporting-detail action is still checked
+	// for keyboard reachability below.
+	const dashboard = await openPanel(page, 'daily');
 	const card = dashboard.getByTestId('daily-result');
 
 	const cardBox = await card.boundingBox();
@@ -7480,18 +7479,7 @@ for (const definition of SCENARIO_CATALOG) {
 		const authoredCap = definition.start.overrides.storeCap;
 		expect(authoredCap).toBeDefined();
 
-		// Open the Dashboard from the hamburger menu: on day 1 the scenario
-		// status strip's risk list overlays the side dock's hit targets, while
-		// the menu popover owns its own hit target (narrow-viewport path).
-		const openDashboard = async () => {
-			const menu = await openMenu(page);
-			const menuManagement = menu.getByRole('group', { name: /management panels/i });
-			await expect(menuManagement).toBeVisible();
-			await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-			const dashboard = panel(page, 'daily');
-			await expect(dashboard).toBeVisible();
-			return dashboard;
-		};
+		const openDashboard = () => openPanel(page, 'daily');
 
 		await page.goto('/');
 		await openChallengeCatalog(page);
@@ -7626,12 +7614,7 @@ test('scenario world map selects opened cities but never opens revealed ones, pr
 	expect(savedWorld?.claimedMilestoneIds).not.toContain('positive-income-store-cap');
 
 	// The sandbox progression ladder stays hidden from the scenario Dashboard.
-	const menu = await openMenu(page);
-	const menuManagement = menu.getByRole('group', { name: /management panels/i });
-	await expect(menuManagement).toBeVisible();
-	await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-	const dashboard = panel(page, 'daily');
-	await expect(dashboard).toBeVisible();
+	const dashboard = await openPanel(page, 'daily');
 	await expect(dashboard.locator('#sandbox-progression')).toHaveCount(0);
 	await closePanel(page, 'daily');
 	await expect(panel(page, 'daily')).toHaveCount(0);
