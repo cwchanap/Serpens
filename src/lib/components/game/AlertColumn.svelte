@@ -23,7 +23,16 @@
 
 	let { i18n, model, onSelectAlert, onOpenEvents }: Props = $props();
 
-	type ActiveList = { kind: 'group'; pictureId: string } | { kind: 'more' } | null;
+	type ActiveList =
+		| {
+				kind: 'group';
+				pictureId: string;
+				/** Trigger node identifies the live source entry; a remounted entry gets a new node. */
+				anchor: HTMLElement;
+				moreAnchor: HTMLElement | null;
+		  }
+		| { kind: 'more'; anchor: HTMLElement }
+		| null;
 
 	let activeList = $state<ActiveList>(null);
 
@@ -37,8 +46,15 @@
 		);
 	});
 
+	const activeMorePresent = $derived(model.entries.some((entry) => entry.type === 'more'));
 	const activeGroupHidden = $derived(
 		activeGroup !== null && model.hiddenPictures.some((picture) => picture.id === activeGroup.id)
+	);
+	const groupListOpen = $derived(
+		activeList?.kind === 'group' && activeGroup !== null && activeList.anchor.isConnected
+	);
+	const moreListOpen = $derived(
+		activeList?.kind === 'more' && activeMorePresent && activeList.anchor.isConnected
 	);
 
 	const dismissListOnOutsidePointer: Attachment<HTMLElement> = (node) => {
@@ -115,7 +131,7 @@
 		return null;
 	}
 
-	function selectPicture(picture: AlertPicture): void {
+	function selectPicture(picture: AlertPicture, anchor: HTMLElement): void {
 		const first = picture.alerts[0];
 		if (!first) return;
 		if (picture.alerts.length === 1) {
@@ -123,10 +139,11 @@
 			onSelectAlert(first);
 			return;
 		}
-		activeList =
-			activeList?.kind === 'group' && activeList.pictureId === picture.id
-				? null
-				: { kind: 'group', pictureId: picture.id };
+		const sameOpen =
+			activeList?.kind === 'group' && activeList.pictureId === picture.id && groupListOpen;
+		activeList = sameOpen
+			? null
+			: { kind: 'group', pictureId: picture.id, anchor, moreAnchor: null };
 	}
 
 	function chooseAlert(alert: GameAlert): void {
@@ -134,11 +151,11 @@
 		onSelectAlert(alert);
 	}
 
-	function toggleMore(): void {
-		activeList = activeList?.kind === 'more' ? null : { kind: 'more' };
+	function toggleMore(anchor: HTMLElement): void {
+		activeList = moreListOpen ? null : { kind: 'more', anchor };
 	}
 
-	function selectHiddenPicture(picture: AlertPicture): void {
+	function selectHiddenPicture(picture: AlertPicture, anchor: HTMLElement): void {
 		const first = picture.alerts[0];
 		if (!first) return;
 		if (picture.alerts.length === 1) {
@@ -146,11 +163,19 @@
 			onSelectAlert(first);
 			return;
 		}
-		activeList = { kind: 'group', pictureId: picture.id };
+		const moreAnchor =
+			activeList?.kind === 'more'
+				? activeList.anchor
+				: activeList?.kind === 'group'
+					? activeList.moreAnchor
+					: null;
+		activeList = { kind: 'group', pictureId: picture.id, anchor, moreAnchor };
 	}
 
 	function backToMore(): void {
-		activeList = { kind: 'more' };
+		if (activeList?.kind === 'group' && activeList.moreAnchor) {
+			activeList = { kind: 'more', anchor: activeList.moreAnchor };
+		}
 	}
 
 	function openEffects(): void {
@@ -173,7 +198,7 @@
 	class="alert-column"
 	aria-label={i18n.t('topBar.alerts')}
 	data-frame-part="alert-column"
-	{@attach activeList && dismissListOnOutsidePointer}
+	{@attach (groupListOpen || moreListOpen) && dismissListOnOutsidePointer}
 >
 	<p class="alerts-announce" aria-live="polite" role="status">
 		{#if model.alertCount > 0}{formatAlertCount(model.alertCount)}{/if}
@@ -184,7 +209,8 @@
 			{#if entry.type === 'picture'}
 				{@const picture = entry.picture}
 				{@const badge = pictureBadge(picture)}
-				{@const selected = activeList?.kind === 'group' && activeList.pictureId === picture.id}
+				{@const selected =
+					groupListOpen && activeList?.kind === 'group' && activeList.pictureId === picture.id}
 				<button
 					type="button"
 					class={['alert-picture', { selected }]}
@@ -193,7 +219,7 @@
 					aria-label={pictureLabel(picture)}
 					title={pictureLabel(picture)}
 					aria-expanded={picture.alerts.length > 1 ? selected : undefined}
-					onclick={() => selectPicture(picture)}
+					onclick={(event) => selectPicture(picture, event.currentTarget)}
 				>
 					<span class="alert-art">{@render pictureArt(picture.art)}</span>
 					{#if badge !== null}
@@ -209,8 +235,8 @@
 					class="alert-more"
 					aria-label={moreLabel}
 					title={moreLabel}
-					aria-expanded={activeList?.kind === 'more'}
-					onclick={toggleMore}
+					aria-expanded={moreListOpen}
+					onclick={(event) => toggleMore(event.currentTarget)}
 				>
 					+{i18n.format.integer(entry.hiddenCount)}
 				</button>
@@ -235,8 +261,13 @@
 		{/each}
 	</div>
 
-	{#if activeList?.kind === 'more'}
-		<div class="alert-list" role="group" aria-label={i18n.t('frame.alerts.hiddenList')}>
+	{#if moreListOpen || (groupListOpen && activeGroupHidden)}
+		<div
+			class="alert-list"
+			role="group"
+			aria-label={i18n.t('frame.alerts.hiddenList')}
+			hidden={!moreListOpen}
+		>
 			<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
 			{#each model.hiddenPictures as picture (picture.id)}
 				{@const badge = pictureBadge(picture)}
@@ -245,7 +276,7 @@
 					class="alert-list-picture"
 					aria-label={pictureLabel(picture)}
 					title={pictureLabel(picture)}
-					onclick={() => selectHiddenPicture(picture)}
+					onclick={(event) => selectHiddenPicture(picture, event.currentTarget)}
 				>
 					<span class="list-art">{@render pictureArt(picture.art)}</span>
 					<span class="list-text">{pictureLabel(picture)}</span>
@@ -255,7 +286,9 @@
 				</button>
 			{/each}
 		</div>
-	{:else if activeList?.kind === 'group' && activeGroup}
+	{/if}
+
+	{#if groupListOpen && activeGroup}
 		<div class="alert-list" role="group" aria-label={i18n.t('topBar.alertsList')}>
 			{#if activeGroupHidden}
 				<button type="button" class="alert-back" onclick={backToMore}>
@@ -458,6 +491,10 @@
 			0 12px 22px rgb(0 0 0 / 0.45);
 		color: var(--frame-cream);
 		font-family: var(--font-ui);
+	}
+
+	.alert-list[hidden] {
+		display: none;
 	}
 
 	.alert-list-title {

@@ -278,6 +278,107 @@ describe('AlertColumn', () => {
 		expect(onSelectAlert).toHaveBeenCalledWith(hiddenGroupSecond);
 	});
 
+	it('closes an open group list when its picture leaves the model and stays closed if it returns', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const pictureModel = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
+			}
+		]);
+		const view = render(AlertColumn, baseProps({ model: pictureModel }));
+
+		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await groupButton.click();
+		const list = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(list).toBeVisible();
+
+		await view.rerender(
+			baseProps({
+				model: makeModel([
+					{
+						type: 'picture',
+						picture: picture({
+							id: 'store-stock:snacks',
+							alerts: [
+								alert('a1', { message: 'Store 1 low on water' }),
+								alert('a2', { message: 'Store 2 low on water' })
+							]
+						})
+					}
+				])
+			})
+		);
+		await expect.element(list).toBeVisible();
+
+		await view.rerender(baseProps({ model: makeModel([]) }));
+		await expect.element(list).not.toBeInTheDocument();
+
+		await view.rerender(baseProps({ model: pictureModel }));
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(list).not.toBeInTheDocument();
+	});
+
+	it('closes an open +N list and hidden group list when their sources disappear', async () => {
+		const visible = alert('visible', { message: 'Visible alert' });
+		const hiddenSingle = alert('hidden-1', { message: 'Hidden single alert' });
+		const hiddenGroupFirst = alert('hidden-2', { message: 'Hidden group first' });
+		const hiddenGroupSecond = alert('hidden-3', { message: 'Hidden group second' });
+		const hiddenPictures = [
+			picture({ id: 'hidden:single', alerts: [hiddenSingle] }),
+			picture({ id: 'hidden:group', alerts: [hiddenGroupFirst, hiddenGroupSecond] })
+		];
+		const withMore = makeModel(
+			[
+				{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
+				{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
+			],
+			{ hiddenPictures }
+		);
+		const view = render(AlertColumn, baseProps({ model: withMore }));
+
+		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		await more.click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await expect.element(hiddenList).toBeVisible();
+		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		const groupList = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(groupList).toBeVisible();
+
+		const remainingHidden = [picture({ id: 'hidden:single', alerts: [hiddenSingle] })];
+		await view.rerender(
+			baseProps({
+				model: makeModel(
+					[
+						{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
+						{ type: 'more', hiddenCount: remainingHidden.length, pictures: remainingHidden }
+					],
+					{ hiddenPictures: remainingHidden }
+				)
+			})
+		);
+		await expect.element(groupList).not.toBeInTheDocument();
+
+		await view.rerender(baseProps({ model: withMore }));
+		await expect.element(groupList).not.toBeInTheDocument();
+		await expect.element(more).toHaveAttribute('aria-expanded', 'false');
+
+		await more.click();
+		await expect.element(hiddenList).toBeVisible();
+
+		const noHidden = makeModel([
+			{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) }
+		]);
+		await view.rerender(baseProps({ model: noHidden }));
+		await expect.element(hiddenList).not.toBeInTheDocument();
+		expect(document.querySelector('.alert-more')).toBeNull();
+
+		await view.rerender(baseProps({ model: withMore }));
+		await expect.element(more).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(hiddenList).not.toBeInTheDocument();
+	});
+
 	it('opens Events from the effects picture even without an alert', async () => {
 		const onOpenEvents = vi.fn();
 		const onSelectAlert = vi.fn();

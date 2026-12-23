@@ -135,8 +135,71 @@ describe('TopStrip', () => {
 			'neighborhood-chain-opened-cities'
 		]);
 		expect(document.querySelectorAll('.goal-counter.done')).toHaveLength(1);
+		await expect.element(goals).toHaveAccessibleName('Next milestone: Neighborhood Chain');
+		await expect
+			.element(goals)
+			.toHaveAccessibleDescription(
+				/Operate 3 stores — Actual 2 · Target 3.*Upgrade a store to level 2 — Actual 2 · Target 2.*Open 3 cities \(starter cities included\) — Actual 2 · Target 3/
+			);
+		const summaryId = goals.element().getAttribute('aria-describedby');
+		expect(summaryId).toBeTruthy();
+		expect(document.getElementById(summaryId!)?.textContent).toContain(
+			'Open 3 cities (starter cities included) — Actual 2 · Target 3'
+		);
+		expect(document.querySelectorAll('.goal-counter[aria-hidden="true"]')).toHaveLength(3);
 		await goals.click();
 		expect(onOpenGoals).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps compact goal counters non-overlapping at desktop and phone widths', async () => {
+		const game = baseGame({
+			reports: [report({ day: 1, companyBookValueAfter: 50_000 })]
+		});
+		const assertGeometry = async () => {
+			const goals = page.getByRole('button', { name: 'Next milestone: Local Shop' });
+			await expect.element(goals).toBeVisible();
+			await expect.element(goals).toHaveAccessibleDescription(/\$50,000.*\$70,000/);
+			const strip = document.querySelector('.top-strip')!.getBoundingClientRect();
+			const counters = Array.from(document.querySelectorAll<HTMLElement>('.goal-counter'));
+			expect(counters).toHaveLength(2);
+			expect(counters[0]!.textContent).toContain('1/2');
+			expect(counters[1]!.textContent).toContain('$50K/$70K');
+			expect(counters[1]!.getAttribute('title')).toContain('$50,000');
+			expect(counters[1]!.getAttribute('title')).toContain('$70,000');
+			const rects = counters.map((node) => node.getBoundingClientRect());
+			const valueRects = Array.from(document.querySelectorAll<HTMLElement>('.goal-value')).map(
+				(node) => node.getBoundingClientRect()
+			);
+			rects.forEach((rect, index) => {
+				expect(rect.left).toBeGreaterThanOrEqual(strip.left - 0.5);
+				expect(rect.right).toBeLessThanOrEqual(strip.right + 0.5);
+				expect(valueRects[index]!.left).toBeGreaterThanOrEqual(rect.left - 0.5);
+				expect(valueRects[index]!.right).toBeLessThanOrEqual(rect.right + 0.5);
+				if (index > 0) {
+					expect(rect.left).toBeGreaterThanOrEqual(rects[index - 1]!.right - 0.5);
+					expect(valueRects[index]!.left).toBeGreaterThanOrEqual(
+						valueRects[index - 1]!.right - 0.5
+					);
+				}
+			});
+			const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+			expect(goalsRect.left).toBeGreaterThanOrEqual(0);
+			expect(goalsRect.right).toBeLessThanOrEqual(window.innerWidth);
+			return goalsRect;
+		};
+
+		const desktop = render(TopStrip, baseProps({ game }));
+		await assertGeometry();
+		await desktop.unmount();
+
+		await page.viewport(390, 844);
+		const phone = render(TopStrip, baseProps({ game }));
+		const goalsRect = await assertGeometry();
+		const cashRect = document.querySelector('.cash-group')!.getBoundingClientRect();
+		const gearRect = document.querySelector('.gear-button')!.getBoundingClientRect();
+		expect(cashRect.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+		expect(goalsRect.right).toBeLessThanOrEqual(gearRect.left + 0.5);
+		await phone.unmount();
 	});
 
 	it('hides the goal strip in a challenge and before founding', async () => {

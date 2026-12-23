@@ -43,6 +43,7 @@
 
 	const uid = $props.id();
 	const mapSwitchId = `${uid}-map-switch`;
+	const goalsProgressId = `${uid}-goals-progress`;
 
 	const MAP_VIEWS: readonly {
 		id: MapViewId;
@@ -135,6 +136,32 @@
 		}
 	}
 
+	const compactFormats = $derived.by(() => {
+		const locale = i18n.locale;
+		return {
+			number: new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }),
+			currency: new Intl.NumberFormat(locale, {
+				style: 'currency',
+				currency: 'USD',
+				currencyDisplay: 'narrowSymbol',
+				notation: 'compact',
+				maximumFractionDigits: 1
+			}),
+			percent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+		};
+	});
+
+	function formatGoalValueCompact(evidence: ObjectiveEvidence, value: number): string {
+		switch (METRIC_REGISTRY[evidence.metric].format) {
+			case 'currency':
+				return compactFormats.currency.format(value);
+			case 'percent':
+				return compactFormats.percent.format(value);
+			default:
+				return compactFormats.number.format(value);
+		}
+	}
+
 	function goalIcon(goal: ProgressionGoalEvaluation): UiIconName {
 		return GOAL_ICONS[goal.evidence.metric] ?? 'trophy';
 	}
@@ -150,6 +177,10 @@
 			target: formatGoalValue(goal.evidence, goal.evidence.target)
 		})}`;
 	}
+
+	const goalProgressSummary = $derived(
+		currentTier ? i18n.format.list(currentTier.goals.map(goalProgressLabel)) : ''
+	);
 
 	function selectView(view: MapViewId): void {
 		mapSwitchOpen = false;
@@ -207,6 +238,7 @@
 			type="button"
 			class="goals"
 			aria-label={nextMilestoneLabel}
+			aria-describedby={goalsProgressId}
 			title={nextMilestoneLabel}
 			onclick={onOpenGoals}
 		>
@@ -219,15 +251,18 @@
 					data-goal-id={goal.goal.id}
 					data-done={goal.passes ? 'true' : 'false'}
 					title={goalProgressLabel(goal)}
+					aria-hidden="true"
 				>
-					<HudIcon name={goalIcon(goal)} />
+					<span class="goal-tile"><HudIcon name={goalIcon(goal)} /></span>
 					<span class="goal-value"
-						>{i18n.format.decimal(goal.evidence.actual)}/{i18n.format.decimal(
+						>{formatGoalValueCompact(goal.evidence, goal.evidence.actual)}/{formatGoalValueCompact(
+							goal.evidence,
 							goal.evidence.target
 						)}</span
 					>
 				</span>
 			{/each}
+			<span id={goalsProgressId} class="sr-only">{goalProgressSummary}</span>
 		</button>
 	{:else if showGoals && allTiersClaimed}
 		<button
@@ -378,6 +413,18 @@
 		color: var(--frame-cream);
 	}
 
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
 	.map-switch {
 		display: flex;
 		gap: 6px;
@@ -445,26 +492,32 @@
 	}
 
 	.goal-counter {
-		position: relative;
+		display: inline-grid;
+		justify-items: center;
+		align-items: center;
+		min-width: 48px;
+		color: var(--frame-cream-2);
+	}
+
+	.goal-tile {
 		width: 48px;
 		height: 48px;
 		border-radius: 12px;
 		background: #2c1a0d;
 		display: grid;
 		place-items: center;
-		color: var(--frame-cream-2);
 	}
 
-	.goal-counter :global(svg),
-	.goal-counter :global(img) {
+	.goal-tile :global(svg),
+	.goal-tile :global(img) {
 		width: 26px;
 		height: 26px;
 	}
 
 	.goal-value {
-		position: absolute;
-		right: -7px;
-		bottom: -5px;
+		position: relative;
+		z-index: 1;
+		margin-top: -11px;
 		padding: 1px 6px;
 		border-radius: 8px;
 		background: var(--frame-cream);
@@ -472,6 +525,7 @@
 		box-shadow: 0 0 0 2px var(--frame-outline);
 		font-size: 12px;
 		font-weight: 700;
+		line-height: 1.25;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 	}
@@ -701,20 +755,23 @@
 		}
 
 		.goal-counter {
+			min-width: 34px;
+		}
+
+		.goal-tile {
 			width: 34px;
 			height: 34px;
 			border-radius: 9px;
 		}
 
-		.goal-counter :global(svg),
-		.goal-counter :global(img) {
+		.goal-tile :global(svg),
+		.goal-tile :global(img) {
 			width: 18px;
 			height: 18px;
 		}
 
 		.goal-value {
-			right: -4px;
-			bottom: -3px;
+			margin-top: -8px;
 			padding: 0 3px;
 			border-radius: 6px;
 			font-size: 9px;
