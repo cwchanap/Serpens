@@ -320,7 +320,7 @@ describe('AlertColumn', () => {
 		await expect.element(list).not.toBeInTheDocument();
 	});
 
-	it('closes an open +N list and hidden group list when their sources disappear', async () => {
+	it('closes an open hidden group list and a +N list when their sources disappear without reopening', async () => {
 		const visible = alert('visible', { message: 'Visible alert' });
 		const hiddenSingle = alert('hidden-1', { message: 'Hidden single alert' });
 		const hiddenGroupFirst = alert('hidden-2', { message: 'Hidden group first' });
@@ -359,13 +359,17 @@ describe('AlertColumn', () => {
 			})
 		);
 		await expect.element(groupList).not.toBeInTheDocument();
+		await expect.element(hiddenList).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Show 1 hidden alerts' }))
+			.toHaveAttribute('aria-expanded', 'true');
 
 		await view.rerender(baseProps({ model: withMore }));
 		await expect.element(groupList).not.toBeInTheDocument();
-		await expect.element(more).toHaveAttribute('aria-expanded', 'false');
-
-		await more.click();
 		await expect.element(hiddenList).toBeVisible();
+		await expect
+			.element(hiddenList.getByRole('button', { name: 'Hidden group first (2)' }))
+			.toBeVisible();
 
 		const noHidden = makeModel([
 			{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) }
@@ -377,6 +381,83 @@ describe('AlertColumn', () => {
 		await view.rerender(baseProps({ model: withMore }));
 		await expect.element(more).toHaveAttribute('aria-expanded', 'false');
 		await expect.element(hiddenList).not.toBeInTheDocument();
+	});
+
+	it('invalidates open groups when their picture moves between visible and hidden lists', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const filler = alert('filler', { message: 'Filler alert' });
+		const extra = alert('extra', { message: 'Extra hidden alert' });
+		const targetPicture = picture({ id: 'store-stock:snacks', alerts: [first, second] });
+		const fillerPicture = picture({ id: 'store-stock:filler', alerts: [filler] });
+		const extraPicture = picture({ id: 'store-stock:extra', alerts: [extra] });
+		const visibleModel = makeModel([
+			{ type: 'picture', picture: targetPicture },
+			{ type: 'picture', picture: fillerPicture }
+		]);
+		const movedHiddenModel = makeModel([
+			{ type: 'picture', picture: fillerPicture },
+			{ type: 'more', hiddenCount: 1, pictures: [targetPicture] }
+		]);
+		const hiddenWithOtherModel = makeModel([
+			{ type: 'picture', picture: fillerPicture },
+			{ type: 'more', hiddenCount: 2, pictures: [targetPicture, extraPicture] }
+		]);
+		const movedVisibleWithOtherModel = makeModel([
+			{ type: 'picture', picture: targetPicture },
+			{ type: 'picture', picture: fillerPicture },
+			{ type: 'more', hiddenCount: 1, pictures: [extraPicture] }
+		]);
+		const view = render(AlertColumn, baseProps({ model: visibleModel }));
+
+		const visibleGroupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await visibleGroupButton.click();
+		const groupList = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(groupList).toBeVisible();
+
+		// Visible -> hidden while open closes the list instead of showing a no-op Back.
+		await view.rerender(baseProps({ model: movedHiddenModel }));
+		await expect.element(groupList).not.toBeInTheDocument();
+		expect(document.querySelector('.alert-back')).toBeNull();
+		await expect
+			.element(page.getByRole('button', { name: 'Show 1 hidden alerts' }))
+			.toHaveAttribute('aria-expanded', 'false');
+
+		// Returning to the visible list does not reopen the stale group list.
+		await view.rerender(baseProps({ model: visibleModel }));
+		await expect.element(visibleGroupButton).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(groupList).not.toBeInTheDocument();
+
+		// Hidden -> visible while open also invalidates the hidden group list.
+		await view.rerender(baseProps({ model: hiddenWithOtherModel }));
+		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		await more.click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await expect.element(hiddenList).toBeVisible();
+		await hiddenList.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
+		await expect.element(groupList).toBeVisible();
+		await expect.element(groupList.getByRole('button', { name: 'Back' })).toBeVisible();
+		expect(
+			getComputedStyle(document.querySelector('.hidden-list .alert-list-title')!).display
+		).toBe('none');
+		expect(
+			getComputedStyle(
+				document.querySelector('.hidden-list > .alert-disclosure:not(:has(.group-list))')!
+			).display
+		).toBe('none');
+
+		await view.rerender(baseProps({ model: movedVisibleWithOtherModel }));
+		await expect.element(groupList).not.toBeInTheDocument();
+		await expect.element(hiddenList).toBeVisible();
+		const movedVisibleButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await expect.element(movedVisibleButton).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(page.getByRole('button', { name: 'Show 1 hidden alerts' })).toBeVisible();
+
+		await movedVisibleButton.click();
+		await expect.element(groupList).toBeVisible();
+		expect(document.querySelector('.alert-back')).toBeNull();
+		await movedVisibleButton.click();
+		await expect.element(groupList).not.toBeInTheDocument();
 	});
 
 	it('opens Events from the effects picture even without an alert', async () => {
