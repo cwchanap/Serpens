@@ -1,0 +1,331 @@
+import '$lib/styles/tokens.css';
+import { page } from 'vitest/browser';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { createI18n } from '$lib/i18n';
+import type {
+	AlertColumnEntry,
+	AlertEffectsPicture,
+	AlertPicture,
+	AlertReadModel
+} from '$lib/game/alertReadModel';
+import type { GameAlert } from '$lib/game/alerts';
+import AlertColumn from './AlertColumn.svelte';
+
+function alert(id: string, overrides: Partial<GameAlert> = {}): GameAlert {
+	return {
+		id,
+		kind: 'store-stock',
+		message: `Alert ${id}`,
+		storeId: 'store-1',
+		...overrides
+	};
+}
+
+function picture(
+	overrides: Partial<AlertPicture> & { id: string; alerts: GameAlert[] }
+): AlertPicture {
+	const { id, alerts, ...rest } = overrides;
+	return {
+		id,
+		kind: 'store-stock',
+		urgency: 4,
+		subject: { kind: 'unknown' },
+		art: { kind: 'icon', name: 'alert' },
+		count: alerts.length,
+		daysLeft: null,
+		badge: 'stores',
+		alerts,
+		...rest
+	};
+}
+
+function effectsPicture(
+	overrides: Partial<AlertEffectsPicture> & { alerts?: GameAlert[] } = {}
+): AlertEffectsPicture {
+	return {
+		id: 'effects',
+		subject: { kind: 'event', eventKey: 'expansion-opportunity' },
+		art: { kind: 'portrait', personId: 'expansion-opportunity' },
+		daysLeft: 2,
+		activeCount: 1,
+		alerts: [],
+		...overrides
+	};
+}
+
+function makeModel(
+	entries: AlertColumnEntry[],
+	overrides: Partial<AlertReadModel> = {}
+): AlertReadModel {
+	const pictures = entries.flatMap((entry) => (entry.type === 'picture' ? [entry.picture] : []));
+	const hiddenPictures = entries.flatMap((entry) =>
+		entry.type === 'more' ? [...entry.pictures] : []
+	);
+	const effects = entries.find((entry) => entry.type === 'effects')?.picture ?? null;
+	const allAlerts = [
+		...pictures.flatMap((item) => item.alerts),
+		...hiddenPictures.flatMap((item) => item.alerts)
+	];
+	return {
+		pictures,
+		hiddenPictures,
+		hiddenCount: hiddenPictures.length,
+		effects,
+		entries,
+		badges: { money: 0, stores: 0, staff: 0, supply: 0 },
+		alertCount: allAlerts.length,
+		...overrides
+	};
+}
+
+function baseProps(overrides: Record<string, unknown> = {}) {
+	return {
+		i18n: createI18n('en'),
+		model: makeModel([]),
+		onSelectAlert: vi.fn(),
+		onOpenEvents: vi.fn(),
+		...overrides
+	};
+}
+
+describe('AlertColumn', () => {
+	beforeEach(async () => {
+		await page.viewport(1440, 900);
+	});
+
+	it('renders pictures in read-model order with count, days left, art kinds and announcement', async () => {
+		const first = alert('a1', {
+			message: 'Store 1 low on water',
+			storeId: 'store-1'
+		});
+		const second = alert('a2', {
+			message: 'Store 2 low on water',
+			storeId: 'store-2'
+		});
+		const loan = alert('a3', {
+			kind: 'upcomingLoanPayment',
+			message: 'Loan payment due in 5 days',
+			loanId: 'loan-1'
+		});
+		const model = makeModel(
+			[
+				{
+					type: 'picture',
+					picture: picture({
+						id: 'store-stock:snacks',
+						alerts: [first, second],
+						art: { kind: 'image', path: '/assets/game/products/snacks.png' }
+					})
+				},
+				{
+					type: 'picture',
+					picture: picture({
+						id: 'upcomingLoanPayment:loan-1',
+						kind: 'upcomingLoanPayment',
+						urgency: 7,
+						alerts: [loan],
+						daysLeft: 5,
+						art: { kind: 'icon', name: 'bank' },
+						badge: 'money'
+					})
+				},
+				{ type: 'effects', picture: effectsPicture() }
+			],
+			{ alertCount: 4 }
+		);
+		render(AlertColumn, baseProps({ model }));
+
+		const column = page.getByRole('complementary', { name: 'Alerts' });
+		await expect.element(column).toBeVisible();
+		const buttons = Array.from(document.querySelectorAll('.alert-picture'));
+		expect(buttons.map((node) => node.getAttribute('data-picture-id'))).toEqual([
+			'store-stock:snacks',
+			'upcomingLoanPayment:loan-1',
+			'effects'
+		]);
+		expect(buttons.map((node) => node.querySelector('.alert-badge')?.textContent ?? null)).toEqual([
+			'2',
+			'5',
+			'2'
+		]);
+		expect(buttons.map((node) => node.getAttribute('data-tone'))).toEqual([
+			'danger',
+			'info',
+			'warning'
+		]);
+		expect(buttons[0]!.querySelector('img')?.getAttribute('src')).toContain(
+			'/assets/game/products/snacks.png'
+		);
+		expect(buttons[1]!.querySelector('svg')).not.toBeNull();
+		expect(buttons[2]!.querySelector('.portrait')?.getAttribute('data-staff-id')).toBe(
+			'expansion-opportunity'
+		);
+		await expect.element(page.getByRole('status')).toHaveTextContent('4 alerts');
+	});
+
+	it('opens a single alert directly and keeps route-targeted event-effect leads', async () => {
+		const routeAlert = alert('route-effect', {
+			kind: 'event-modifier',
+			message: 'Freight disruption on route 1',
+			modifierId: 'modifier-1',
+			routeId: 'route-1'
+		});
+		const onSelectAlert = vi.fn();
+		const onOpenEvents = vi.fn();
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'event-modifier:route',
+					kind: 'event-modifier',
+					urgency: 11,
+					alerts: [routeAlert],
+					art: { kind: 'portrait', personId: 'freight-disruption' },
+					badge: 'supply'
+				})
+			}
+		]);
+		render(AlertColumn, baseProps({ model, onSelectAlert, onOpenEvents }));
+
+		await page.getByRole('button', { name: 'Freight disruption on route 1' }).click();
+		expect(onSelectAlert).toHaveBeenCalledTimes(1);
+		const selected = onSelectAlert.mock.calls[0]![0] as GameAlert;
+		expect(selected.id).toBe('route-effect');
+		expect(selected.routeId).toBe('route-1');
+		expect(onOpenEvents).not.toHaveBeenCalled();
+		expect(document.querySelector('.alert-list')).toBeNull();
+		await expect.element(page.getByRole('status')).toHaveTextContent('1 alert');
+	});
+
+	it('opens a grouped picture list and selects one alert from it', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const onSelectAlert = vi.fn();
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'store-stock:snacks',
+					alerts: [first, second]
+				})
+			}
+		]);
+		render(AlertColumn, baseProps({ model, onSelectAlert }));
+
+		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
+		await groupButton.click();
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'true');
+		const list = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(list).toBeVisible();
+		await list.getByRole('button', { name: 'Store 2 low on water' }).click();
+		expect(onSelectAlert).toHaveBeenCalledWith(second);
+		await expect.element(list).not.toBeInTheDocument();
+
+		await groupButton.click();
+		await expect.element(list).toBeVisible();
+		await groupButton.click();
+		await expect.element(list).not.toBeInTheDocument();
+
+		await groupButton.click();
+		await expect.element(list).toBeVisible();
+		document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+		await expect.element(list).not.toBeInTheDocument();
+	});
+
+	it('opens the hidden-picture list from +N and handles hidden singles and groups', async () => {
+		const visible = alert('visible', { message: 'Visible alert' });
+		const hiddenSingle = alert('hidden-1', { message: 'Hidden single alert' });
+		const hiddenGroupFirst = alert('hidden-2', { message: 'Hidden group first' });
+		const hiddenGroupSecond = alert('hidden-3', { message: 'Hidden group second' });
+		const hiddenPictures = [
+			picture({ id: 'hidden:single', alerts: [hiddenSingle] }),
+			picture({
+				id: 'hidden:group',
+				alerts: [hiddenGroupFirst, hiddenGroupSecond]
+			})
+		];
+		const onSelectAlert = vi.fn();
+		const model = makeModel(
+			[
+				{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
+				{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
+			],
+			{ hiddenPictures }
+		);
+		render(AlertColumn, baseProps({ model, onSelectAlert }));
+
+		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		await expect.element(more).toHaveTextContent('+2');
+		await more.click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await expect.element(hiddenList).toBeVisible();
+		await hiddenList.getByRole('button', { name: 'Hidden single alert' }).click();
+		expect(onSelectAlert).toHaveBeenLastCalledWith(hiddenSingle);
+		await expect.element(hiddenList).not.toBeInTheDocument();
+
+		await more.click();
+		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		const groupList = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(groupList).toBeVisible();
+		const back = groupList.getByRole('button', { name: 'Back' });
+		await expect.element(back).toBeVisible();
+		await back.click();
+		await expect.element(hiddenList).toBeVisible();
+		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		await groupList.getByRole('button', { name: 'Hidden group second' }).click();
+		expect(onSelectAlert).toHaveBeenCalledWith(hiddenGroupSecond);
+	});
+
+	it('opens Events from the effects picture even without an alert', async () => {
+		const onOpenEvents = vi.fn();
+		const onSelectAlert = vi.fn();
+		const model = makeModel(
+			[{ type: 'effects', picture: effectsPicture({ activeCount: 1, daysLeft: null }) }],
+			{ alertCount: 0 }
+		);
+		render(AlertColumn, baseProps({ model, onOpenEvents, onSelectAlert }));
+
+		const effects = page.getByRole('button', { name: 'Active effects: 1' });
+		await expect.element(effects).toBeVisible();
+		await effects.click();
+		expect(onOpenEvents).toHaveBeenCalledTimes(1);
+		expect(onSelectAlert).not.toHaveBeenCalled();
+	});
+
+	it('renders an empty column with no announcement copy', async () => {
+		render(AlertColumn, baseProps());
+
+		await expect.element(page.getByRole('complementary', { name: 'Alerts' })).toBeVisible();
+		expect(document.querySelectorAll('.alert-picture')).toHaveLength(0);
+		expect(document.querySelector('.alerts-announce')?.textContent?.trim()).toBe('');
+	});
+
+	it('reduces the column and list to the phone form', async () => {
+		await page.viewport(390, 844);
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'stock', alerts: [first, second] })
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		const column = document.querySelector('.alert-column')!.getBoundingClientRect();
+		const pictureRect = document.querySelector('.alert-picture')!.getBoundingClientRect();
+		expect(column.left).toBeCloseTo(14, 0);
+		expect(column.top).toBeCloseTo(70, 0);
+		expect(column.width).toBeCloseTo(54, 0);
+		expect(pictureRect.width).toBeCloseTo(54, 0);
+		expect(pictureRect.right).toBeLessThanOrEqual(390);
+
+		await page.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
+		const list = document.querySelector('.alert-list')!.getBoundingClientRect();
+		expect(list.left).toBeGreaterThanOrEqual(0);
+		expect(list.right).toBeLessThanOrEqual(390);
+		expect(list.bottom).toBeLessThanOrEqual(844);
+	});
+});

@@ -18,6 +18,33 @@ export const en = {
 		},
 		alertsList: 'Alerts list'
 	},
+	frame: {
+		bar: {
+			label: 'Main bar',
+			build: 'Build',
+			stores: 'Stores',
+			staff: 'Staff',
+			supply: 'Supply',
+			money: 'Money'
+		},
+		goals: {
+			complete: 'Company goals complete'
+		},
+		cash: {
+			change: 'Last report change: {change}'
+		},
+		alerts: {
+			groupLabel: '{message} ({count})',
+			moreLabel: 'Show {count} hidden alerts',
+			hiddenList: 'Hidden alerts',
+			effectsLabel: 'Active effects: {count}',
+			back: 'Back'
+		},
+		time: {
+			label: 'Time controls',
+			nextDelivery: 'Next delivery: day {day}'
+		}
+	},
 	gameMenu: {
 		menu: 'Menu',
 		mapView: 'Map view',

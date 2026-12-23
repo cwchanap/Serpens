@@ -16,6 +16,33 @@ export const ja = {
 		},
 		alertsList: '通知一覧'
 	},
+	frame: {
+		bar: {
+			label: 'メインバー',
+			build: '建設',
+			stores: '店舗',
+			staff: 'スタッフ',
+			supply: '供給',
+			money: '資金'
+		},
+		goals: {
+			complete: '会社目標をすべて達成'
+		},
+		cash: {
+			change: '前回の日次変動：{change}'
+		},
+		alerts: {
+			groupLabel: '{message}（{count}件）',
+			moreLabel: '非表示の通知 {count} 件を表示',
+			hiddenList: '非表示の通知',
+			effectsLabel: '有効な効果：{count}',
+			back: '戻る'
+		},
+		time: {
+			label: '時間操作',
+			nextDelivery: '次の納品：{day}日目'
+		}
+	},
 	gameMenu: {
 		menu: 'メニュー',
 		mapView: '地図表示',
