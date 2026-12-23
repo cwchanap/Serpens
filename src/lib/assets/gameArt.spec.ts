@@ -1171,6 +1171,17 @@ describe('UI icon registry', () => {
 		}
 	});
 
+	it('registers every image file under static/assets/game/icons in UI_ICON_ART_LIST', () => {
+		const iconDir = staticPath('/assets/game/icons');
+		const iconAssets = existsSync(iconDir)
+			? readdirSync(iconDir, { withFileTypes: true })
+					.filter((entry) => entry.isFile() && /\.(png|webp|svg)$/i.test(entry.name))
+					.map((entry) => `/assets/game/icons/${entry.name}`)
+			: [];
+
+		expect(iconAssets.filter((assetPath) => !UI_ICON_ART_LIST.includes(assetPath))).toEqual([]);
+	});
+
 	it('rejects icon names outside the list at the type level', () => {
 		// @ts-expect-error A misspelled icon name must fail the type check.
 		const unknown: import('./gameArt').UiIconName = 'not-an-icon';
