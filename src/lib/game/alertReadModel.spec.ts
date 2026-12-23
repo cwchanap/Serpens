@@ -293,7 +293,7 @@ describe('alert read model', () => {
 		expect(model.badges.stores).toBe(2);
 	});
 
-	it('orders pictures by urgency, limits them to five, and puts the effects picture last', () => {
+	it('orders pictures by urgency, reserves a slot for effects, and keeps five visible pictures total', () => {
 		const game = richGame();
 		const model = buildAlertReadModel(game, urgencyOrderedAlerts());
 		const orderedKinds = [...model.pictures, ...model.hiddenPictures].map(
@@ -315,9 +315,10 @@ describe('alert read model', () => {
 			'manager-exception',
 			'event-modifier'
 		]);
-		expect(model.pictures).toHaveLength(MAX_ALERT_PICTURES);
-		expect(model.hiddenCount).toBe(8);
+		expect(model.pictures).toHaveLength(MAX_ALERT_PICTURES - 1);
+		expect(model.hiddenCount).toBe(9);
 		expect(model.hiddenPictures.map((picture) => picture.kind)).toEqual([
+			'factory-blocked',
 			'store-understaffed',
 			'upcomingLoanPayment',
 			'covenantRisk',
@@ -395,7 +396,7 @@ describe('alert read model', () => {
 		expect(buildAlertReadModel(noEffectGame, []).effects).toBeNull();
 	});
 
-	it('keeps the effects picture after the "+N" entry and attaches modifier alerts', () => {
+	it('keeps the effects picture last after the "+N" entry and counts displaced ordinary pictures', () => {
 		const game = richGame();
 		const model = buildAlertReadModel(game, urgencyOrderedAlerts());
 
@@ -404,13 +405,56 @@ describe('alert read model', () => {
 			'picture',
 			'picture',
 			'picture',
+			'more',
+			'effects'
+		]);
+		expect(model.hiddenCount).toBe(9);
+		expect(model.hiddenCount).toBe(model.hiddenPictures.length);
+		const more = model.entries.find((entry) => entry.type === 'more');
+		expect(more).toMatchObject({ type: 'more', hiddenCount: 9 });
+		expect(model.effects?.alerts.map((alert) => alert.id)).toEqual([
+			'event-modifier:event-modifier-1'
+		]);
+	});
+
+	it('shows four ordinary pictures plus effects when exactly five pictures compete for the column', () => {
+		const game = richGame();
+		const alerts: GameAlert[] = [
+			{ id: 'missedLoanPayment:loan-1', kind: 'missedLoanPayment', loanId: 'loan-1' },
+			{ id: 'lowCashRunway', kind: 'lowCashRunway' },
+			{ id: 'decision:event-instance-1', kind: 'decision', decisionId: 'event-instance-1' },
+			{ id: 'store-stock:store-1', kind: 'store-stock', storeId: 'store-1', tileId: 'tile-1' },
+			{
+				id: 'factory-blocked:bld-1',
+				kind: 'factory-blocked',
+				buildingId: 'bld-1',
+				tileId: 'itile-1'
+			}
+		];
+		const model = buildAlertReadModel(game, alerts);
+
+		expect(model.pictures.map((picture) => picture.kind)).toEqual([
+			'missedLoanPayment',
+			'lowCashRunway',
+			'decision',
+			'store-stock'
+		]);
+		expect(model.hiddenPictures.map((picture) => picture.kind)).toEqual(['factory-blocked']);
+		expect(model.hiddenCount).toBe(1);
+		expect(model.effects).not.toBeNull();
+		expect(model.effects?.alerts).toEqual([]);
+		expect(model.entries.map((entry) => entry.type)).toEqual([
+			'picture',
+			'picture',
+			'picture',
 			'picture',
 			'more',
 			'effects'
 		]);
-		expect(model.effects?.alerts.map((alert) => alert.id)).toEqual([
-			'event-modifier:event-modifier-1'
-		]);
+		const more = model.entries.find((entry) => entry.type === 'more');
+		expect(more).toMatchObject({ type: 'more', hiddenCount: 1, pictures: model.hiddenPictures });
+		// Four ordinary pictures plus the effects picture stays within the five-picture column.
+		expect(model.pictures.length + (model.effects ? 1 : 0)).toBe(MAX_ALERT_PICTURES);
 	});
 
 	it('uses the light finance snapshot for cash alerts and days left', () => {

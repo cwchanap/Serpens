@@ -78,13 +78,20 @@ export type AlertColumnEntry<TA extends GameAlert = GameAlert> =
 	| { type: 'effects'; picture: AlertEffectsPicture<TA> };
 
 export interface AlertReadModel<TA extends GameAlert = GameAlert> {
-	/** Visible pictures, ordered by urgency, at most `MAX_ALERT_PICTURES`. */
+	/**
+	 * Visible ordinary pictures, ordered by urgency. At most `MAX_ALERT_PICTURES`,
+	 * or at most `MAX_ALERT_PICTURES - 1` when an effects picture is present so
+	 * the visible column never shows more than `MAX_ALERT_PICTURES` pictures.
+	 */
 	pictures: readonly AlertPicture<TA>[];
-	/** Pictures beyond the visible limit (the "+N" list). */
+	/** Ordinary pictures displaced beyond the visible limit (the "+N" list). Never includes effects. */
 	hiddenPictures: readonly AlertPicture<TA>[];
-	/** Number of hidden pictures; "+N" counts pictures, not alerts. */
+	/** Number of hidden ordinary pictures; "+N" counts pictures, not alerts. */
 	hiddenCount: number;
-	/** Separate active-effects picture, shown last whenever any effect runs. */
+	/**
+	 * Separate active-effects picture, shown last whenever any effect runs. Counts
+	 * as one of the `MAX_ALERT_PICTURES` visible column pictures, not as a hidden one.
+	 */
 	effects: AlertEffectsPicture<TA> | null;
 	/** Column order: visible pictures, "+N" entry, then the effects picture. */
 	entries: readonly AlertColumnEntry<TA>[];
@@ -288,9 +295,11 @@ function buildEffectsPicture<TA extends GameAlert>(
 
 /**
  * Pure alert read model (HPA-778): turns alerts into pictures grouped by
- * kind + subject, ordered by urgency, limited to `MAX_ALERT_PICTURES` with a
- * "+N" hidden-picture count, plus a separate active-effects picture. The
- * column, the "+N" list and the bar badges all read this model.
+ * kind + subject, ordered by urgency, limited to `MAX_ALERT_PICTURES` visible
+ * pictures with a "+N" hidden-picture count, plus a separate active-effects
+ * picture shown last. When the effects picture is present it reserves one of
+ * the visible picture slots, so at most 4 ordinary pictures show beside it.
+ * The column, the "+N" list and the bar badges all read this model.
  */
 export function buildAlertReadModel<TA extends GameAlert = GameAlert>(
 	game: GameState,
@@ -361,9 +370,10 @@ export function buildAlertReadModel<TA extends GameAlert = GameAlert>(
 			(ALERT_KIND_ORDER.get(left.kind) ?? 0) - (ALERT_KIND_ORDER.get(right.kind) ?? 0)
 	);
 
-	const pictures = allPictures.slice(0, MAX_ALERT_PICTURES);
-	const hiddenPictures = allPictures.slice(MAX_ALERT_PICTURES);
 	const effects = buildEffectsPicture(game, alerts);
+	const visibleLimit = effects ? MAX_ALERT_PICTURES - 1 : MAX_ALERT_PICTURES;
+	const pictures = allPictures.slice(0, visibleLimit);
+	const hiddenPictures = allPictures.slice(visibleLimit);
 	const entries: AlertColumnEntry<TA>[] = [
 		...pictures.map((picture) => ({ type: 'picture' as const, picture })),
 		...(hiddenPictures.length > 0
