@@ -23,11 +23,33 @@
 
 	let { i18n, model, onSelectAlert, onOpenEvents }: Props = $props();
 
+	// One registry per list level keeps only one disclosure open at that level
+	// across pointer and keyboard activation. Top-level: visible groups and +N.
+	// Hidden rows: nested groups inside the +N list.
+	class DisclosureGroup {
+		active: ListDisclosure | null = null;
+
+		activate(disclosure: ListDisclosure): void {
+			const previous = this.active;
+			if (previous !== null && previous !== disclosure) previous.close();
+			this.active = disclosure;
+		}
+
+		deactivate(disclosure: ListDisclosure): void {
+			if (this.active === disclosure) this.active = null;
+		}
+	}
+
 	// One instance is created per keyed model entry (visible picture, +N entry,
 	// hidden picture row). When that entry leaves its list, the instance and its
 	// open state go with it, so stale lists cannot reopen on a later return.
 	class ListDisclosure {
 		open = $state(false);
+		readonly group: DisclosureGroup;
+
+		constructor(group: DisclosureGroup) {
+			this.group = group;
+		}
 
 		readonly dismissOnOutsidePointer: Attachment<HTMLElement> = (node) => {
 			return on(window, 'pointerdown', (event) => {
@@ -38,13 +60,23 @@
 		};
 
 		toggle(): void {
-			this.open = !this.open;
+			if (this.open) this.close();
+			else this.show();
+		}
+
+		show(): void {
+			this.group.activate(this);
+			this.open = true;
 		}
 
 		close(): void {
 			this.open = false;
+			this.group.deactivate(this);
 		}
 	}
+
+	const primaryDisclosures = new DisclosureGroup();
+	const hiddenDisclosures = new DisclosureGroup();
 
 	function entryKey(entry: AlertColumnEntry): string {
 		switch (entry.type) {
@@ -190,7 +222,7 @@
 			{#if entry.type === 'picture'}
 				{@const picture = entry.picture}
 				{@const badge = pictureBadge(picture)}
-				{@const disclosure = new ListDisclosure()}
+				{@const disclosure = new ListDisclosure(primaryDisclosures)}
 				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
 					<button
 						type="button"
@@ -215,7 +247,7 @@
 				{@const moreLabel = i18n.t('frame.alerts.moreLabel', {
 					count: i18n.format.integer(entry.hiddenCount)
 				})}
-				{@const disclosure = new ListDisclosure()}
+				{@const disclosure = new ListDisclosure(primaryDisclosures)}
 				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
 					<button
 						type="button"
@@ -236,7 +268,7 @@
 							<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
 							{#each entry.pictures as picture (picture.id)}
 								{@const badge = pictureBadge(picture)}
-								{@const rowDisclosure = new ListDisclosure()}
+								{@const rowDisclosure = new ListDisclosure(hiddenDisclosures)}
 								<div class="alert-disclosure" {@attach rowDisclosure.dismissOnOutsidePointer}>
 									{#if rowDisclosure.open}
 										{@render groupList(

@@ -1,5 +1,5 @@
 import '$lib/styles/tokens.css';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
@@ -196,6 +196,93 @@ describe('AlertColumn', () => {
 		expect(onOpenEvents).not.toHaveBeenCalled();
 		expect(document.querySelector('.alert-list')).toBeNull();
 		await expect.element(page.getByRole('status')).toHaveTextContent('1 alert');
+	});
+
+	it('keeps only one alert list open across keyboard and pointer activation', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const third = alert('b1', { message: 'Staff shortage' });
+		const fourth = alert('b2', { message: 'Manager shortage' });
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
+			},
+			{
+				type: 'picture',
+				picture: picture({ id: 'staff:shortage', alerts: [third, fourth] })
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		const firstButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		const secondButton = page.getByRole('button', { name: 'Staff shortage (2)' });
+		const groupLists = () => document.querySelectorAll('.alert-list.group-list');
+
+		(await firstButton.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(firstButton).toHaveAttribute('aria-expanded', 'true');
+		await expect.element(page.getByRole('button', { name: 'Store 2 low on water' })).toBeVisible();
+		expect(groupLists()).toHaveLength(1);
+
+		// Tab past the two alert rows to the second trigger, then activate it.
+		await userEvent.tab();
+		await userEvent.tab();
+		await userEvent.tab();
+		expect(document.activeElement).toBe(secondButton.element());
+		await userEvent.keyboard(' ');
+		await expect.element(secondButton).toHaveAttribute('aria-expanded', 'true');
+		await expect.element(firstButton).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(page.getByRole('button', { name: 'Manager shortage' })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Store 2 low on water' }))
+			.not.toBeInTheDocument();
+		expect(groupLists()).toHaveLength(1);
+
+		// Pointer activation closes the keyboard-opened list.
+		await firstButton.click();
+		await expect.element(firstButton).toHaveAttribute('aria-expanded', 'true');
+		await expect.element(secondButton).toHaveAttribute('aria-expanded', 'false');
+		expect(groupLists()).toHaveLength(1);
+
+		// Keyboard activation closes the pointer-opened list.
+		(await secondButton.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(secondButton).toHaveAttribute('aria-expanded', 'true');
+		await expect.element(firstButton).toHaveAttribute('aria-expanded', 'false');
+		expect(groupLists()).toHaveLength(1);
+	});
+
+	it('closes a hidden group list when another top-level trigger opens', async () => {
+		const first = alert('v1', { message: 'Store 1 low on water' });
+		const second = alert('v2', { message: 'Store 2 low on water' });
+		const hiddenFirst = alert('h1', { message: 'Hidden group first' });
+		const hiddenSecond = alert('h2', { message: 'Hidden group second' });
+		const visiblePicture = picture({
+			id: 'store-stock:snacks',
+			alerts: [first, second]
+		});
+		const hiddenPicture = picture({
+			id: 'store-stock:bread',
+			alerts: [hiddenFirst, hiddenSecond]
+		});
+		const model = makeModel([
+			{ type: 'picture', picture: visiblePicture },
+			{ type: 'more', hiddenCount: 1, pictures: [hiddenPicture] }
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		await expect.element(page.getByRole('button', { name: 'Hidden group second' })).toBeVisible();
+
+		const visibleTrigger = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		(await visibleTrigger.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(hiddenList).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Store 2 low on water' })).toBeVisible();
+		expect(document.querySelectorAll('.alert-list')).toHaveLength(1);
 	});
 
 	it('opens a grouped picture list and selects one alert from it', async () => {
