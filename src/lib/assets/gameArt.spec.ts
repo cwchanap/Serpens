@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,9 @@ import {
 	RESIDENTIAL_TERRAIN_ART_VARIANTS,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	RIVER_TERRAIN_CONNECTOR_ART,
+	UI_ICON_ART,
+	UI_ICON_ART_LIST,
+	UI_ICON_ART_NAMES,
 	chainNodeArt,
 	getIndustrialBuildingArt,
 	getIndustryMaterialArt,
@@ -758,6 +761,66 @@ describe('game art asset constants', () => {
 			expect(opaquePixels, `${markerPath} should preserve visible marker pixels`).toBeGreaterThan(
 				0
 			);
+		}
+	});
+
+	it('defines transparent 128x128 UI icon art for all 32 interface and rule icons', () => {
+		const expectedNames = [
+			'coin',
+			'bank',
+			'chart',
+			'sun',
+			'clock',
+			'star',
+			'heart',
+			'smile',
+			'footsteps',
+			'people',
+			'crown',
+			'box',
+			'truck',
+			'ship',
+			'rail',
+			'hammer',
+			'gear',
+			'globe',
+			'trophy',
+			'lock',
+			'key',
+			'music',
+			'sound',
+			'up',
+			'down',
+			'check',
+			'alert',
+			'rule-pricing',
+			'rule-stock',
+			'rule-staffing',
+			'rule-marketing',
+			'rule-service'
+		] as const;
+
+		expect(UI_ICON_ART_NAMES).toEqual(expectedNames);
+		expect(Object.keys(UI_ICON_ART).sort()).toEqual([...expectedNames].sort());
+		expect(UI_ICON_ART_LIST).toHaveLength(expectedNames.length);
+		expect(duplicateAssetPaths(UI_ICON_ART_LIST)).toEqual([]);
+
+		const diskFiles = readdirSync(staticPath('/assets/game/ui/icons')).sort();
+		expect(diskFiles).toEqual([...expectedNames].map((name) => `${name}.png`).sort());
+
+		for (const name of expectedNames) {
+			const path = UI_ICON_ART[name];
+			expect(path).toBe(`/assets/game/ui/icons/${name}.png`);
+			expect(existsSync(staticPath(path))).toBe(true);
+
+			const { width, height, opaquePixels, transparentPixels } = imageStats(path);
+			expect(width).toBe(128);
+			expect(height).toBe(128);
+			expect(
+				transparentPixels,
+				`${path} should include transparent background pixels`
+			).toBeGreaterThan(0);
+			expect(opaquePixels, `${path} should preserve visible icon pixels`).toBeGreaterThan(0);
 		}
 	});
 
