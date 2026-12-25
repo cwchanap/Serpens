@@ -567,6 +567,79 @@ export const WORLD_MAP_ART_LIST: readonly string[] = Object.freeze([
 	WORLD_MAP_ART.markers.locked.path
 ]);
 
+export const UI_ICON_ART_NAMES = Object.freeze([
+	'coin',
+	'bank',
+	'chart',
+	'sun',
+	'clock',
+	'star',
+	'heart',
+	'smile',
+	'footsteps',
+	'people',
+	'crown',
+	'box',
+	'truck',
+	'ship',
+	'rail',
+	'hammer',
+	'gear',
+	'globe',
+	'trophy',
+	'lock',
+	'key',
+	'music',
+	'sound',
+	'up',
+	'down',
+	'check',
+	'alert',
+	'rule-pricing',
+	'rule-stock',
+	'rule-staffing',
+	'rule-marketing',
+	'rule-service'
+] as const);
+export type UiIconArtName = (typeof UI_ICON_ART_NAMES)[number];
+
+export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> = Object.freeze({
+	coin: '/assets/game/ui/icons/coin.png',
+	bank: '/assets/game/ui/icons/bank.png',
+	chart: '/assets/game/ui/icons/chart.png',
+	sun: '/assets/game/ui/icons/sun.png',
+	clock: '/assets/game/ui/icons/clock.png',
+	star: '/assets/game/ui/icons/star.png',
+	heart: '/assets/game/ui/icons/heart.png',
+	smile: '/assets/game/ui/icons/smile.png',
+	footsteps: '/assets/game/ui/icons/footsteps.png',
+	people: '/assets/game/ui/icons/people.png',
+	crown: '/assets/game/ui/icons/crown.png',
+	box: '/assets/game/ui/icons/box.png',
+	truck: '/assets/game/ui/icons/truck.png',
+	ship: '/assets/game/ui/icons/ship.png',
+	rail: '/assets/game/ui/icons/rail.png',
+	hammer: '/assets/game/ui/icons/hammer.png',
+	gear: '/assets/game/ui/icons/gear.png',
+	globe: '/assets/game/ui/icons/globe.png',
+	trophy: '/assets/game/ui/icons/trophy.png',
+	lock: '/assets/game/ui/icons/lock.png',
+	key: '/assets/game/ui/icons/key.png',
+	music: '/assets/game/ui/icons/music.png',
+	sound: '/assets/game/ui/icons/sound.png',
+	up: '/assets/game/ui/icons/up.png',
+	down: '/assets/game/ui/icons/down.png',
+	check: '/assets/game/ui/icons/check.png',
+	alert: '/assets/game/ui/icons/alert.png',
+	'rule-pricing': '/assets/game/ui/icons/rule-pricing.png',
+	'rule-stock': '/assets/game/ui/icons/rule-stock.png',
+	'rule-staffing': '/assets/game/ui/icons/rule-staffing.png',
+	'rule-marketing': '/assets/game/ui/icons/rule-marketing.png',
+	'rule-service': '/assets/game/ui/icons/rule-service.png'
+});
+
+export const UI_ICON_ART_LIST: readonly string[] = Object.freeze(Object.values(UI_ICON_ART));
+
 export function getStoreArt(archetypeId: ArchetypeId): StoreArt {
 	return ARCHETYPE_STORE_ART[archetypeId];
 }
