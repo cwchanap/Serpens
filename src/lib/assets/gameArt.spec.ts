@@ -8,6 +8,9 @@ import { INDUSTRIAL_BUILDING_TYPES } from '$lib/game/industry';
 import * as gameArt from './gameArt';
 import {
 	ARCHETYPE_STORE_ART,
+	CITY_EMBLEM_ART_LIST,
+	EVENT_SCENE_ART_LIST,
+	GOAL_BADGE_ART_LIST,
 	INDUSTRIAL_BUILDING_ART,
 	INDUSTRIAL_BUILDING_ART_LIST,
 	INDUSTRY_ART_LIST,
@@ -763,6 +766,72 @@ describe('game art asset constants', () => {
 			);
 		}
 	});
+
+	it.each([
+		{
+			directory: 'events',
+			paths: EVENT_SCENE_ART_LIST,
+			names: [
+				'cash-pressure',
+				'expansion-opportunity',
+				'freight-disruption',
+				'rival-promotion',
+				'supplier-terms'
+			],
+			width: 768,
+			height: 432,
+			transparent: false
+		},
+		{
+			directory: 'ui/badges',
+			paths: GOAL_BADGE_ART_LIST,
+			names: [
+				'local-shop',
+				'neighborhood-chain',
+				'regional-supplier',
+				'multi-city-operator',
+				'market-leader'
+			],
+			width: 256,
+			height: 256,
+			transparent: true
+		},
+		{
+			directory: 'world/emblems',
+			paths: CITY_EMBLEM_ART_LIST,
+			names: [
+				'harbor-city',
+				'campus-junction',
+				'garden-borough',
+				'industry-city',
+				'breadbasket-basin',
+				'quarry-works'
+			],
+			width: 256,
+			height: 256,
+			transparent: true
+		}
+	])(
+		'registers the expected $width×$height PNGs in $directory',
+		({ directory, paths, names, width, height, transparent }) => {
+			const folder = `/assets/game/${directory}`;
+			const files = names.map((name) => `${name}.png`);
+			expect(paths).toEqual(files.map((file) => `${folder}/${file}`));
+			const diskFiles = readdirSync(staticPath(folder)).filter((file) => !file.startsWith('.'));
+			expect(diskFiles.sort()).toEqual(files.sort());
+
+			for (const path of paths) {
+				const stats = imageStats(path);
+				expect(stats, path).toMatchObject({ width, height });
+				if (transparent) {
+					expect(stats.transparentPixels, path).toBeGreaterThan(0);
+					expect(stats.opaquePixels, path).toBeGreaterThan(0);
+				} else {
+					expect(stats.opaquePixels, path).toBe(width * height);
+				}
+			}
+		}
+	);
 
 	it('defines transparent 128x128 UI icon art for all 32 interface and rule icons', () => {
 		const expectedNames = [
