@@ -518,6 +518,31 @@ export const RAIL_ART = Object.freeze({
 export type RailArtKind = keyof typeof RAIL_ART;
 export const RAIL_ART_LIST: readonly string[] = Object.freeze(Object.values(RAIL_ART));
 
+export const EVENT_SCENE_ART_LIST: readonly string[] = Object.freeze([
+	'/assets/game/events/cash-pressure.png',
+	'/assets/game/events/expansion-opportunity.png',
+	'/assets/game/events/freight-disruption.png',
+	'/assets/game/events/rival-promotion.png',
+	'/assets/game/events/supplier-terms.png'
+]);
+
+export const GOAL_BADGE_ART_LIST: readonly string[] = Object.freeze([
+	'/assets/game/ui/badges/local-shop.png',
+	'/assets/game/ui/badges/neighborhood-chain.png',
+	'/assets/game/ui/badges/regional-supplier.png',
+	'/assets/game/ui/badges/multi-city-operator.png',
+	'/assets/game/ui/badges/market-leader.png'
+]);
+
+export const CITY_EMBLEM_ART_LIST: readonly string[] = Object.freeze([
+	'/assets/game/world/emblems/harbor-city.png',
+	'/assets/game/world/emblems/campus-junction.png',
+	'/assets/game/world/emblems/garden-borough.png',
+	'/assets/game/world/emblems/industry-city.png',
+	'/assets/game/world/emblems/breadbasket-basin.png',
+	'/assets/game/world/emblems/quarry-works.png'
+]);
+
 export interface WorldMapArt {
 	background: {
 		path: string;
