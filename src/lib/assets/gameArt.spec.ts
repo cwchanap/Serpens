@@ -802,10 +802,12 @@ describe('game art asset constants', () => {
 
 		expect(UI_ICON_ART_NAMES).toEqual(expectedNames);
 		expect(Object.keys(UI_ICON_ART).sort()).toEqual([...expectedNames].sort());
-		expect(UI_ICON_ART_LIST).toHaveLength(expectedNames.length);
+		expect(UI_ICON_ART_LIST).toEqual(expectedNames.map((name) => UI_ICON_ART[name]));
 		expect(duplicateAssetPaths(UI_ICON_ART_LIST)).toEqual([]);
 
-		const diskFiles = readdirSync(staticPath('/assets/game/ui/icons')).sort();
+		const diskFiles = readdirSync(staticPath('/assets/game/ui/icons'))
+			.filter((file) => !file.startsWith('.'))
+			.sort();
 		expect(diskFiles).toEqual([...expectedNames].map((name) => `${name}.png`).sort());
 
 		for (const name of expectedNames) {
