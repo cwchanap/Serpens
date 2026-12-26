@@ -12,77 +12,6 @@ import type {
 	TerrainId
 } from '$lib/game/types';
 
-/**
- * Every name `HudIcon` accepts: the existing panel icons plus the HPA-778
- * ticket names. `UI_ICON_ART` is typed over this list so a misspelled name
- * fails the type check.
- */
-export const UI_ICON_NAMES = Object.freeze([
-	'build',
-	'lock',
-	'inventory',
-	'details',
-	'demolish',
-	'edit',
-	'clock',
-	'rail',
-	'dashboard',
-	'policies',
-	'staff',
-	'person',
-	'stores',
-	'decisions',
-	'reports',
-	'productChains',
-	'finance',
-	'logistics',
-	'retail',
-	'industry',
-	'world',
-	'pause',
-	'shortcuts',
-	'resume',
-	'coin',
-	'bank',
-	'chart',
-	'sun',
-	'star',
-	'heart',
-	'smile',
-	'footsteps',
-	'people',
-	'crown',
-	'box',
-	'truck',
-	'ship',
-	'hammer',
-	'gear',
-	'globe',
-	'trophy',
-	'key',
-	'music',
-	'sound',
-	'up',
-	'down',
-	'check',
-	'alert',
-	'rule-pricing',
-	'rule-stock',
-	'rule-staffing',
-	'rule-marketing',
-	'rule-service'
-] as const);
-
-export type UiIconName = (typeof UI_ICON_NAMES)[number];
-
-/**
- * Optional illustrated art for `HudIcon` names (HPA-785). Empty until that
- * art lands; unregistered names fall back to HudIcon's line icon.
- */
-export const UI_ICON_ART: Readonly<Partial<Record<UiIconName, string>>> = Object.freeze({});
-
-export const UI_ICON_ART_LIST: readonly string[] = Object.freeze(Object.values(UI_ICON_ART));
-
 export interface StoreArt {
 	archetypeId: ArchetypeId;
 	path: string;
@@ -699,7 +628,39 @@ export const UI_ICON_ART_NAMES = Object.freeze([
 ] as const);
 export type UiIconArtName = (typeof UI_ICON_ART_NAMES)[number];
 
-export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> = Object.freeze({
+const LEGACY_UI_ICON_NAMES = Object.freeze([
+	'build',
+	'inventory',
+	'details',
+	'demolish',
+	'edit',
+	'dashboard',
+	'policies',
+	'staff',
+	'person',
+	'stores',
+	'decisions',
+	'reports',
+	'productChains',
+	'finance',
+	'logistics',
+	'retail',
+	'industry',
+	'world',
+	'pause',
+	'shortcuts',
+	'resume'
+] as const);
+
+/** Every name `HudIcon` accepts: legacy panel icons plus the HPA-778/HPA-785 art names. */
+export const UI_ICON_NAMES = Object.freeze([
+	...LEGACY_UI_ICON_NAMES,
+	...UI_ICON_ART_NAMES
+] as const);
+export type UiIconName = (typeof UI_ICON_NAMES)[number];
+
+export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> &
+	Readonly<Partial<Record<UiIconName, string>>> = Object.freeze({
 	coin: '/assets/game/ui/icons/coin.png',
 	bank: '/assets/game/ui/icons/bank.png',
 	chart: '/assets/game/ui/icons/chart.png',
