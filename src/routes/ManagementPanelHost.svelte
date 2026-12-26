@@ -1,9 +1,8 @@
 <script lang="ts">
 	import ActiveModifiers from '$lib/components/game/ActiveModifiers.svelte';
 	import DecisionQueue from '$lib/components/game/DecisionQueue.svelte';
-	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
+	import GameDock from '$lib/components/game/GameDock.svelte';
 	import GameModal from '$lib/components/game/GameModal.svelte';
-	import GameTray from '$lib/components/game/GameTray.svelte';
 	import HudIcon from '$lib/components/game/HudIcon.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
 	import ManagersPanel from '$lib/components/game/ManagersPanel.svelte';
@@ -461,36 +460,7 @@
 {/snippet}
 
 {#if destination && shell}
-	{#if shell === 'drawer'}
-		<GameDrawer
-			{title}
-			lead={destination === 'money' && game !== null ? cashLead : undefined}
-			{closeLabel}
-			onClose={() => ui.close()}
-			tabs={shelfTabs}
-			activeTab={tab ?? undefined}
-			tabsLabel={title}
-			onSelectTab={selectTab}
-			{variant}
-			scrollResetKey={`${destination}:${tab}`}
-		>
-			{@render panelBody()}
-		</GameDrawer>
-	{:else if shell === 'tray'}
-		<GameTray
-			{title}
-			{closeLabel}
-			onClose={() => ui.close()}
-			tabs={shelfTabs}
-			activeTab={tab ?? undefined}
-			tabsLabel={title}
-			onSelectTab={selectTab}
-			{variant}
-			scrollResetKey={`${destination}:${tab}`}
-		>
-			{@render panelBody()}
-		</GameTray>
-	{:else}
+	{#if shell === 'modal'}
 		<GameModal
 			{title}
 			{closeLabel}
@@ -500,6 +470,24 @@
 		>
 			{@render panelBody()}
 		</GameModal>
+	{:else}
+		{#key shell}
+			<GameDock
+				kind={shell}
+				{title}
+				lead={shell === 'drawer' && destination === 'money' && game !== null ? cashLead : undefined}
+				{closeLabel}
+				onClose={() => ui.close()}
+				tabs={shelfTabs}
+				activeTab={tab ?? undefined}
+				tabsLabel={title}
+				onSelectTab={selectTab}
+				{variant}
+				scrollResetKey={`${destination}:${tab}`}
+			>
+				{@render panelBody()}
+			</GameDock>
+		{/key}
 	{/if}
 {/if}
 

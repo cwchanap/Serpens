@@ -1,4 +1,4 @@
-import type { GameAlert } from '$lib/game/alerts';
+import { resolveAlertLead, type GameAlert } from '$lib/game/alerts';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import type { GameState, ProductId, WorldCityId } from '$lib/game/types';
@@ -10,7 +10,7 @@ import {
 } from '$lib/game/world';
 import { decisionContextWorldCityNotAvailableYet } from '$lib/game/decisionContext';
 import type { I18nBundle } from '$lib/i18n';
-import { resolveAlertNavigation, resolveStockAlertDestination } from './alertNavigation';
+import { resolveStockAlertDestination } from './alertNavigation';
 import type { PendingFinancedPurchase } from './financePurchaseReview';
 
 export function selectMapHeading(
@@ -145,11 +145,14 @@ export function resolveMapAlertDestination(
 	allowedCityIds: readonly WorldCityId[],
 	canSelectCity: boolean
 ): MapAlertDestination | null {
-	const navigation = resolveAlertNavigation(alert);
-	if (navigation?.kind === 'destination' || navigation?.kind === 'world-route') {
-		return navigation;
+	const lead = resolveAlertLead(alert);
+	if (lead.kind === 'destination') {
+		return { ...lead, focusedFinanceLoanId: alert.loanId ?? null };
 	}
-	if (navigation?.kind === 'store') {
+	if (lead.kind === 'route') {
+		return alert.routeId ? { kind: 'world-route', routeId: alert.routeId } : null;
+	}
+	if (lead.kind === 'store') {
 		const destination = game ? resolveStockAlertDestination(alert, game) : null;
 		if (!destination || !game) return null;
 		let cityIdToSelect: WorldCityId | null = null;
@@ -169,7 +172,7 @@ export function resolveMapAlertDestination(
 			productId: destination.productId
 		};
 	}
-	if (navigation?.kind === 'building' && alert.tileId) {
+	if (alert.tileId) {
 		let cityIdToSelect: WorldCityId | null = null;
 		if (game && alert.cityId && alert.cityId !== game.activeIndustryCityId) {
 			if (!isWorldCityId(alert.cityId) || !canSelectCity || !allowedCityIds.includes(alert.cityId))
@@ -180,7 +183,7 @@ export function resolveMapAlertDestination(
 			kind: 'industry',
 			cityIdToSelect,
 			tileId: alert.tileId,
-			fix: navigation.preferredFix,
+			fix: lead.preferredFix,
 			buildingId: alert.buildingId
 		};
 	}

@@ -79,7 +79,7 @@
 	}
 </script>
 
-<div class="map-surfaces" class:world-view={session.activeMapView === 'world'}>
+<div class="map-surfaces">
 	{#if shouldRenderMapView(session.visitedMapViews, 'world')}
 		<div
 			class={{ 'map-surface': true, 'active-map-surface': session.activeMapView === 'world' }}

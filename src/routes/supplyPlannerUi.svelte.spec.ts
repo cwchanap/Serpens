@@ -394,13 +394,12 @@ it('closed planner is lazy and durable', () => {
 	expect(ui.result).toBeNull();
 	expect(mounted.buildPlan).not.toHaveBeenCalled();
 
-	// Restoring a product calculates through the snapshot boundary only.
+	// Restoring a product calculates from the live game.
 	holder.allowedProductIds = ['bottled-water', 'snacks'];
 	expect(ui.result).not.toBeNull();
 	expect(mounted.buildPlan).toHaveBeenCalledTimes(1);
 	const [receivedGame] = mounted.buildPlan.mock.calls[0]!;
-	expect(receivedGame).not.toBe(holder.game);
-	expect(receivedGame.cash).toBe(500_000);
+	expect(receivedGame).toBe(holder.game);
 
 	// Close/reopen preserves the durable context; nothing recalculates until
 	// the reopened projection is actually read.
@@ -696,8 +695,8 @@ it('keeps durable advisor context while its tab is closed and reads the external
 
 it('derives a real plan through the retained calculation', () => {
 	// No buildPlan override: the owner must use the real buildSupplyPlan.
-	const holder = baseHolder();
-	const live = $state(holder);
+	// The page holds the game in `$state.raw`, so the planner reads a plain object.
+	const live = $state.raw(baseHolder());
 	let advisorActive = false;
 	const ui = createSupplyPlannerUi({
 		getGame: () => live.game,

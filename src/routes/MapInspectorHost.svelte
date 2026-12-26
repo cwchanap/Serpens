@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
+	import GameDock from '$lib/components/game/GameDock.svelte';
 	import IndustryTileInspector from '$lib/components/game/IndustryTileInspector.svelte';
 	import LogisticsRouteInspector from '$lib/components/game/LogisticsRouteInspector.svelte';
 	import RailSegmentInspector from '$lib/components/game/RailSegmentInspector.svelte';
@@ -266,7 +266,8 @@
 
 {#if selection}
 	{#key selection.key}
-		<GameDrawer
+		<GameDock
+			kind="drawer"
 			title={selection.title}
 			closeLabel={selection.closeLabel}
 			onClose={closeSelection}
@@ -336,14 +337,8 @@
 				<WorldCityDetails
 					status={selectedWorldCityStatus}
 					{i18n}
-					onOpenCity={(cityId) => {
-						if (session.allowedWorldCityIds.includes(cityId as never)) {
-							void session.openWorldCity(cityId as never);
-						}
-					}}
-					onFinanceCity={(cityId) => {
-						session.reviewWorldCityFinancing(cityId as never);
-					}}
+					onOpenCity={session.openWorldCity}
+					onFinanceCity={session.reviewWorldCityFinancing}
 					canOpenWorldCity={availability.openWorldCity}
 					canFinanceWorldCity={availability.financeWorldCity}
 					allowedCityIds={session.allowedWorldCityIds}
@@ -352,6 +347,6 @@
 					latestDeliveredTransfer={session.latestDeliveredTransfer}
 				/>
 			{/if}
-		</GameDrawer>
+		</GameDock>
 	{/key}
 {/if}

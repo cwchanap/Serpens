@@ -12,8 +12,7 @@ import { WORLD_CITY_CATALOG } from '$lib/game/world';
 import { createI18n } from '$lib/i18n';
 import AlertColumn from './AlertColumn.svelte';
 import BottomBar from './BottomBar.svelte';
-import GameDrawer from './GameDrawer.svelte';
-import GameTray from './GameTray.svelte';
+import GameDock from './GameDock.svelte';
 import TimeControls from './TimeControls.svelte';
 import TopStrip from './TopStrip.svelte';
 import WorldMap from './WorldMap.svelte';
@@ -46,20 +45,16 @@ function alertModel(count: number): AlertReadModel {
 	const pictures: AlertPicture[] = Array.from({ length: count }, (_, index) => ({
 		id: `alert-${index}`,
 		kind: 'store-stock',
-		urgency: 4,
 		subject: { kind: 'unknown' },
 		art: { kind: 'icon', name: 'alert' },
 		count: 1,
 		daysLeft: null,
-		badge: 'stores',
 		alerts: [{ id: `a${index}`, kind: 'store-stock', message: `Alert ${index}`, storeId: 's' }]
 	}));
 	return {
 		pictures,
 		hiddenPictures: [],
-		hiddenCount: 0,
 		effects: null,
-		entries: pictures.map((picture) => ({ type: 'picture', picture })),
 		badges: { money: 0, stores: 0, staff: 0, supply: 0 },
 		alertCount: count
 	};
@@ -73,20 +68,16 @@ function groupedAlertModel(): AlertReadModel {
 	const picture: AlertPicture = {
 		id: 'store-stock:s',
 		kind: 'store-stock',
-		urgency: 4,
 		subject: { kind: 'unknown' },
 		art: { kind: 'icon', name: 'alert' },
 		count: 2,
 		daysLeft: null,
-		badge: 'stores',
 		alerts
 	};
 	return {
 		pictures: [picture],
 		hiddenPictures: [],
-		hiddenCount: 0,
 		effects: null,
-		entries: [{ type: 'picture', picture }],
 		badges: { money: 0, stores: 2, staff: 0, supply: 0 },
 		alertCount: 2
 	};
@@ -151,12 +142,10 @@ describe('frame layout', () => {
 		await page.viewport(width, height);
 		render(TimeControls, { i18n, day: 1234 });
 		const covered: string[] = [];
-		for (const [name, Shell] of [
-			['drawer', GameDrawer],
-			['tray', GameTray]
-		] as const) {
+		for (const name of ['drawer', 'tray'] as const) {
 			for (const variant of ['normal', 'wide'] as const) {
-				const shell = render(Shell, {
+				const shell = render(GameDock, {
+					kind: name,
 					title: 'Shell',
 					closeLabel: 'Close',
 					onClose: vi.fn(),
@@ -164,7 +153,7 @@ describe('frame layout', () => {
 					children: tallBody
 				});
 				await settle();
-				const box = rect(`.game-${name}`);
+				const box = rect(`.game-dock.${name}`);
 				expect(box.height).toBeGreaterThan(200);
 				for (const part of ['.delivery-plaque', '.time-plaque']) {
 					if (overlap(box, rect(part))) covered.push(`${name} ${variant} ${part}`);
@@ -216,7 +205,8 @@ describe('frame layout', () => {
 			onSelectAlert: vi.fn(),
 			onOpenEvents: vi.fn()
 		});
-		render(GameTray, {
+		render(GameDock, {
+			kind: 'tray',
 			title: 'Supply',
 			closeLabel: 'Close Supply',
 			variant: 'wide',

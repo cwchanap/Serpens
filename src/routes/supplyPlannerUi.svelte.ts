@@ -41,7 +41,7 @@ interface SupplyPlannerUiOptions {
  * host component unmounts it when the tab is closed), so the chosen category
  * and horizon stay durable across reopen. Open state belongs to the management
  * owner; this owner only reads whether its tab is active. The plan calculation
- * stays behind that gate and only ever sees a snapshot of the live game;
+ * stays behind that gate and only reads the immutable live game;
  * actions re-derive the recommendation from live getters before dispatching.
  */
 export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
@@ -88,16 +88,11 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 				game,
 				retailCityId: options.getRetailCityId(),
 				productId: effectiveProductId,
-				availability,
-				snapshotGame
+				availability
 			},
 			buildPlan
 		);
 	});
-
-	function snapshotGame(game: GameState): GameState {
-		return $state.snapshot(game);
-	}
 
 	function open(productId?: ProductId): void {
 		if (productId !== undefined && productIds.includes(productId)) {
@@ -132,8 +127,7 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 				game: options.getGame(),
 				retailCityId: options.getRetailCityId(),
 				productId: effectiveProductId,
-				availability,
-				snapshotGame
+				availability
 			},
 			buildPlan
 		);

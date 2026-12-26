@@ -1,9 +1,11 @@
 <script lang="ts">
+	import type { GameShellKind } from '$lib/game/navigation';
 	import type { Snippet } from 'svelte';
 	import GameShellTabs from './GameShellTabs.svelte';
 	import { focusNonModalShell, type GameShellTab, type GameShellVariant } from './gameShell';
 
 	interface Props {
+		kind: Exclude<GameShellKind, 'modal'>;
 		title: string;
 		/** Shown in the header in place of the visible title, with the tabs beside it. */
 		lead?: Snippet;
@@ -23,6 +25,7 @@
 	}
 
 	let {
+		kind,
 		title,
 		lead,
 		closeLabel,
@@ -54,69 +57,105 @@
 {/snippet}
 
 <div
-	class={['game-drawer', { wide: variant === 'wide', 'has-pane': pane !== undefined }]}
+	class={['game-dock', kind, { wide: variant === 'wide', 'has-pane': pane !== undefined }]}
 	role="dialog"
 	aria-labelledby={`${titleId}-title`}
-	data-shell="drawer"
+	data-shell={kind}
 	data-variant={variant}
 	tabindex="-1"
 	{@attach focusNonModalShell}
 >
-	<header class={['game-drawer-header', { 'title-hidden': titleHidden && !lead }]}>
-		<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden || lead }}>{title}</h2>
-		{#if lead}
-			{@render lead()}
-			{@render shellTabs(true)}
-		{/if}
-		<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
-			<svg aria-hidden="true" viewBox="0 0 24 24">
-				<path d="M5 5l14 14M19 5L5 19" />
-			</svg>
-		</button>
-	</header>
-	{#if !lead}{@render shellTabs(false)}{/if}
-	<div class="game-drawer-body" bind:this={body}>
+	{#if kind === 'tray'}
+		<div class="game-dock-top">
+			<header class="game-dock-header">
+				<h2 id={`${titleId}-title`}>{title}</h2>
+				<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
+					<svg aria-hidden="true" viewBox="0 0 24 24">
+						<path d="M5 5l14 14M19 5L5 19" />
+					</svg>
+				</button>
+			</header>
+			{@render shellTabs(false)}
+		</div>
+	{:else}
+		<header class={['game-dock-header', { 'title-hidden': titleHidden && !lead }]}>
+			<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden || lead }}>{title}</h2>
+			{#if lead}
+				{@render lead()}
+				{@render shellTabs(true)}
+			{/if}
+			<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
+				<svg aria-hidden="true" viewBox="0 0 24 24">
+					<path d="M5 5l14 14M19 5L5 19" />
+				</svg>
+			</button>
+		</header>
+		{#if !lead}{@render shellTabs(false)}{/if}
+	{/if}
+	<div class="game-dock-body" bind:this={body}>
 		{@render children()}
 	</div>
 	{#if pane}
-		<div class="game-drawer-pane">
+		<div class="game-dock-pane">
 			{@render pane()}
 		</div>
 	{/if}
 </div>
 
 <style>
-	.game-drawer {
+	.game-dock {
 		position: fixed;
-		top: var(--frame-edge-top);
-		right: var(--frame-edge-right);
 		bottom: var(--frame-float-bottom);
 		z-index: 40;
 		display: flex;
 		flex-direction: column;
 		gap: 0.7rem;
-		width: var(--frame-drawer-width);
-		max-width: calc(100vw - var(--frame-edge-left) - var(--frame-edge-right));
-		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 		padding: 1rem 1.1rem 1.1rem;
 		border: 2px solid var(--frame-outline);
 		border-radius: 16px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.45);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-raised);
 		color: var(--frame-cream);
 		box-sizing: border-box;
 		font-family: var(--font-ui);
 		container: shell / inline-size;
 	}
 
-	.game-drawer.wide {
-		width: var(--frame-drawer-wide-width);
+	@media (width > 600px) {
+		.drawer {
+			top: var(--frame-edge-top);
+			right: var(--frame-edge-right);
+			width: var(--frame-drawer-width);
+			max-width: calc(100vw - var(--frame-edge-left) - var(--frame-edge-right));
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+		}
+		.drawer.wide {
+			width: var(--frame-drawer-wide-width);
+		}
+		.tray {
+			left: 50%;
+			transform: translateX(-50%);
+			width: min(56rem, calc(100vw - 2 * var(--frame-edge-left)));
+			max-width: calc(100vw - 2 * var(--frame-edge-right));
+			max-height: min(
+				56dvh,
+				calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 2 * var(--frame-gap))
+			);
+		}
+		.tray.wide {
+			left: var(--frame-edge-left);
+			right: var(--frame-edge-right);
+			width: auto;
+			max-width: none;
+			transform: none;
+		}
 	}
 
-	.game-drawer-header {
+	.tray .game-dock-header h2 {
+		font-size: 1.5rem;
+	}
+
+	.game-dock-header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -124,7 +163,7 @@
 		padding-right: 0.9rem;
 	}
 
-	.game-drawer-header h2 {
+	.game-dock-header h2 {
 		margin: 0;
 		font-family: var(--font-display);
 		font-size: 1.6rem;
@@ -133,7 +172,11 @@
 		color: var(--frame-cream);
 	}
 
-	.game-drawer-header.title-hidden {
+	.game-dock-header.title-hidden {
+		display: contents;
+	}
+
+	.game-dock-top {
 		display: contents;
 	}
 
@@ -162,14 +205,14 @@
 		stroke-linecap: round;
 	}
 
-	.game-drawer-body {
+	.game-dock-body {
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
 		overscroll-behavior: contain;
 	}
 
-	.game-drawer-pane {
+	.game-dock-pane {
 		position: absolute;
 		right: calc(100% + var(--frame-gap));
 		bottom: 0;
@@ -180,12 +223,12 @@
 
 	/* No room beside the drawer: the pane takes the place of its content. */
 	@media (max-width: 980px) {
-		.has-pane > .game-drawer-body,
-		.has-pane > .game-drawer-header h2 {
+		.has-pane > .game-dock-body,
+		.has-pane > .game-dock-header h2 {
 			display: none;
 		}
 
-		.game-drawer-pane {
+		.game-dock-pane {
 			position: static;
 			flex: 0 1 auto;
 			width: auto;
@@ -195,25 +238,33 @@
 	}
 
 	@media (max-width: 600px) {
-		.game-drawer,
-		.game-drawer.wide {
-			top: auto;
+		.game-dock {
+			/* Keep the recovery row reachable even when the translated hint wraps. */
+			--bottom: calc(
+				var(--frame-float-bottom) + var(--retry-height, 0px) +
+					var(--placement-status-clearance, 0px)
+			);
+			--available: calc(100dvh - var(--frame-edge-top) - var(--bottom) - 4rem);
 			left: 0;
 			right: 0;
-			/* Rise above the bar and time cluster so the frame controls stay
-			   reachable, leaving the top of the map visible below the strip. */
-			bottom: calc(var(--frame-float-bottom) + var(--placement-status-clearance, 0px));
-			width: auto;
-			max-width: none;
-			max-height: calc(
-				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) -
-					var(--placement-status-clearance, 0px) - 4rem
-			);
+			bottom: var(--bottom);
+			max-height: var(--available);
+			border-radius: 16px 16px 0 0;
+		}
+
+		.tray {
+			max-height: min(56dvh, var(--available));
+		}
+		.tray .game-shell-close {
+			top: 0.4rem;
+		}
+
+		.drawer {
 			padding-top: 1.35rem;
 			border-radius: 22px 22px 0 0;
 		}
 
-		.game-drawer::before {
+		.drawer::before {
 			content: '';
 			position: absolute;
 			top: 9px;
@@ -226,7 +277,7 @@
 			background: #8d6a43;
 		}
 
-		.game-drawer-header {
+		.game-dock-header {
 			padding-right: 2.6rem;
 		}
 
@@ -236,6 +287,33 @@
 			width: 38px;
 			height: 38px;
 			border-width: 2px;
+		}
+	}
+
+	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+		.tray {
+			bottom: var(--frame-float-bottom);
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+			gap: 0.25rem;
+			padding: 0.25rem 0.75rem;
+		}
+
+		.game-dock-top {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+		}
+
+		.tray .game-dock-header {
+			flex: 0 0 auto;
+			padding-right: 0;
+		}
+
+		.game-dock-top :global(.game-shell-tabs) {
+			flex: 1 1 auto;
+			flex-wrap: nowrap;
+			min-width: 0;
+			overflow-x: auto;
 		}
 	}
 </style>

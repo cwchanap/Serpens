@@ -125,11 +125,8 @@
 	.time-plaque {
 		pointer-events: auto;
 		border: 2px solid var(--frame-outline);
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow);
 		color: var(--frame-cream);
 		display: flex;
 		align-items: center;
@@ -274,11 +271,8 @@
 			pointer-events: auto;
 			border: 2px solid var(--frame-outline);
 			border-radius: 12px;
-			background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-			box-shadow:
-				inset 0 0 0 2px var(--frame-brass),
-				0 4px 0 var(--frame-outline),
-				0 8px 14px rgb(0 0 0 / 0.35);
+			background: var(--frame-plate-bg);
+			box-shadow: var(--frame-plate-shadow-small);
 		}
 
 		.delivery-plaque,

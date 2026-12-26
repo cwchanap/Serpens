@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { compareModifiersByExpiry } from '$lib/game/eventModifiers';
 	import {
 		resolveEffectiveRecurringRoute,
 		type EffectiveRecurringRoute
@@ -21,13 +22,7 @@
 		competitors?: readonly MarketCompetitor[];
 	} = $props();
 
-	const sortedModifiers = $derived(
-		[...modifiers].sort(
-			(left, right) =>
-				left.expiresOnDay - right.expiresOnDay ||
-				(left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
-		)
-	);
+	const sortedModifiers = $derived([...modifiers].sort(compareModifiersByExpiry));
 
 	// Effective values are composed across all active modifiers of a route, so
 	// each card reports the combined value the route currently operates under.

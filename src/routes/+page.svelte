@@ -18,11 +18,7 @@
 		type GameAlert
 	} from '$lib/game/alerts';
 	import { isTypingElement } from '$lib/game/keyboardShortcuts';
-	import {
-		type DestinationEntry,
-		type DestinationOpenContext,
-		type GameDestinationId
-	} from '$lib/game/navigation';
+	import type { DestinationEntry, DestinationOpenContext } from '$lib/game/navigation';
 	import { localizeGameAlert } from '$lib/i18n/gameCopy';
 	import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
@@ -154,6 +150,8 @@
 				: null
 	);
 	let saveReadRetryPending = $state(false);
+	let noticeHeight = $state(0);
+	let showRetry = $derived(foundingSaveReadBlocked && sandboxSaveRead === 'failed');
 	let worldCitySelectionAvailable = $derived(
 		playMode === 'sandbox' ||
 			(!scenarioCommandPending &&
@@ -200,10 +198,7 @@
 		onClearLogisticsFocus: () => management.clearLogisticsFocus(),
 		onReviewPurchase: (purchase) => construction.review(purchase),
 		onSelection: () => closeOtherPanels({ keepSelection: true, clearManagementFocus: true }),
-		onViewChanged: () => {
-			retail.closeShelf();
-			clearTypingFocus();
-		},
+		onViewChanged: () => retail.closeShelf(),
 		commands: gameRouteController
 	});
 	// Construction owner: build menu, armed placements, rail build session and
@@ -320,10 +315,7 @@
 		getI18n: () => i18n,
 		resolveDefinition: resolveScenarioDefinition,
 		onOpenCatalog: () => closeOtherPanels({ keepPlacement: true }),
-		onResultsClosed: () => {
-			management.hide();
-			clearTypingFocus();
-		}
+		onResultsClosed: () => management.hide()
 	});
 	// Audio owner: controller lifecycle, preference mirror and view-pinned BGM.
 	const audio = createRouteAudio({ getView: () => session.activeMapView });
@@ -332,19 +324,19 @@
 	);
 	let alerts = $derived.by((): LocalizedGameAlert[] => {
 		const currentGame: GameState | null = game;
-		if (!currentGame) {
-			return [];
-		}
 		// Caller-owned contexts: alert selection and localization share one
 		// per-store resolution so the two paths cannot drift (HPA-1199 UAT #1).
-		const stockContexts = stockContextsByStore ?? buildStockStatusContextsByStore(currentGame);
+		const stockContexts = stockContextsByStore;
+		if (!currentGame || !stockContexts) {
+			return [];
+		}
 		return collectGameAlerts(currentGame, stockContexts).map((alert) =>
 			localizeGameAlert(currentGame, alert, i18n, stockContexts)
 		);
 	});
-	let alertReadModel = $derived.by(() =>
-		game
-			? buildAlertReadModel<LocalizedGameAlert>(game, alerts, stockContextsByStore ?? undefined)
+	let alertReadModel = $derived(
+		game && stockContextsByStore
+			? buildAlertReadModel(game, alerts, stockContextsByStore)
 			: EMPTY_ALERT_READ_MODEL
 	);
 	let { openingGuidanceHint, showOpeningGuidance, cashRecoveryPlan } = $derived(
@@ -393,12 +385,13 @@
 			allowMenuFallback: false // Set from the current keyboard event, never stored.
 		};
 	});
-	let { isMapPaused, stopsTime, blocksShortcuts, railKeyboardEnabled } = $derived(
-		selectOverlayGates(overlaySnapshot)
-	);
 	// Drawers, trays and selections keep time running; only modals and
 	// placements stop it. The world map also lets time run.
-	let simulationBlocked = $derived(stopsTime);
+	let {
+		isMapPaused,
+		stopsTime: simulationBlocked,
+		railKeyboardEnabled
+	} = $derived(selectOverlayGates(overlaySnapshot));
 	let mapKeyboardEnabled = $derived(railKeyboardEnabled && !typingFieldFocused);
 	// Simulation clock owner: pause/speed/tick atoms and the auto-tick timer.
 	// Inputs stay primitive (existence/blocked); permission is fire-time only.
@@ -438,16 +431,13 @@
 		return audio.mount();
 	});
 
-	function clearTypingFocus(): void {
-		typingFieldFocused = false;
-	}
-
-	function handleFocusIn(event: FocusEvent): void {
-		typingFieldFocused = isTypingElement(event.target);
-	}
-
-	function handleFocusOut(event: FocusEvent): void {
-		typingFieldFocused = isTypingElement(event.relatedTarget);
+	/**
+	 * Re-reads real focus on every focus change and before every keydown: a
+	 * focused field removed with its panel fires no focus event, and held map
+	 * keys only matter once a key goes down.
+	 */
+	function syncTypingFocus(): void {
+		typingFieldFocused = isTypingElement(document.activeElement);
 	}
 
 	function clearMapSelections(): void {
@@ -484,7 +474,6 @@
 			construction.cancel();
 			if (!options.keepSelection) clearMapSelections();
 		}
-		clearTypingFocus();
 	}
 
 	/** Shell view switch: the navigation itself belongs to the map session owner. */
@@ -493,27 +482,9 @@
 		session.setView(view);
 	}
 
-	function openDestination(destination: GameDestinationId): void {
-		if (destination === 'build') {
-			construction.openMenu();
-			return;
-		}
-		if (destination === 'menu') {
-			openGameMenu();
-			return;
-		}
-		management.openDestination(destination);
-	}
-
 	function toggleDestination(entry: DestinationEntry): void {
-		if (entry.destination === 'build') {
-			toggleBuild();
-			return;
-		}
-		if (entry.destination === 'menu') return;
 		if (management.isEntryActive(entry)) {
 			management.close();
-			clearTypingFocus();
 			return;
 		}
 		// Shortcut entry into Supply/routes keeps the legacy fresh-open contract.
@@ -537,7 +508,6 @@
 
 	function closeGameMenu(): void {
 		isGameMenuOpen = false;
-		clearTypingFocus();
 	}
 
 	function setCheatSheet(open: boolean): void {
@@ -547,7 +517,6 @@
 			isCheatSheetOpen = true;
 		} else {
 			isCheatSheetOpen = false;
-			clearTypingFocus();
 		}
 	}
 
@@ -617,10 +586,7 @@
 	let previousScenarioIdentity: ScenarioRouteIdentity | undefined = undefined;
 
 	function resetTransientViewState(): void {
-		session.clearSelection('retailTile');
-		session.clearSelection('industryTile');
-		session.clearSelection('worldCity');
-		session.clearSelection('logisticsRoute');
+		clearMapSelections();
 		session.setShowTracks(false);
 		retail.closeShelf();
 		construction.hideMenu();
@@ -633,7 +599,6 @@
 		management.close();
 		management.clearFinanceFocus();
 		construction.cancel();
-		clearTypingFocus();
 	}
 
 	function synchronizeControllerState(state: Readonly<GameRouteControllerState>): void {
@@ -674,10 +639,7 @@
 	// armed placement, guidance re-arm and a paused auto-tick. Failed or
 	// missing loads never reset — the caller returns before reaching this.
 	function resetViewStateAfterLoad(): void {
-		session.clearSelection('retailTile');
-		session.clearSelection('industryTile');
-		session.clearSelection('worldCity');
-		session.clearSelection('logisticsRoute');
+		clearMapSelections();
 		session.setShowTracks(false);
 		construction.cancel();
 		retail.closeShelf();
@@ -687,7 +649,6 @@
 		// Pause the auto-tick so the player can review the loaded state
 		// before time resumes.
 		clock.pause();
-		clearTypingFocus();
 	}
 
 	function closePlannerOverlays(): void {
@@ -774,7 +735,6 @@
 	 * hides without the close SFX its user-facing toggle plays.
 	 */
 	function closeOverlay(id: OverlayId): void {
-		clearTypingFocus();
 		switch (id) {
 			case 'save-panel':
 				saves.close();
@@ -787,10 +747,6 @@
 				break;
 			case 'goals':
 			case 'events':
-				if (management.activeDestination === 'goals' || management.activeDestination === 'events') {
-					management.close();
-				}
-				break;
 			case 'management-panel':
 				management.close();
 				break;
@@ -822,7 +778,6 @@
 			session.clearSelection('logisticsRoute');
 		}
 		if (kind === 'retailTile') retail.closeShelf();
-		clearTypingFocus();
 	}
 
 	// Keyboard owner: the page's single window keydown points at this
@@ -830,11 +785,6 @@
 	// root operations above.
 	const keyboard = createRouteKeyboard({
 		getOverlaySnapshot: () => overlaySnapshot,
-		getBlocksShortcuts: () => blocksShortcuts,
-		getOpenModalDestination: () =>
-			management.activeDestination === 'goals' || management.activeDestination === 'events'
-				? management.activeDestination
-				: null,
 		getActiveMapView: () => session.activeMapView,
 		getHasGame: () => game !== null,
 		getMode: () => playMode,
@@ -856,13 +806,15 @@
 </svelte:head>
 
 <svelte:window
+	onkeydowncapture={syncTypingFocus}
 	onkeydown={keyboard.handleKeydown}
-	onfocusin={handleFocusIn}
-	onfocusout={handleFocusOut}
+	onfocusin={syncTypingFocus}
+	onfocusout={syncTypingFocus}
 />
 
 <main
 	class="app"
+	style:--retry-height={showRetry ? `calc(${noticeHeight}px + var(--frame-gap))` : undefined}
 	data-play-mode={playMode}
 	data-scenario-command-pending={scenarioCommandPending}
 	data-simulation-paused={clock.paused}
@@ -883,7 +835,7 @@
 		mode={playMode}
 		menuOpen={isGameMenuOpen}
 		onSelectView={showMap}
-		onOpenGoals={() => openDestination('goals')}
+		onOpenGoals={() => management.openDestination('goals')}
 		onOpenMenu={openGameMenu}
 	/>
 	<BottomBar
@@ -892,26 +844,26 @@
 		activeDestination={management.activeDestination ?? (retail.selectedStore ? 'stores' : null)}
 		buildActive={construction.isMenuOpen}
 		badges={alertReadModel.badges}
-		buildDisabled={session.activeMapView === 'world' ||
-			(session.activeMapView === 'retail'
-				? !construction.canStartRetailExpansion
-				: !construction.canStartIndustryExpansion)}
+		buildDisabled={session.activeMapView === 'retail'
+			? !construction.canStartRetailExpansion
+			: !construction.canStartIndustryExpansion}
 		railDisabled={!mutationAvailability.buildRail}
 		railActive={construction.isRailActive}
 		disabledReason={game === null && !foundingSaveReadBlocked
 			? i18n.t('controlDesk.timeLockedHint')
 			: mutationDisabledReason}
-		onRetrySaveRead={foundingSaveReadBlocked && sandboxSaveRead === 'failed' ? retrySaveRead : null}
+		onRetrySaveRead={showRetry ? retrySaveRead : null}
+		bind:noticeHeight
 		{saveReadRetryPending}
 		onToggleBuild={toggleBuild}
-		onOpenDestination={openDestination}
+		onOpenDestination={management.openDestination}
 		onToggleRailBuild={construction.toggleRail}
 	/>
 	<AlertColumn
 		{i18n}
 		model={alertReadModel}
 		onSelectAlert={handleSelectAlert}
-		onOpenEvents={() => openDestination('events')}
+		onOpenEvents={() => management.openDestination('events')}
 	/>
 	<TimeControls
 		{i18n}
@@ -1018,7 +970,7 @@
 				: undefined}
 			onSelectStore={(storeId) =>
 				void openStore(storeId, retail.openProduct?.productId ?? null, false)}
-			onManageStaff={() => openDestination('staff')}
+			onManageStaff={() => management.openDestination('staff')}
 		/>
 	</section>
 
@@ -1075,7 +1027,7 @@
 				}}
 				onOpenEvents={() => {
 					closeGameMenu();
-					openDestination('events');
+					management.openDestination('events');
 				}}
 				onOpenShortcutHelp={() => {
 					closeGameMenu();
@@ -1190,6 +1142,7 @@
 					0.5rem - var(--strip-list-reserve, 0px)
 			)
 		);
+		overflow: auto;
 	}
 
 	/* Only the world map has a city list below the strip: leave room for its
