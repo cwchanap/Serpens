@@ -100,7 +100,6 @@ describe('IndustryTileInspector', () => {
 				tile: waterTile,
 				building: pump,
 				i18n: createI18n('en'),
-				onClose: vi.fn(),
 				onBuildWarehouse,
 				onBuildRailFrom: vi.fn()
 			});
@@ -124,7 +123,6 @@ describe('IndustryTileInspector', () => {
 				tile: waterTile,
 				building: pump,
 				i18n: createI18n('en'),
-				onClose: vi.fn(),
 				onBuildWarehouse: vi.fn(),
 				onBuildRailFrom
 			});
@@ -146,8 +144,7 @@ describe('IndustryTileInspector', () => {
 				game,
 				tile: waterTile,
 				building: pump,
-				i18n: createI18n('en'),
-				onClose: vi.fn()
+				i18n: createI18n('en')
 			});
 
 			await expect.element(page.getByTestId('industry-link-issue')).toBeVisible();
@@ -173,7 +170,6 @@ describe('IndustryTileInspector', () => {
 			tile,
 			building,
 			i18n: createI18n('en'),
-			onClose: vi.fn(),
 			onAddRoute
 		});
 		await expect
@@ -202,7 +198,6 @@ describe('IndustryTileInspector', () => {
 			tile,
 			building: { ...warehouseBuilding(tile), typeId: 'grain-farm' },
 			i18n: createI18n('en'),
-			onClose: vi.fn(),
 			onAddRoute: vi.fn()
 		});
 		await expect
@@ -219,8 +214,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building: null,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect
@@ -277,8 +271,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: warehouseTile,
 			building: warehouseBuilding,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect
@@ -332,7 +325,6 @@ describe('IndustryTileInspector', () => {
 			tile,
 			building,
 			i18n: createI18n('en'),
-			onClose: vi.fn(),
 			onUpgradeBuilding
 		});
 
@@ -369,7 +361,6 @@ describe('IndustryTileInspector', () => {
 			tile,
 			building,
 			i18n: createI18n('en'),
-			onClose: vi.fn(),
 			onUpgradeBuilding,
 			canUpgradeBuilding: false,
 			disabledReason: 'Unavailable in this challenge.'
@@ -406,7 +397,6 @@ describe('IndustryTileInspector', () => {
 			tile,
 			building,
 			i18n: createI18n('en'),
-			onClose: vi.fn(),
 			onUpgradeBuilding,
 			canUpgradeBuilding: false,
 			disabledReason: 'Unavailable in this challenge.'
@@ -443,8 +433,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Level 10 \/ 10/i)).toBeInTheDocument();
@@ -477,8 +466,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Level 2 \/ 10/i)).toBeInTheDocument();
@@ -511,8 +499,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Level 3 \/ 10/i)).toBeInTheDocument();
@@ -546,8 +533,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: warehouseTile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Level 1 \/ 10/i)).toBeInTheDocument();
@@ -584,8 +570,7 @@ describe('IndustryTileInspector', () => {
 			game: { ...game, industrialBuildings: [building] },
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		const warehouseSummary = page.getByLabelText('Industry City city inventory');
@@ -607,8 +592,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: lockedTile,
 			building: null,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect
@@ -646,8 +630,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText('Unknown building type')).toBeVisible();
@@ -683,8 +666,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText('City inventory is empty.')).toBeVisible();
@@ -719,8 +701,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Mystery Goods: 7/i)).toBeVisible();
@@ -758,8 +739,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Mystery Goods: 5/i)).toBeVisible();
@@ -773,8 +753,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: null,
 			building: null,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByRole('heading', { name: 'Industry tile' })).toBeVisible();
@@ -805,8 +784,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/Level 1 \/ 10/i)).toBeInTheDocument();
@@ -815,8 +793,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building: { ...building, level: 3, producedTotal: 42, status: 'produced' },
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		const buildingDetails = page.getByLabelText('Industrial building details');
@@ -857,8 +834,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/snacks: 10/i)).toBeVisible();
@@ -872,8 +848,7 @@ describe('IndustryTileInspector', () => {
 			},
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText(/snacks: 99/i)).toBeVisible();
@@ -908,8 +883,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText('City inventory is empty.')).toBeVisible();
@@ -923,8 +897,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: null,
 			building: null,
-			i18n: createI18n('ja'),
-			onClose: vi.fn()
+			i18n: createI18n('ja')
 		});
 
 		await expect.element(page.getByText('タイル未選択')).toBeVisible();
@@ -955,8 +928,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText('No materials buffered')).toBeVisible();
@@ -987,8 +959,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		const bufferList = page.getByRole('list', { name: 'Buffer' });
@@ -1009,8 +980,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building: { ...building, inventory: { flour: 3, grain: 12 } },
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 		await expect.element(page.getByText(/Flour: 3/)).toBeVisible();
 	});
@@ -1043,8 +1013,7 @@ describe('IndustryTileInspector', () => {
 			game: { ...game, industrialBuildings: [building] },
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		const inventory = page.getByRole('region', { name: 'Breadbasket Basin city inventory' });
@@ -1080,8 +1049,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile: warehouseTile,
 			building: warehouseBuilding(warehouseTile, 'warehouse-zero-capacity'),
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 		await expect.element(page.getByText('City inventory has zero capacity.')).toBeVisible();
 		await expect.element(page.getByText('Snacks: 3')).toBeVisible();
@@ -1113,8 +1081,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect.element(page.getByText('No materials buffered')).toBeVisible();
@@ -1144,8 +1111,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		const bufferList = page.getByRole('list', { name: 'Buffer' });
@@ -1184,8 +1150,7 @@ describe('IndustryTileInspector', () => {
 			game,
 			tile,
 			building,
-			i18n: createI18n('en'),
-			onClose: vi.fn()
+			i18n: createI18n('en')
 		});
 
 		await expect
@@ -1245,8 +1210,7 @@ describe('IndustryTileInspector', () => {
 						game: baseGame,
 						tile,
 						building,
-						i18n: createI18n('en'),
-						onClose: vi.fn()
+						i18n: createI18n('en')
 					}
 				});
 

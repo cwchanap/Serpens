@@ -1,12 +1,14 @@
 import type { GameAlert } from '$lib/game/alerts';
-import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
+import { resolveAlertLead, resolveStoreInventoryPolicy } from '$lib/game/alerts';
+import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import { getAffectedStockProductIds } from '$lib/game/stock';
 import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
-import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import type { GameState, ProductId } from '$lib/game/types';
 
-export interface AlertPanelNavigation {
-	panelId: ManagementPanelId;
+export interface AlertDestinationNavigation {
+	kind: 'destination';
+	destination: GameDestinationId;
+	tab: GameTabId | null;
 	focusedFinanceLoanId: string | null;
 }
 
@@ -15,29 +17,44 @@ export interface AlertWorldRouteNavigation {
 	routeId: string;
 }
 
-export type AlertNavigation = AlertPanelNavigation | AlertWorldRouteNavigation;
+export interface AlertStoreNavigation {
+	kind: 'store';
+}
 
+export interface AlertBuildingNavigation {
+	kind: 'building';
+	preferredFix: 'warehouse' | 'rail' | null;
+}
+
+export type AlertNavigation =
+	| AlertDestinationNavigation
+	| AlertWorldRouteNavigation
+	| AlertStoreNavigation
+	| AlertBuildingNavigation;
+
+/**
+ * Resolves an alert's lead from the exhaustive alert kind table. Destination
+ * and route leads become navigation; store and building leads mark which live
+ * lookup the map navigation route must perform.
+ */
 export function resolveAlertNavigation(alert: GameAlert): AlertNavigation | null {
-	// Route-targeted alerts resolve to the world route before generic panel
-	// navigation: a route event-modifier may carry a stale decisions-panel
-	// target, but its routeId is the actionable destination.
-	if (
-		(alert.kind === 'logistics-origin-stock' ||
-			alert.kind === 'logistics-route-capacity' ||
-			(alert.kind === 'event-modifier' && alert.routeId)) &&
-		alert.routeId
-	) {
-		return { kind: 'world-route', routeId: alert.routeId };
+	const lead = resolveAlertLead(alert);
+	switch (lead.kind) {
+		case 'destination':
+			return {
+				kind: 'destination',
+				destination: lead.destination,
+				tab: lead.tab,
+				focusedFinanceLoanId:
+					lead.destination === 'money' && lead.tab === 'finance' ? (alert.loanId ?? null) : null
+			};
+		case 'route':
+			return alert.routeId ? { kind: 'world-route', routeId: alert.routeId } : null;
+		case 'store':
+			return { kind: 'store' };
+		case 'building':
+			return { kind: 'building', preferredFix: lead.preferredFix };
 	}
-
-	if (alert.managementPanelId) {
-		return {
-			panelId: alert.managementPanelId,
-			focusedFinanceLoanId: alert.managementPanelId === 'finance' ? (alert.loanId ?? null) : null
-		};
-	}
-
-	return alert.kind === 'decision' ? { panelId: 'decisions', focusedFinanceLoanId: null } : null;
 }
 
 export interface StockAlertDestination {
@@ -57,8 +74,7 @@ export function resolveStockAlertDestination(
 	alert: GameAlert,
 	game: GameState
 ): StockAlertDestination | null {
-	if ((alert.kind !== 'store-stock' && alert.kind !== 'store-stock-risk') || !alert.storeId)
-		return null;
+	if (resolveAlertLead(alert).kind !== 'store' || !alert.storeId) return null;
 	const store = game.stores.find((candidate) => candidate.id === alert.storeId);
 	if (!store) return null;
 	return {

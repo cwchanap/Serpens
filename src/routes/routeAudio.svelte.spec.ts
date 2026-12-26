@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -8,6 +9,17 @@ import { createBrowserScenarioRepository } from '$lib/persistence/browserScenari
 import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
 import RetailSimulationPage from './+page.svelte';
 import type { AudioPreferences } from '$lib/audio/audioPreferences';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 interface AudioControllerMock {
 	unlock: ReturnType<typeof vi.fn>;

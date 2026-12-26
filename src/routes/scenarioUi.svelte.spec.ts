@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { flushSync } from 'svelte';
 import { page } from 'vitest/browser';
 import { createI18n } from '$lib/i18n';
@@ -17,12 +18,23 @@ import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFac
 import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
 import { startScenario, evaluateScenario } from '$lib/scenarios/runtime';
 import { GameRouteController, type GameRouteControllerOptions } from './gameRouteController';
-import ControlDesk from '$lib/components/game/ControlDesk.svelte';
+import BottomBar from '$lib/components/game/BottomBar.svelte';
 import BuildMenu from '$lib/components/game/BuildMenu.svelte';
 import MapInspectorHost from './MapInspectorHost.svelte';
 import MapSurfaceHost from './MapSurfaceHost.svelte';
 import ScenarioStatusStrip from '$lib/components/game/ScenarioStatusStrip.svelte';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 const controllers = vi.hoisted(
 	() => [] as Array<{ controller: GameRouteController; options: GameRouteControllerOptions }>
@@ -43,8 +55,8 @@ vi.mock('./gameRouteController', async (importOriginal) => {
 vi.mock('$lib/persistence/scenarioRepositoryFactory', () => ({
 	createScenarioRepository: vi.fn()
 }));
-vi.mock('$lib/components/game/ControlDesk.svelte', async (importOriginal) => {
-	const original = await importOriginal<typeof import('$lib/components/game/ControlDesk.svelte')>();
+vi.mock('$lib/components/game/BottomBar.svelte', async (importOriginal) => {
+	const original = await importOriginal<typeof import('$lib/components/game/BottomBar.svelte')>();
 	return { ...original, default: vi.fn(original.default) };
 });
 vi.mock('$lib/components/game/BuildMenu.svelte', async (importOriginal) => {
@@ -110,7 +122,7 @@ it('local command preserves UI but external adoption resets synchronously', asyn
 	try {
 		await expect.poll(() => controllers.at(-1)?.controller.state.scenariosReady).toBe(true);
 		const { controller, options } = controllers.at(-1)!;
-		const desk = vi.mocked(ControlDesk).mock.calls.at(-1)![1];
+		const bar = vi.mocked(BottomBar).mock.calls.at(-1)![1];
 		const inspector = vi.mocked(MapInspectorHost).mock.calls.at(-1)![1];
 		const surface = vi.mocked(MapSurfaceHost).mock.calls.at(-1)![1];
 		const strip = vi.mocked(ScenarioStatusStrip).mock.calls.at(-1)![1];
@@ -118,7 +130,7 @@ it('local command preserves UI but external adoption resets synchronously', asyn
 		controller.selectReadOnlyTile('retail', run.game.stores[0].tileId);
 		flushSync();
 		await surface.session.selectWorldCity('industry-city');
-		desk.onBuild();
+		bar.onToggleBuild();
 		flushSync();
 		const build = vi.mocked(BuildMenu).mock.calls.at(-1)![1];
 		build.onChooseIndustry('water-bottler');
@@ -156,7 +168,7 @@ it('local command preserves UI but external adoption resets synchronously', asyn
 		expect(seen.at(-1)).toEqual({ placement: false, selection: null });
 		expect(strip.expanded).toBe(true);
 		// Adoption clears construction and selection synchronously, not just inspector visibility.
-		expect(desk.buildDisabled).toBe(false);
+		expect(bar.buildDisabled).toBe(false);
 		flushSync();
 		expect(document.querySelector('[aria-label="Placement status"]')).toBeNull();
 	} finally {

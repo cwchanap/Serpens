@@ -54,6 +54,10 @@ interface MapSessionOptions {
 	onClearLogisticsFocus(): void;
 	/** Opens the financed-purchase review (construction owner) for a world city. */
 	onReviewPurchase(purchase: PendingFinancedPurchase): void;
+	/** Reports a map selection so the page can close competing surfaces. */
+	onSelection?(kind: MapSelectionKind): void;
+	/** Reports an actual map view switch (closes store detail). */
+	onViewChanged?(view: MapViewId): void;
 	commands: MapSessionCommands;
 }
 
@@ -112,13 +116,17 @@ export function createMapSession(options: MapSessionOptions) {
 	);
 
 	function activateView(view: MapViewId): void {
+		const changed = activeMapView !== view;
 		activeMapView = view;
 		visitedMapViews = markMapViewVisited(visitedMapViews, view);
+		if (changed) options.onViewChanged?.(view);
 	}
 
 	function clearLogisticsSelection(): void {
+		const hadSelection = selectedLogisticsRouteId !== null;
 		selectedLogisticsRouteId = null;
-		options.onClearLogisticsFocus();
+		// Clearing an absent route selection must not wipe a parked route focus handoff.
+		if (hadSelection) options.onClearLogisticsFocus();
 	}
 
 	function setView(view: MapViewId): void {
@@ -156,6 +164,7 @@ export function createMapSession(options: MapSessionOptions) {
 		);
 		selectedIndustryTileId = null;
 		selectedWorldCityId = null;
+		options.onSelection?.('retailTile');
 	}
 
 	function selectIndustryTile(tileId: string): void {
@@ -175,6 +184,7 @@ export function createMapSession(options: MapSessionOptions) {
 		);
 		selectedTileId = null;
 		selectedWorldCityId = null;
+		options.onSelection?.('industryTile');
 	}
 
 	async function selectWorldCity(cityId: WorldCityId): Promise<void> {
@@ -187,6 +197,7 @@ export function createMapSession(options: MapSessionOptions) {
 		);
 		if (!selection) return;
 		selectedWorldCityId = selection.cityId;
+		options.onSelection?.('worldCity');
 		if (!selection.mapView) return;
 
 		const result = await options.commands.selectWorldCity(selection.cityId);
@@ -216,6 +227,7 @@ export function createMapSession(options: MapSessionOptions) {
 		if (!legalCityId) return;
 		void options.commands.openWorldCity(legalCityId);
 		selectedWorldCityId = legalCityId;
+		options.onSelection?.('worldCity');
 	}
 
 	function reviewWorldCityFinancing(cityId: WorldCityId): void {
@@ -249,6 +261,7 @@ export function createMapSession(options: MapSessionOptions) {
 		options.onCancelConstruction();
 		options.onClearLogisticsFocus();
 		selectedLogisticsRouteId = routeId;
+		options.onSelection?.('logisticsRoute');
 	}
 
 	function clearSelection(kind: MapSelectionKind): void {

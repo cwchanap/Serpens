@@ -1,21 +1,20 @@
 import type { MapViewId } from './mapViewKeepAlive';
-
-export type ManagementPanelId =
-	| 'dashboard'
-	| 'policies'
-	| 'staff'
-	| 'stores'
-	| 'decisions'
-	| 'reports'
-	| 'productChains'
-	| 'finance'
-	| 'logistics';
+import {
+	resolveDestinationShortcut,
+	type DestinationOpenContext,
+	type GameDestinationId,
+	type GameTabId
+} from './navigation';
 
 export type ShortcutAction =
 	| { type: 'toggle-build' }
 	| { type: 'toggle-pause' }
 	| { type: 'view'; view: MapViewId }
-	| { type: 'toggle-panel'; panel: ManagementPanelId };
+	| {
+			type: 'toggle-destination';
+			destination: GameDestinationId;
+			tab: GameTabId | null;
+	  };
 
 export interface ShortcutContext {
 	key: string;
@@ -25,76 +24,68 @@ export interface ShortcutContext {
 	 * summary, or an ARIA interactive role such as `button`/`menuitem`/`tab`).
 	 * Only the control's native activation keys (Space/Enter) are suppressed so
 	 * the browser can activate it; other keys (mnemonic letters, view digits)
-	 * remain global hotkeys so focus-trapped menus stay toggleable.
+	 * remain global hotkeys.
 	 */
 	isInteractiveTarget: boolean;
-	/** A Cmd/Ctrl/Alt modifier is held — leave the keypress to the browser/OS (e.g. Cmd+D bookmark). Shift is allowed. */
+	/** A Cmd/Ctrl/Alt modifier is held — leave the keypress to the browser/OS. */
 	hasModifier: boolean;
-	/** Hard modal overlays (save panel, cheat sheet, store detail, supply advisor, alerts popover, game-menu hamburger, placement) suppress every shortcut. */
+	/** A modal surface is open — blocks every shortcut except its own letter. */
 	hasBlockingOverlay: boolean;
-	/** A soft menu (build menu or a management panel) is open — suppresses view navigation, but menu/time toggles remain active. */
-	isMenuOpen: boolean;
+	/** The open modal destination when it toggles with its own letter (goals/events). */
+	openModalDestination: GameDestinationId | null;
 	activeMapView: MapViewId;
 	hasGame: boolean;
+	mode: DestinationOpenContext['mode'];
 }
 
-/** Mnemonic letter keys that open/toggle each management panel. */
-export const MANAGEMENT_PANEL_SHORTCUTS: Record<string, ManagementPanelId> = {
-	o: 'dashboard',
-	p: 'policies',
-	h: 'staff',
-	t: 'stores',
-	c: 'decisions',
-	r: 'reports',
-	g: 'productChains',
-	f: 'finance',
-	l: 'logistics'
-};
-
-/** Panel id → the uppercase key that toggles it, for surfacing the hotkey in the UI. */
-export const MANAGEMENT_PANEL_SHORTCUT_KEY = Object.fromEntries(
-	Object.entries(MANAGEMENT_PANEL_SHORTCUTS).map(([key, panel]): [ManagementPanelId, string] => [
-		panel,
-		key.toUpperCase()
-	])
-) as Record<ManagementPanelId, string>;
+export function isTypingElement(target: EventTarget | null): boolean {
+	if (!(target instanceof HTMLElement)) {
+		return false;
+	}
+	const tag = target.tagName;
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 export function resolveShortcutAction(context: ShortcutContext): ShortcutAction | null {
-	if (context.isTypingTarget || context.hasModifier || context.hasBlockingOverlay) {
+	if (context.isTypingTarget || context.hasModifier) {
 		return null;
 	}
 
+	const openContext: DestinationOpenContext = {
+		hasGame: context.hasGame,
+		mode: context.mode
+	};
 	const key = context.key.toLowerCase();
 
+	// A modal blocks every shortcut except its own letter, which closes it
+	// again outside text fields (O then O, C then C, as ? does for shortcuts).
+	if (context.hasBlockingOverlay) {
+		const modal = context.openModalDestination;
+		if (modal !== 'goals' && modal !== 'events') return null;
+		const entry = resolveDestinationShortcut(context.key, openContext);
+		if (!entry || entry.destination !== modal || entry.tab !== null) return null;
+		return { type: 'toggle-destination', destination: entry.destination, tab: entry.tab };
+	}
+
 	// A focused interactive control owns only its native activation keys
-	// (Space/Enter) — e.g. Space activates a button. Other keys are not native
-	// activations, so mnemonic letters and view digits remain global hotkeys
-	// even while focus is trapped on a menu button.
+	// (Space/Enter); mnemonic letters and view digits stay global hotkeys.
 	if (context.isInteractiveTarget && (key === ' ' || key === 'enter')) {
 		return null;
 	}
 
-	// Menu-toggle keys stay active even while another soft menu is open, so the
-	// key can switch to (or close) its own menu. Panels open regardless of whether
-	// a game exists yet — they fall back to an empty starter state.
-	const panel = MANAGEMENT_PANEL_SHORTCUTS[key];
-	if (panel) {
-		return { type: 'toggle-panel', panel };
+	const entry = resolveDestinationShortcut(context.key, openContext);
+	if (entry) {
+		if (entry.destination === 'build') {
+			return context.activeMapView === 'world' ? null : { type: 'toggle-build' };
+		}
+		if (entry.destination === 'menu') return null;
+		return { type: 'toggle-destination', destination: entry.destination, tab: entry.tab };
 	}
 
-	if (key === 'b') {
-		return context.activeMapView === 'world' ? null : { type: 'toggle-build' };
-	}
-
-	// Space is a simulation control, not view navigation, so keep it available
-	// while a soft panel is open. Native controls still own Space via the guard above.
+	// Space is a simulation control, not panel navigation, so it works while a
+	// drawer or tray is open. Native controls still own Space via the guard above.
 	if (key === ' ') {
 		return context.hasGame ? { type: 'toggle-pause' } : null;
-	}
-
-	// View navigation is suppressed while a soft menu (build / panel) is open.
-	if (context.isMenuOpen) {
-		return null;
 	}
 
 	switch (key) {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { I18nBundle } from '$lib/i18n';
+	import GameModal from '$lib/components/game/GameModal.svelte';
 	import FinancePurchaseReviewDialog from '$lib/components/game/FinancePurchaseReviewDialog.svelte';
 	import type { FinancePurchaseReviewState } from './financePurchaseReview';
 
@@ -35,14 +36,22 @@
 <svelte:window onkeydowncapture={handleKeydownCapture} />
 
 {#if review.purchase}
-	<FinancePurchaseReviewDialog
-		purchase={review.purchase}
-		{cash}
-		feedback={review.feedback}
-		confirmationPending={review.confirmationPending}
-		{i18n}
-		{formatApr}
-		{onConfirm}
-		onCancel={cancelReview}
-	/>
+	<GameModal
+		title={i18n.t('financePanel.financedPurchase.review')}
+		closeLabel={i18n.t('financePanel.ui.dismissReview')}
+		onClose={cancelReview}
+		dismissOnBackdrop={!review.confirmationPending}
+		variant="wide"
+	>
+		<FinancePurchaseReviewDialog
+			purchase={review.purchase}
+			{cash}
+			feedback={review.feedback}
+			confirmationPending={review.confirmationPending}
+			{i18n}
+			{formatApr}
+			{onConfirm}
+			onCancel={cancelReview}
+		/>
+	</GameModal>
 {/if}

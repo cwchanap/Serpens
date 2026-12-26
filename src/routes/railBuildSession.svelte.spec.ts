@@ -111,12 +111,12 @@ function mountedConstruction(fixture: RailFixture, commands: ConstructionUiComma
 		onSelectPlacementTile: () => {},
 		onClearSelections: () => {},
 		onFoundingPause: () => {},
-		onMenuOpen: () => {}
+		onMenuOpen: () => {},
+		onStartPlacement: () => {}
 	});
 	render(ConstructionControls, {
 		ui,
 		i18n: createI18n('en'),
-		cash: fixture.game.cash,
 		view: 'industry',
 		guidanceVisible: false,
 		onOpenAdvisor: () => {}

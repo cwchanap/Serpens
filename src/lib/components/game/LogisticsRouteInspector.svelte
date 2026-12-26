@@ -9,10 +9,9 @@
 		route: RouteOperationalSummary;
 		i18n: I18nBundle;
 		onManageRoute: (routeId: string) => void;
-		onClose: () => void;
 	}
 
-	let { route, i18n, onManageRoute, onClose }: Props = $props();
+	let { route, i18n, onManageRoute }: Props = $props();
 
 	const originName = $derived(i18n.labels.worldCity(route.route.originCityId).name);
 	const destinationName = $derived(i18n.labels.worldCity(route.route.destinationCityId).name);
@@ -46,13 +45,6 @@
 	aria-label={i18n.t('logisticsRouteInspector.ariaLabel')}
 	{@attach blockMapInteraction}
 >
-	<button
-		type="button"
-		class="close"
-		aria-label={i18n.t('logisticsRouteInspector.close')}
-		onclick={onClose}>×</button
-	>
-
 	<div class="heading">
 		<div>
 			<p>{i18n.t('logisticsRouteInspector.eyebrow')}</p>
@@ -266,26 +258,6 @@
 			inset 0 0 0 2px var(--paper-100),
 			inset 0 0 0 3px var(--brass-500),
 			var(--shadow-paper);
-	}
-
-	.close {
-		position: absolute;
-		top: 0.7rem;
-		right: 0.7rem;
-		width: 1.9rem;
-		height: 1.9rem;
-		padding: 0;
-		border: 1px solid var(--ink-700);
-		border-radius: 999px;
-		background: var(--paper-50);
-		color: var(--ink-700);
-		font-family: var(--font-ui);
-		font-weight: 700;
-		text-align: center;
-	}
-
-	.close:hover {
-		background: var(--paper-200);
 	}
 
 	.heading {

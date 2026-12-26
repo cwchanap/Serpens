@@ -36,13 +36,8 @@ function buildMenuProps(overrides: Record<string, unknown> = {}) {
 		industryLockedReason: null,
 		onChooseRetail: vi.fn(),
 		onChooseIndustry: vi.fn(),
-		onClose: vi.fn(),
 		...overrides
 	};
-}
-
-async function waitForFocusEffect(): Promise<void> {
-	await new Promise((resolve) => window.requestAnimationFrame(resolve));
 }
 
 function pressKey(key: string, init: KeyboardEventInit = {}): void {
@@ -59,7 +54,7 @@ function pressKey(key: string, init: KeyboardEventInit = {}): void {
 }
 
 function getBuildMenuDialog(): HTMLElement {
-	return document.querySelector<HTMLElement>('[role="dialog"][aria-label="Build menu"]')!;
+	return document.querySelector<HTMLElement>('.build-menu')!;
 }
 
 describe('BuildMenu', () => {
@@ -69,7 +64,7 @@ describe('BuildMenu', () => {
 
 		render(BuildMenu, buildMenuProps({ onChooseRetail }));
 
-		await expect.element(page.getByRole('dialog', { name: /build menu/i })).toBeVisible();
+		await expect.element(page.getByRole('group', { name: /build menu/i })).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: /build retail/i })).toBeVisible();
 		await expect
 			.element(page.getByRole('button', { name: /^build convenience store\b/i }))
@@ -98,35 +93,6 @@ describe('BuildMenu', () => {
 		await expect.element(page.getByText(/Operating cost \$204\/day/)).toBeVisible();
 	});
 
-	it('focuses the modal controls, traps Tab, and closes on Escape', async () => {
-		expect.assertions(4);
-		const onClose = vi.fn();
-
-		render(BuildMenu, buildMenuProps({ onClose }));
-
-		await waitForFocusEffect();
-
-		const dialog = getBuildMenuDialog();
-		const closeButton = dialog.querySelector<HTMLButtonElement>('button.close')!;
-		const buildButtons = Array.from(
-			dialog.querySelectorAll<HTMLButtonElement>('button.build-option')
-		);
-		const lastBuildButton = buildButtons.at(-1)!;
-
-		expect(document.activeElement).toBe(closeButton);
-
-		lastBuildButton.focus();
-		pressKey('Tab');
-		expect(document.activeElement).toBe(closeButton);
-
-		closeButton.focus();
-		pressKey('Tab', { shiftKey: true });
-		expect(document.activeElement).toBe(lastBuildButton);
-
-		pressKey('Escape');
-		expect(onClose).toHaveBeenCalledTimes(1);
-	});
-
 	it('renders industry buildings and filters them by product chain search', async () => {
 		expect.assertions(7);
 		const onChooseIndustry = vi.fn();
@@ -148,10 +114,9 @@ describe('BuildMenu', () => {
 	});
 
 	it('dismisses the product filter popover with the close button and Escape', async () => {
-		expect.assertions(5);
-		const onClose = vi.fn();
+		expect.assertions(4);
 
-		render(BuildMenu, buildMenuProps({ activeMapView: 'industry', onClose }));
+		render(BuildMenu, buildMenuProps({ activeMapView: 'industry' }));
 
 		await page.getByRole('button', { name: /filter: all products/i }).click();
 		const filterPopover = page.getByRole('dialog', { name: /product chain filter/i });
@@ -165,7 +130,26 @@ describe('BuildMenu', () => {
 		pressKey('Escape');
 
 		await expect.element(filterPopover).not.toBeInTheDocument();
-		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('returns focus to the filter trigger after Escape from the search input', async () => {
+		expect.assertions(4);
+
+		render(BuildMenu, buildMenuProps({ activeMapView: 'industry' }));
+
+		const trigger = page.getByRole('button', { name: /filter: all products/i });
+		await trigger.click();
+		const search = page.getByLabelText(/search products/i);
+		await search.click();
+		await search.fill('gift');
+		expect(document.activeElement).toBe(search.element());
+
+		const filterPopover = page.getByRole('dialog', { name: /product chain filter/i });
+		await expect.element(filterPopover).toBeVisible();
+		pressKey('Escape');
+
+		await expect.element(filterPopover).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(document.activeElement).toBe(trigger.element()));
 	});
 
 	it('shows the reference catalog first and keeps the remaining industry buildings', async () => {
@@ -369,59 +353,6 @@ describe('BuildMenu', () => {
 		await page.getByRole('button', { name: /filter: gifts/i }).click();
 		await page.getByRole('button', { name: /all products/i }).click();
 		await expect.element(page.getByRole('button', { name: /filter: all products/i })).toBeVisible();
-	});
-
-	it('traps focus to the last element when shift-tabbing from outside the dialog', async () => {
-		expect.assertions(1);
-
-		render(BuildMenu, buildMenuProps());
-
-		await waitForFocusEffect();
-
-		const dialog = getBuildMenuDialog();
-		const buildButtons = Array.from(
-			dialog.querySelectorAll<HTMLButtonElement>('button.build-option')
-		);
-		const lastBuildButton = buildButtons.at(-1)!;
-
-		// Focus an element outside the dialog, then shift-tab to wrap to the last element.
-		document.body.focus();
-		pressKey('Tab', { shiftKey: true });
-
-		expect(document.activeElement).toBe(lastBuildButton);
-	});
-
-	it('ignores non-Tab and non-Escape keys in the dialog keydown handler', async () => {
-		expect.assertions(1);
-		const onClose = vi.fn();
-
-		render(BuildMenu, buildMenuProps({ onClose }));
-
-		await waitForFocusEffect();
-		pressKey('a');
-		pressKey('Enter');
-		expect(onClose).not.toHaveBeenCalled();
-	});
-
-	it('does not wrap focus when tabbing forward from a non-last focusable element', async () => {
-		expect.assertions(1);
-
-		render(BuildMenu, buildMenuProps());
-
-		await waitForFocusEffect();
-
-		const dialog = getBuildMenuDialog();
-		const buildButtons = Array.from(
-			dialog.querySelectorAll<HTMLButtonElement>('button.build-option')
-		);
-		const firstBuildButton = buildButtons[0]!;
-
-		firstBuildButton.focus();
-		pressKey('Tab');
-
-		// Tab from a non-last element does not wrap; focus stays put because the
-		// synthetic event does not trigger native focus movement.
-		expect(document.activeElement).toBe(firstBuildButton);
 	});
 
 	it('reconciles retail option list when rerendered with changed data for the same archetype ids', async () => {

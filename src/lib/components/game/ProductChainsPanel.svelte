@@ -26,7 +26,6 @@
 		i18n: I18nBundle;
 		onPlanProduct?: (productId: ProductId) => void;
 		plannerProductIds?: readonly ProductId[];
-		onClose?: () => void;
 	}
 
 	type ChainMode = 'store-categories' | 'warehouse-flow';
@@ -36,7 +35,7 @@
 		nodeId: string | null;
 	}
 
-	let { game, i18n, onPlanProduct = () => {}, plannerProductIds = [], onClose }: Props = $props();
+	let { game, i18n, onPlanProduct = () => {}, plannerProductIds = [] }: Props = $props();
 
 	let mode = $state<ChainMode>('store-categories');
 	let fullChain = $state(false);
@@ -275,17 +274,6 @@
 				>{i18n.t('productChainsPanel.advisor')}
 			</button>
 		{/if}
-
-		{#if onClose}
-			<button
-				type="button"
-				class="close-chain btn-danger"
-				aria-label={i18n.t('route.controlTower.closePanel', {
-					panel: i18n.t('productChainsPanel.ariaLabel')
-				})}
-				onclick={onClose}>×</button
-			>
-		{/if}
 	</div>
 
 	<div class="category-toolbar">
@@ -464,12 +452,6 @@
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
-	.close-chain {
-		flex: 0 0 40px;
-		height: 40px;
-		padding: 0;
-		font-size: 24px;
-	}
 	.category-toolbar {
 		display: flex;
 		align-items: center;
@@ -551,12 +533,12 @@
 		color: var(--ink-500);
 		font: 14px/1.45 var(--font-body);
 	}
-	@media (max-width: 1000px) {
+	@container shell (max-width: 1000px) {
 		.category-toolbar {
 			flex-wrap: wrap;
 		}
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.chain-layout {
 			grid-template-columns: minmax(0, 1fr);
 		}

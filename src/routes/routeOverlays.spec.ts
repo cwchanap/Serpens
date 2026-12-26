@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { resolveShortcutAction } from '$lib/game/keyboardShortcuts';
 import {
-	resolveEscapeTarget,
+	OVERLAY_SURFACE,
+	SURFACE_POLICY,
 	selectOverlayGates,
+	resolveEscapeTarget,
 	type EscapeResolution,
+	type ModalOverlayId,
 	type OverlayId,
 	type OverlaySnapshot
 } from './routeOverlays';
@@ -20,58 +22,98 @@ function snapshot(overrides: Partial<OverlaySnapshot> = {}): OverlaySnapshot {
 	};
 }
 
-const gates: [OverlayId, boolean, boolean, boolean][] = [
-	['finance-review', true, true, false],
-	['save-panel', true, true, false],
-	['scenario-catalog', true, true, false],
-	['scenario-results', true, true, false],
-	['cheat-sheet', true, true, false],
-	['supply-advisor', true, true, false],
-	['store-detail', true, true, false],
-	['build-menu', true, false, false],
-	['game-menu', true, true, false],
-	['alerts-menu', false, true, false],
-	['management-panel', true, false, false]
+const MODAL_OVERLAYS: ModalOverlayId[] = [
+	'finance-review',
+	'save-panel',
+	'scenario-catalog',
+	'scenario-results',
+	'cheat-sheet',
+	'game-menu',
+	'goals',
+	'events'
 ];
 
+const DOCK_OVERLAYS: OverlayId[] = ['management-panel', 'build-menu', 'store-detail'];
+
+describe('surface policy', () => {
+	it('matches the design table for modal, placement, dock and world surfaces', () => {
+		expect(SURFACE_POLICY).toEqual({
+			modal: { stopsTime: true, pausesMap: true, blocksShortcuts: true },
+			placement: { stopsTime: true, pausesMap: false, blocksShortcuts: true },
+			dock: { stopsTime: false, pausesMap: false, blocksShortcuts: false },
+			world: { stopsTime: false, pausesMap: false, blocksShortcuts: false }
+		});
+	});
+
+	it('classifies every overlay as modal or dock', () => {
+		expect(OVERLAY_SURFACE).toEqual({
+			'finance-review': 'modal',
+			'save-panel': 'modal',
+			'scenario-catalog': 'modal',
+			'scenario-results': 'modal',
+			'cheat-sheet': 'modal',
+			'game-menu': 'modal',
+			goals: 'modal',
+			events: 'modal',
+			'management-panel': 'dock',
+			'build-menu': 'dock',
+			'store-detail': 'dock'
+		});
+	});
+});
+
 describe('selectOverlayGates', () => {
-	it('leaves an unobstructed map and shortcuts running', () => {
+	it('leaves an unobstructed map, time and shortcuts running', () => {
 		expect(selectOverlayGates(snapshot())).toEqual({
 			isMapPaused: false,
-			hasBlockingOverlay: false,
+			stopsTime: false,
+			blocksShortcuts: false,
 			railKeyboardEnabled: true
 		});
 	});
 
-	it.each(gates)('%s preserves its distinct gate membership', (overlay, map, shortcuts, rail) => {
-		expect(selectOverlayGates(snapshot({ openOverlays: new Set([overlay]) }))).toEqual({
-			isMapPaused: map,
-			hasBlockingOverlay: shortcuts,
-			railKeyboardEnabled: rail
-		});
-	});
-
-	it.each(gates)(
-		'placement keeps rendering through %s without enabling shortcuts or rail Escape',
+	it.each(MODAL_OVERLAYS)(
+		'%s stops time, pauses the map, blocks shortcuts and gates rail keys',
 		(overlay) => {
-			expect(
-				selectOverlayGates(
-					snapshot({
-						openOverlays: new Set([overlay]),
-						isPlacementActive: true
-					})
-				)
-			).toEqual({ isMapPaused: false, hasBlockingOverlay: true, railKeyboardEnabled: false });
+			expect(selectOverlayGates(snapshot({ openOverlays: new Set([overlay]) }))).toEqual({
+				isMapPaused: true,
+				stopsTime: true,
+				blocksShortcuts: true,
+				railKeyboardEnabled: false
+			});
 		}
 	);
 
-	it('placement alone blocks shortcuts but leaves the canvas keyboard enabled', () => {
+	it.each(DOCK_OVERLAYS)('%s keeps time, the map and shortcuts running', (overlay) => {
+		expect(selectOverlayGates(snapshot({ openOverlays: new Set([overlay]) }))).toEqual({
+			isMapPaused: false,
+			stopsTime: false,
+			blocksShortcuts: false,
+			railKeyboardEnabled: true
+		});
+	});
+
+	it('placement stops time and blocks shortcuts without pausing the map or rail keys', () => {
 		expect(
 			selectOverlayGates(snapshot({ isPlacementActive: true, isRailBuildActive: true }))
 		).toEqual({
 			isMapPaused: false,
-			hasBlockingOverlay: true,
+			stopsTime: true,
+			blocksShortcuts: true,
 			railKeyboardEnabled: true
+		});
+	});
+
+	it('a modal over placement still pauses the map and disables rail keys', () => {
+		expect(
+			selectOverlayGates(
+				snapshot({ openOverlays: new Set(['save-panel']), isPlacementActive: true })
+			)
+		).toEqual({
+			isMapPaused: true,
+			stopsTime: true,
+			blocksShortcuts: true,
+			railKeyboardEnabled: false
 		});
 	});
 
@@ -82,7 +124,8 @@ describe('selectOverlayGates', () => {
 		});
 		expect(selectOverlayGates(pending)).toEqual({
 			isMapPaused: false,
-			hasBlockingOverlay: true,
+			stopsTime: true,
+			blocksShortcuts: true,
 			railKeyboardEnabled: false
 		});
 		expect(
@@ -92,21 +135,16 @@ describe('selectOverlayGates', () => {
 		expect(resolveEscapeTarget(pending)).toEqual({ type: 'external-owned', owner: 'dialog' });
 	});
 
-	it('management keeps the soft isMenuOpen shortcut path instead of blocking all keys', () => {
-		const context = {
-			...selectOverlayGates(snapshot({ openOverlays: new Set(['management-panel']) })),
-			isMenuOpen: true,
-			isTypingTarget: false,
-			isInteractiveTarget: false,
-			hasModifier: false,
-			activeMapView: 'industry' as const,
-			hasGame: true
-		};
-		expect(resolveShortcutAction({ ...context, key: 'h' })).toEqual({
-			type: 'toggle-panel',
-			panel: 'staff'
+	it('a drawer or tray keeps shortcuts and time moving', () => {
+		const gates = selectOverlayGates(
+			snapshot({ openOverlays: new Set(['management-panel', 'build-menu', 'store-detail']) })
+		);
+		expect(gates).toEqual({
+			isMapPaused: false,
+			stopsTime: false,
+			blocksShortcuts: false,
+			railKeyboardEnabled: true
 		});
-		expect(resolveShortcutAction({ ...context, key: '1' })).toBeNull();
 	});
 });
 
@@ -121,21 +159,18 @@ describe('resolveEscapeTarget', () => {
 		}
 	);
 
-	const ordered: OverlayId[] = [
-		'save-panel',
-		'cheat-sheet',
-		'supply-advisor',
-		'store-detail',
-		'build-menu',
-		'game-menu',
-		'alerts-menu'
-	];
-	it.each(ordered)('%s closes before rail, placement, management and selections', (overlay) => {
-		const remaining = ordered.slice(ordered.indexOf(overlay));
+	const modalOrder = ['save-panel', 'cheat-sheet', 'game-menu', 'goals', 'events'] as const;
+	it.each(modalOrder)('%s closes before rail, placement, docks and selections', (overlay) => {
+		const remaining = modalOrder.slice(modalOrder.indexOf(overlay));
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set([...remaining, 'management-panel']),
+					openOverlays: new Set<OverlayId>([
+						...remaining,
+						'management-panel',
+						'build-menu',
+						'store-detail'
+					]),
 					isRailBuildActive: true,
 					isPlacementActive: true,
 					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
@@ -144,11 +179,11 @@ describe('resolveEscapeTarget', () => {
 		).toEqual({ type: 'close-overlay', overlay });
 	});
 
-	it('active rail leaves cancellation to the canvas before placement or management', () => {
+	it('active rail leaves cancellation to the canvas before placement, docks or selection', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set(['management-panel']),
+					openOverlays: new Set<OverlayId>(['management-panel']),
 					isPlacementActive: true,
 					isRailBuildActive: true
 				})
@@ -160,7 +195,7 @@ describe('resolveEscapeTarget', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set(['finance-review', 'save-panel', 'alerts-menu']),
+					openOverlays: new Set<OverlayId>(['finance-review', 'save-panel', 'game-menu']),
 					isRailBuildActive: true,
 					isPlacementActive: true
 				})
@@ -168,11 +203,11 @@ describe('resolveEscapeTarget', () => {
 		).toEqual({ type: 'external-owned', owner: 'dialog' });
 	});
 
-	it('cancels non-rail placement before closing management or clearing selections', () => {
+	it('cancels placement before closing a drawer/tray or clearing selections', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set(['management-panel']),
+					openOverlays: new Set<OverlayId>(['management-panel', 'build-menu']),
 					isPlacementActive: true,
 					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
 				})
@@ -180,15 +215,36 @@ describe('resolveEscapeTarget', () => {
 		).toEqual({ type: 'cancel-placement' });
 	});
 
-	it('closes management before clearing selections', () => {
+	it('closes build-menu before management-panel, then store detail, then selections', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set(['management-panel']),
+					openOverlays: new Set<OverlayId>(['management-panel', 'build-menu', 'store-detail']),
+					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
+				})
+			)
+		).toEqual({ type: 'close-overlay', overlay: 'build-menu' });
+		expect(
+			resolveEscapeTarget(
+				snapshot({
+					openOverlays: new Set<OverlayId>(['management-panel', 'store-detail']),
 					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
 				})
 			)
 		).toEqual({ type: 'close-overlay', overlay: 'management-panel' });
+		expect(
+			resolveEscapeTarget(
+				snapshot({
+					openOverlays: new Set<OverlayId>(['store-detail']),
+					selected: {
+						worldCity: false,
+						retailTile: true,
+						industryTile: false,
+						logisticsRoute: false
+					}
+				})
+			)
+		).toEqual({ type: 'close-overlay', overlay: 'store-detail' });
 	});
 
 	it.each<[OverlaySnapshot['selected'], EscapeResolution]>([
@@ -212,12 +268,12 @@ describe('resolveEscapeTarget', () => {
 		expect(resolveEscapeTarget(snapshot({ selected, allowMenuFallback: false }))).toEqual(expected);
 	});
 
-	it('opens the hamburger only when fallback is allowed and nothing else owns Escape', () => {
+	it('opens the menu only when fallback is allowed and nothing else owns Escape', () => {
 		expect(resolveEscapeTarget(snapshot())).toEqual({ type: 'open-game-menu' });
 		expect(resolveEscapeTarget(snapshot({ allowMenuFallback: false }))).toEqual({ type: 'none' });
 		expect(
 			resolveEscapeTarget(
-				snapshot({ openOverlays: new Set(['game-menu']), allowMenuFallback: false })
+				snapshot({ openOverlays: new Set<OverlayId>(['game-menu']), allowMenuFallback: false })
 			)
 		).toEqual({ type: 'close-overlay', overlay: 'game-menu' });
 	});

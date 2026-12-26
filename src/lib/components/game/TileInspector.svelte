@@ -38,8 +38,6 @@
 		i18n: I18nBundle;
 		onUpgradeStore?: (storeId: string) => Promise<GameRouteCommitResult | null>;
 		onOpenDetails: (productId: ProductId | null) => void;
-		onClose: () => void;
-		onClickFeedback?: () => void;
 		canUpgradeStore?: boolean;
 		disabledReason?: string | null;
 	}
@@ -52,8 +50,6 @@
 		i18n,
 		onUpgradeStore = async () => null,
 		onOpenDetails,
-		onClose,
-		onClickFeedback = () => {},
 		canUpgradeStore: upgradeAllowed = true,
 		disabledReason = null
 	}: Props = $props();
@@ -237,11 +233,6 @@
 		}
 	}
 
-	function closeInspector(): void {
-		onClickFeedback();
-		onClose();
-	}
-
 	function stopMapInteraction(event: Event): void {
 		event.stopPropagation();
 	}
@@ -267,12 +258,6 @@
 	{@attach blockMapInteraction}
 >
 	<div class="dossier paper">
-		<button
-			type="button"
-			class="close"
-			aria-label={i18n.t('tileInspector.close')}
-			onclick={closeInspector}>×</button
-		>
 		{#if store && tile}
 			<header class="store-heading">
 				{#if storeArt}<img
@@ -566,19 +551,6 @@
 		padding: 14px;
 		display: grid;
 		gap: 12px;
-	}
-	.close {
-		position: absolute;
-		right: 6px;
-		top: 4px;
-		z-index: 2;
-		width: 20px;
-		height: 20px;
-		padding: 0 !important;
-		border: 0 !important;
-		background: transparent !important;
-		font-size: 12px !important;
-		color: var(--ink-500) !important;
 	}
 	.store-heading {
 		display: flex;

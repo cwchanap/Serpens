@@ -13,7 +13,7 @@ import type {
 	LoanTermDays,
 	WorldCityId
 } from '$lib/game/types';
-import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
+import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import type {
 	InventoryBuffer,
@@ -55,7 +55,8 @@ export interface GameLabelLookup {
 	scoreKey(key: ScoreKey | string): string;
 	worldCity(id: WorldCityId | string): NamedLabel;
 	mapView(id: MapViewId | string): string;
-	managementPanel(id: ManagementPanelId | string): string;
+	destination(id: GameDestinationId | string): string;
+	tab(id: GameTabId | string): string;
 	loanPurpose(id: LoanPurpose | string): string;
 	loanStatus(id: LoanStatus | string): string;
 	loanTerm(days: LoanTermDays | number): string;
@@ -131,8 +132,11 @@ export function createGameLabelLookup(t: Translator): GameLabelLookup {
 		mapView(id) {
 			return labelOrFallback(t, `game.mapViews.${id}`, id);
 		},
-		managementPanel(id) {
-			return labelOrFallback(t, `game.managementPanels.${id}`, id);
+		destination(id) {
+			return labelOrFallback(t, `game.destinations.${id}`, id);
+		},
+		tab(id) {
+			return labelOrFallback(t, `game.tabs.${id}`, id);
 		},
 		loanPurpose(id) {
 			return labelOrFallback(t, `game.loanPurposes.${id}`, id);

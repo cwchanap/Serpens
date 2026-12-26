@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { flushSync } from 'svelte';
 import { page } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -14,6 +15,17 @@ import ManagementPanelHost from './ManagementPanelHost.svelte';
 import { createSaveUi, type SaveUiCommands } from './saveUi.svelte';
 import SavePanelHost from './SavePanelHost.svelte';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('./saveUi.svelte', { spy: true });
@@ -190,7 +202,7 @@ it('opening saves hides management without its stronger close cleanup', async ()
 		expect(panel.ui.focusedLogisticsRouteId).toBe('retained-route');
 		flushSync(() => ui.open());
 		await expect.element(page.getByRole('dialog', { name: /saves/i })).toBeVisible();
-		await expect.element(page.getByRole('dialog', { name: /management/i })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('dialog', { name: /supply/i })).not.toBeInTheDocument();
 		// The owner keeps the logistics focus even while the host is hidden.
 		expect(panel.ui.focusedLogisticsRouteId).toBe('retained-route');
 		expect(onLoaded).not.toHaveBeenCalled();

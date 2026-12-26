@@ -1,6 +1,6 @@
 <script lang="ts">
 	import BuildMenu from '$lib/components/game/BuildMenu.svelte';
-	import FinancePurchaseReviewHost from './FinancePurchaseReviewHost.svelte';
+	import GameTray from '$lib/components/game/GameTray.svelte';
 	import type { ProductId } from '$lib/game/types';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 	import type { I18nBundle } from '$lib/i18n';
@@ -9,14 +9,13 @@
 	interface Props {
 		ui: ReturnType<typeof createConstructionUi>;
 		i18n: I18nBundle;
-		cash: number;
 		view: MapViewId;
 		/** True while the guidance card owns the bottom strip: the plaque slots above it. */
 		guidanceVisible: boolean;
 		onOpenAdvisor(productId?: ProductId): void;
 	}
 
-	let { ui, i18n, cash, view, guidanceVisible, onOpenAdvisor }: Props = $props();
+	let { ui, i18n, view, guidanceVisible, onOpenAdvisor }: Props = $props();
 </script>
 
 {#if ui.isPlacementModeActive}
@@ -32,35 +31,33 @@
 		</button>
 	</div>
 {/if}
-<FinancePurchaseReviewHost
-	review={ui.purchaseReview}
-	{cash}
-	{i18n}
-	formatApr={i18n.format.apr}
-	onConfirm={ui.confirmReview}
-	onDismiss={ui.closeReview}
-/>
 {#if ui.isMenuOpen && view !== 'world'}
-	<BuildMenu
-		activeMapView={view === 'industry' ? 'industry' : 'retail'}
-		{i18n}
-		retailOptions={ui.retailBuildOptions}
-		industryOptions={ui.industrialBuildOptions}
-		industryLockedReason={ui.industryLockedReason}
-		availableMaterialIds={ui.availableMaterialIds}
-		storeProductIds={ui.storeProductIds}
-		canOpenStore={ui.canOpenStore}
-		canFinanceRetailStore={ui.canFinanceRetailStore}
-		canBuildIndustrialBuilding={ui.canBuildIndustrialBuilding}
-		canFinanceIndustrialBuilding={ui.canFinanceIndustrialBuilding}
-		allowedRetailArchetypeIds={ui.allowedRetailArchetypeIds}
-		allowedIndustryBuildingTypeIds={ui.allowedIndustryBuildingTypeIds}
-		disabledReason={ui.menuDisabledReason}
-		onChooseRetail={ui.armRetail}
-		onChooseIndustry={ui.armIndustry}
-		{onOpenAdvisor}
+	<GameTray
+		title={i18n.t('buildMenu.dialog')}
+		closeLabel={i18n.t('buildMenu.close')}
 		onClose={ui.closeMenu}
-	/>
+		variant="wide"
+	>
+		<BuildMenu
+			activeMapView={view === 'industry' ? 'industry' : 'retail'}
+			{i18n}
+			retailOptions={ui.retailBuildOptions}
+			industryOptions={ui.industrialBuildOptions}
+			industryLockedReason={ui.industryLockedReason}
+			availableMaterialIds={ui.availableMaterialIds}
+			storeProductIds={ui.storeProductIds}
+			canOpenStore={ui.canOpenStore}
+			canFinanceRetailStore={ui.canFinanceRetailStore}
+			canBuildIndustrialBuilding={ui.canBuildIndustrialBuilding}
+			canFinanceIndustrialBuilding={ui.canFinanceIndustrialBuilding}
+			allowedRetailArchetypeIds={ui.allowedRetailArchetypeIds}
+			allowedIndustryBuildingTypeIds={ui.allowedIndustryBuildingTypeIds}
+			disabledReason={ui.menuDisabledReason}
+			onChooseRetail={ui.armRetail}
+			onChooseIndustry={ui.armIndustry}
+			{onOpenAdvisor}
+		/>
+	</GameTray>
 {/if}
 
 <style>
