@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Run via `bun run <script>` (or `npm run` — both work):
 
-- `dev` — Vite dev server (port 5544).
+- `dev` — Vite dev server (port 5544). Needs the game assets, see "Game assets (DVC)".
 - `build` / `preview` — production build / preview server (port 4173, used by Playwright).
 - `check` — `svelte-kit sync && svelte-check` for type/diagnostics.
 - `lint` — `prettier --check . && eslint .`. `format` writes Prettier fixes.
@@ -29,6 +29,19 @@ Run via `bun run <script>` (or `npm run` — both work):
 - `tauri:dev` / `tauri:build` — desktop app via `src-tauri/`. Tauri's `beforeDevCommand` invokes `bun run dev`.
 
 `vite.config.ts` enforces `expect: { requireAssertions: true }` — every Vitest test must contain an `expect`.
+
+## Game assets (DVC)
+
+Everything under `static/assets/game/` is stored in a private Google Drive folder through DVC, not in Git. Git keeps one `.dvc` pointer per folder (`audio`, `events`, `industry`, `products`, `rail`, `shops`, `staff`, `terrain`, `ui`, `world`). UI fonts and app icons stay in Git.
+
+- **Install once**, with Python 3.12: `python3.12 -m venv .venv-dvc && .venv-dvc/bin/pip install --require-hashes -r requirements-dvc.txt`, then activate it or call `.venv-dvc/bin/dvc`.
+- **Sign in once.** Credentials go in `.dvc/config.local` or the environment and are never committed.
+  - To pull and push as yourself: set `gdrive_client_id` and `gdrive_client_secret` of your own Google OAuth client with `dvc remote modify --local gdrive_storage <option> <value>`. The first pull opens a browser.
+  - To only pull (CI, cloud agents): put the Viewer service account's JSON key in `GDRIVE_CREDENTIALS_DATA` and run `dvc remote modify --local gdrive_storage gdrive_use_service_account true`.
+- **Get the files**: `dvc pull -j 4` after a clone, and after any Git pull or branch switch that changes a `.dvc` file.
+- **Change art or audio**: edit the files, `dvc add static/assets/game/<folder>`, `dvc push -j 4`, then commit the pointer. Push to DVC before you push to Git, or CI cannot find the files.
+- `bun run assets:check` compares the files with the pointers without DVC or network access. `dev` and `build` run it first, and the pre-commit hook runs it so edited art is not left out of a commit.
+- CI restores the files with `.github/actions/restore-assets`, from the Actions cache or from Drive with the `GDRIVE_CREDENTIALS_DATA` repository secret.
 
 ## Architecture
 

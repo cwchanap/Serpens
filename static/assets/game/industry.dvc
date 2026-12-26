@@ -1,0 +1,6 @@
+outs:
+- md5: 51eebc8ec8b381e561d635f3abbd6f8c.dir
+  size: 1178029
+  nfiles: 67
+  hash: md5
+  path: industry

@@ -1,0 +1,6 @@
+outs:
+- md5: 24d9a78fb9bcdc0f08812dc36155c5c2.dir
+  size: 3050661
+  nfiles: 5
+  hash: md5
+  path: events

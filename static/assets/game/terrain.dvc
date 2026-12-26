@@ -1,0 +1,6 @@
+outs:
+- md5: 80cad0c0884ab529f6d9bb24b08ee59e.dir
+  size: 457371
+  nfiles: 42
+  hash: md5
+  path: terrain

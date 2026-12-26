@@ -1,0 +1,3 @@
+# macOS/Windows folder junk must not change an asset folder hash
+.DS_Store
+Thumbs.db
