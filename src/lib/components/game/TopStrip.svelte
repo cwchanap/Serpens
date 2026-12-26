@@ -64,7 +64,16 @@
 		'post-tier4-profitable-operating-month': 'coin'
 	};
 
-	const compact = $derived((innerWidth.current ?? 1440) <= 600);
+	// Matches the compact TopStrip CSS breakpoint (≤900px): between 601 and
+	// 900px the desktop three-region strip's centred goal strip and city block
+	// do not fit side by side, so the medallion opens the map switch popover.
+	const viewportWidth = $derived(innerWidth.current ?? 1440);
+	const compact = $derived(viewportWidth <= 900);
+	// Every compact strip (phones and intermediate widths) switches large
+	// monetary readouts to compact notation so cash, goals and gear fit
+	// without overlapping; the full amount stays in the accessible text.
+	const compactLargeCash = $derived(viewportWidth <= 900);
+	const LARGE_CASH_THRESHOLD = 1_000_000;
 	let mapSwitchOpen = $state(false);
 
 	const dismissMapSwitchOnOutsidePointer: Attachment<HTMLElement> = (node) => {
@@ -147,9 +156,29 @@
 				notation: 'compact',
 				maximumFractionDigits: 1
 			}),
+			signedCurrency: new Intl.NumberFormat(locale, {
+				style: 'currency',
+				currency: 'USD',
+				currencyDisplay: 'narrowSymbol',
+				notation: 'compact',
+				signDisplay: 'exceptZero',
+				maximumFractionDigits: 1
+			}),
 			percent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
 		};
 	});
+
+	function cashReadout(value: number): string {
+		return compactLargeCash && Math.abs(value) >= LARGE_CASH_THRESHOLD
+			? compactFormats.currency.format(value)
+			: i18n.format.currency(value);
+	}
+
+	function cashChangeReadout(value: number): string {
+		return compactLargeCash && Math.abs(value) >= LARGE_CASH_THRESHOLD
+			? compactFormats.signedCurrency.format(value)
+			: i18n.format.signedCurrency(value);
+	}
 
 	function formatGoalValueCompact(evidence: ObjectiveEvidence, value: number): string {
 		switch (METRIC_REGISTRY[evidence.metric].format) {
@@ -189,7 +218,7 @@
 </script>
 
 <header
-	class="top-strip"
+	class={['top-strip', { 'map-switch-open': compact && mapSwitchOpen }]}
 	aria-label={i18n.t('topBar.statusBar')}
 	data-frame-part="top-strip"
 	{@attach compact && mapSwitchOpen && dismissMapSwitchOnOutsidePointer}
@@ -280,8 +309,12 @@
 		{#if game}
 			<div class="cash-group">
 				<HudIcon name="coin" />
-				<span class="cash-value" aria-label={i18n.t('topBar.cash')} data-testid="cash-readout"
-					>{i18n.format.currency(game.cash)}</span
+				<span class="sr-only">{i18n.t('topBar.cash')}: {i18n.format.currency(game.cash)}</span>
+				<span
+					class="cash-value"
+					aria-hidden="true"
+					title={i18n.format.currency(game.cash)}
+					data-testid="cash-readout">{cashReadout(game.cash)}</span
 				>
 				{#if lastReport}
 					<span
@@ -292,17 +325,20 @@
 								negative: lastReport.netCashChange < 0
 							}
 						]}
-						aria-label={i18n.t('frame.cash.change', {
-							change: i18n.format.signedCurrency(lastReport.netCashChange)
-						})}
+						title={i18n.format.signedCurrency(lastReport.netCashChange)}
 					>
 						{#if lastReport.netCashChange > 0}
 							<HudIcon name="up" />
 						{:else if lastReport.netCashChange < 0}
 							<HudIcon name="down" />
 						{/if}
+						<span class="sr-only"
+							>{i18n.t('frame.cash.change', {
+								change: i18n.format.signedCurrency(lastReport.netCashChange)
+							})}</span
+						>
 						<span class="cash-change-value" aria-hidden="true"
-							>{i18n.format.signedCurrency(lastReport.netCashChange)}</span
+							>{cashChangeReadout(lastReport.netCashChange)}</span
 						>
 					</span>
 				{/if}
@@ -348,6 +384,12 @@
 		pointer-events: auto;
 	}
 
+	/* The open compact map switch must sit above non-modal shells (40) and
+	   below modals (60), so map switching stays clickable over a drawer/tray. */
+	.top-strip.map-switch-open {
+		z-index: 50;
+	}
+
 	.city-block,
 	.goals,
 	.resources {
@@ -371,6 +413,7 @@
 		gap: 14px;
 		padding: 0 16px 0 86px;
 		min-width: 0;
+		max-width: 100%;
 	}
 
 	.medallion {
@@ -411,6 +454,9 @@
 		line-height: 1.05;
 		white-space: nowrap;
 		color: var(--frame-cream);
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.sr-only {
@@ -427,6 +473,7 @@
 
 	.map-switch {
 		display: flex;
+		flex: none;
 		gap: 6px;
 	}
 
@@ -645,7 +692,7 @@
 		cursor: not-allowed;
 	}
 
-	@media (max-width: 600px) {
+	@media (max-width: 900px) {
 		.top-strip {
 			top: var(--frame-strip-top);
 			left: 10px;
@@ -720,7 +767,8 @@
 		.map-switch {
 			position: absolute;
 			top: calc(100% + 8px);
-			left: 0;
+			/* Right of the alert column so the popover never sits under it. */
+			left: var(--frame-edge-left);
 			z-index: 2;
 			display: none;
 			flex-direction: column;
@@ -828,6 +876,101 @@
 		.gear-button :global(img) {
 			width: 20px;
 			height: 20px;
+		}
+	}
+
+	@media (max-width: 360px) {
+		/* Narrow phones: tighten the compact row so three goal counters and a
+		   large (compact-notation) cash readout never collide. */
+		.top-strip {
+			padding: 0 4px 0 62px;
+			gap: 4px;
+		}
+
+		.medallion {
+			width: 54px;
+			height: 54px;
+		}
+
+		.medallion img {
+			width: 42px;
+			height: 42px;
+		}
+
+		.cash-group > :global(svg),
+		.cash-group > :global(img) {
+			width: 16px;
+			height: 16px;
+		}
+
+		.cash-value {
+			font-size: 15px;
+		}
+
+		.goals {
+			gap: 2px;
+		}
+
+		.goal-counter {
+			min-width: 28px;
+		}
+
+		.goal-tile {
+			width: 28px;
+			height: 28px;
+			border-radius: 7px;
+		}
+
+		.goal-tile :global(svg),
+		.goal-tile :global(img) {
+			width: 15px;
+			height: 15px;
+		}
+
+		.goal-value {
+			margin-top: -7px;
+			padding: 0 2px;
+			font-size: 8px;
+		}
+
+		.gear-button {
+			width: 34px;
+			height: 34px;
+		}
+
+		.gear-button :global(svg),
+		.gear-button :global(img) {
+			width: 17px;
+			height: 17px;
+		}
+	}
+
+	@media (min-width: 601px) and (max-width: 900px) {
+		/* Intermediate widths keep the compact medallion map switch but the
+		   frame still shows the city title and the last report's net change. */
+		.city-block {
+			width: auto;
+			flex: 0 1 auto;
+			min-width: 4.5rem;
+		}
+
+		.city-title {
+			position: static;
+			width: auto;
+			height: auto;
+			margin: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			clip-path: none;
+			font-size: 22px;
+		}
+
+		.cash-group {
+			flex: none;
+		}
+
+		.cash-change {
+			display: inline-flex;
 		}
 	}
 </style>

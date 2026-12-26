@@ -21,6 +21,7 @@ import type {
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
 import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 import { createI18n, type I18nBundle } from '$lib/i18n';
+import { GAME_DESTINATION_TABLE, type GameDestinationId } from '$lib/game/navigation';
 import { createRoutePreviewGame } from './routePreviewGame';
 import {
 	createManagementUi,
@@ -877,6 +878,32 @@ describe('ManagementPanelHost', () => {
 		props.ui.openDestination('supply', 'routes');
 		await expect.element(page.getByRole('dialog', { name: 'Supply' })).toBeVisible();
 		expect(buildLogisticsPanelView).toHaveBeenCalled();
+	});
+
+	it('derives shell tab ids and order from the navigation table', async () => {
+		const destinations: GameDestinationId[] = ['stores', 'supply', 'money', 'staff'];
+		for (const destination of destinations) {
+			const expected = GAME_DESTINATION_TABLE[destination].tabs;
+			const props = hostProps({ openAt: expected[0] as OpenAt });
+			const view = render(ManagementPanelHost, props);
+			const dialog = page.getByRole('dialog', {
+				name: props.i18n.labels.destination(destination)
+			});
+			await expect.element(dialog).toBeVisible();
+			const shell = document.querySelector('[data-shell]');
+			const tabs = Array.from(shell?.querySelectorAll<HTMLElement>('.game-shell-tab') ?? []);
+			if (expected.length > 1) {
+				expect(tabs.map((node) => node.getAttribute('data-tab-id'))).toEqual([...expected]);
+				expect(tabs.map((node) => node.textContent?.replace(/\s+/g, ' ').trim())).toEqual(
+					expected.map((id) => props.i18n.labels.tab(id))
+				);
+				const active = shell?.querySelector('.game-shell-tab[aria-pressed="true"]');
+				expect(active?.getAttribute('data-tab-id')).toBe(expected[0]);
+			} else {
+				expect(tabs).toHaveLength(0);
+			}
+			await view.unmount();
+		}
 	});
 
 	it('renders every moved destination in the wide shell variant', async () => {

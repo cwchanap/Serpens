@@ -291,13 +291,13 @@
 
 	.world-node-list {
 		position: absolute;
-		left: 1rem;
-		top: 6rem;
-		bottom: 1rem;
+		left: var(--frame-edge-left);
+		top: var(--frame-edge-top);
+		bottom: var(--frame-float-bottom);
 		z-index: 3;
 		display: grid;
 		gap: 0.5rem;
-		width: min(20rem, calc(100% - 2rem));
+		width: min(20rem, calc(100% - var(--frame-edge-left) - var(--frame-edge-right)));
 		overflow: auto;
 	}
 
@@ -390,24 +390,46 @@
 		line-height: 1.35;
 	}
 
+	/* Inside the page's positioned map surface the world map fills the phone
+	   inset instead of keeping the standalone 34rem floor. */
+	@media (max-width: 600px) {
+		:global(.map-surface) .world-map {
+			min-height: 0;
+		}
+	}
+
 	@media (max-width: 820px) {
 		.world-map {
 			min-height: 34rem;
 		}
+	}
 
-		.world-node-list {
-			left: 1rem;
-			bottom: 5rem;
-			top: calc(50% + 0.5rem);
-			max-height: none;
+	@media (min-width: 601px) {
+		:global(.app:has(.scenario-progress)) .world-node-list {
+			top: calc(var(--frame-edge-top) + var(--scenario-strip-h, 0px) + var(--frame-gap));
 		}
 	}
+
 	@media (max-width: 600px) {
 		.world-node-list {
-			left: 0.5rem;
-			right: 0.5rem;
-			bottom: 8.7rem;
-			max-height: none;
+			left: var(--frame-edge-left);
+			right: var(--frame-edge-right);
+			top: 0;
+			bottom: calc(var(--frame-float-bottom) - var(--frame-edge-bottom));
+			width: auto;
+		}
+
+		/* The inset map surface starts at the strip top, so the challenge
+		   strip height alone offsets the list inside it. */
+		:global(.app:has(.scenario-progress)) .world-node-list {
+			top: calc(var(--scenario-strip-h, 0px) + var(--frame-gap));
+		}
+
+		/* With the guidance card owning the bottom, the inset map surface ends
+		   above it (and above the floating time cluster), so the list only
+		   needs the frame gap below it rather than the 62px time clearance. */
+		:global(.map-layout.opening-guidance-visible) .world-node-list {
+			bottom: var(--frame-gap);
 		}
 	}
 

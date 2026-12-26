@@ -2,7 +2,11 @@
 	import type { UiIconName } from '$lib/assets/gameArt';
 	import type { AlertBadgeId } from '$lib/game/alerts';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
-	import type { GameDestinationId } from '$lib/game/navigation';
+	import {
+		GAME_DESTINATIONS,
+		GAME_DESTINATION_TABLE,
+		type GameDestinationId
+	} from '$lib/game/navigation';
 	import type { I18nBundle, TranslationKey } from '$lib/i18n';
 	import HudIcon from './HudIcon.svelte';
 
@@ -12,6 +16,8 @@
 		i18n: I18nBundle;
 		activeMapView?: MapViewId;
 		activeDestination?: GameDestinationId | null;
+		/** Store detail is a selection, but the mockup highlights its Stores nav. */
+		storesDetailOpen?: boolean;
 		buildActive?: boolean;
 		badges?: Partial<Record<AlertBadgeId, number>>;
 		buildDisabled?: boolean;
@@ -29,6 +35,7 @@
 		i18n,
 		activeMapView = 'retail',
 		activeDestination = null,
+		storesDetailOpen = false,
 		buildActive = false,
 		badges = {},
 		buildDisabled = false,
@@ -42,47 +49,31 @@
 		onToggleRailBuild = () => {}
 	}: Props = $props();
 
-	const DESTINATIONS: readonly {
-		id: BarDestination;
-		icon: UiIconName;
-		labelKey: TranslationKey;
-		shortcuts: string;
-		shortcutLabel: string;
-		badge: AlertBadgeId;
-	}[] = [
-		{
-			id: 'stores',
-			icon: 'stores',
-			labelKey: 'frame.bar.stores',
-			shortcuts: 'T P',
-			shortcutLabel: 'T / P',
-			badge: 'stores'
-		},
-		{
-			id: 'staff',
-			icon: 'people',
-			labelKey: 'frame.bar.staff',
-			shortcuts: 'H',
-			shortcutLabel: 'H',
-			badge: 'staff'
-		},
-		{
-			id: 'supply',
-			icon: 'box',
-			labelKey: 'frame.bar.supply',
-			shortcuts: 'G L',
-			shortcutLabel: 'G / L',
-			badge: 'supply'
-		},
-		{
-			id: 'money',
-			icon: 'coin',
-			labelKey: 'frame.bar.money',
-			shortcuts: 'R F',
-			shortcutLabel: 'R / F',
-			badge: 'money'
-		}
-	];
+	const BAR_DESTINATION_META: Record<
+		BarDestination,
+		{ icon: UiIconName; labelKey: TranslationKey; badge: AlertBadgeId }
+	> = {
+		stores: { icon: 'stores', labelKey: 'frame.bar.stores', badge: 'stores' },
+		staff: { icon: 'people', labelKey: 'frame.bar.staff', badge: 'staff' },
+		supply: { icon: 'box', labelKey: 'frame.bar.supply', badge: 'supply' },
+		money: { icon: 'coin', labelKey: 'frame.bar.money', badge: 'money' }
+	};
+
+	const DESTINATIONS = GAME_DESTINATIONS.flatMap((destination) => {
+		if (!Object.hasOwn(BAR_DESTINATION_META, destination.id)) return [];
+		const id = destination.id as BarDestination;
+		const keys = destination.shortcuts.map(({ key }) => key.toUpperCase());
+		return [
+			{
+				id,
+				...BAR_DESTINATION_META[id],
+				shortcuts: keys.join(' '),
+				shortcutLabel: keys.join(' / ')
+			}
+		];
+	});
+
+	const buildShortcut = GAME_DESTINATION_TABLE.build.shortcuts[0]?.key.toUpperCase() ?? '';
 
 	const buildLabel = $derived(i18n.t('frame.bar.build'));
 	const buildIsDisabled = $derived(buildDisabled || activeMapView === 'world');
@@ -90,6 +81,18 @@
 
 	function badgeCount(badge: AlertBadgeId): number {
 		return badges[badge] ?? 0;
+	}
+
+	function destinationActive(id: BarDestination): boolean {
+		return activeDestination === id || (id === 'stores' && storesDetailOpen);
+	}
+
+	function badgeAccessibleSuffix(count: number): string {
+		if (count <= 0) return '';
+		const alertCount = i18n.t(count === 1 ? 'topBar.alertCount.one' : 'topBar.alertCount.other', {
+			count: i18n.format.integer(count)
+		});
+		return `, ${alertCount}`;
 	}
 </script>
 
@@ -124,8 +127,8 @@
 			class={['bar-button', 'bar-build', { active: buildActive || activeDestination === 'build' }]}
 			aria-label={buildLabel}
 			aria-pressed={buildActive || activeDestination === 'build'}
-			aria-keyshortcuts="B"
-			title={`${buildLabel} (B)`}
+			aria-keyshortcuts={buildShortcut}
+			title={`${buildLabel} (${buildShortcut})`}
 			disabled={buildIsDisabled}
 			onclick={onToggleBuild}
 		>
@@ -150,11 +153,12 @@
 		{#each DESTINATIONS as destination (destination.id)}
 			{@const label = i18n.t(destination.labelKey)}
 			{@const count = badgeCount(destination.badge)}
+			{@const active = destinationActive(destination.id)}
 			<button
 				type="button"
-				class={['bar-button', { active: activeDestination === destination.id }]}
-				aria-label={label}
-				aria-pressed={activeDestination === destination.id}
+				class={['bar-button', { active }]}
+				aria-label={`${label}${badgeAccessibleSuffix(count)}`}
+				aria-pressed={active}
 				aria-keyshortcuts={destination.shortcuts}
 				title={`${label} (${destination.shortcutLabel})`}
 				onclick={() => onOpenDestination(destination.id)}
@@ -369,6 +373,18 @@
 		cursor: not-allowed;
 	}
 
+	@media (min-width: 601px) and (max-width: 1140px) {
+		/* The compact time row floats above the right side of the bar on these
+		   widths; anchor the disabled-reason/retry notice to the left and cap
+		   it so the notice and its retry button stay clear of that row. */
+		.bar-notice {
+			left: 0;
+			right: auto;
+			transform: none;
+			max-width: calc(100% - 17rem);
+		}
+	}
+
 	@media (max-width: 600px) {
 		.bottom-bar {
 			left: 8px;
@@ -391,10 +407,6 @@
 			height: 64px;
 			padding: 0 2px 5px;
 			gap: 2px;
-		}
-
-		.bar-build {
-			flex: 1.15 1 0;
 		}
 
 		.rail-toggle {
@@ -429,11 +441,13 @@
 		}
 
 		.bar-notice {
+			/* Its own row above the time cluster, clear of the clock and retry. */
+			position: fixed;
 			left: 8px;
-			right: auto;
-			bottom: calc(100% + 6px);
+			right: 8px;
+			bottom: var(--frame-float-bottom);
 			transform: none;
-			max-width: calc(100% - 250px);
+			max-width: none;
 			flex-wrap: wrap;
 			padding: 3px 8px;
 		}

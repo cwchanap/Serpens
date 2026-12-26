@@ -93,6 +93,17 @@ describe('IndustryMap', () => {
 		expect(mockPause).toHaveBeenCalled();
 	});
 
+	it('drops the 520px floor inside the phone inset and keeps it on desktop', async () => {
+		render(IndustryMap, { snapshot: emptySnapshot, onTileSelected: vi.fn(), i18n });
+		const container = document.querySelector<HTMLDivElement>('.map-canvas')!;
+		container.style.width = '320px';
+		container.style.height = '200px';
+		await expect.poll(() => mockSetParentSize.mock.lastCall).toEqual([320, 200]);
+		container.style.width = '800px';
+		container.style.height = '200px';
+		await expect.poll(() => mockSetParentSize.mock.lastCall).toEqual([800, 520]);
+	});
+
 	it('renders the industry map section', async () => {
 		expect.assertions(1);
 

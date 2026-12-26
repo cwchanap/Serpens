@@ -90,15 +90,21 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 			});
 			switch (resolution.type) {
 				case 'close-overlay':
+					// Consume the Escape so a later window listener (the Phaser
+					// scene's cancel-build key) does not act on the same press.
+					event.stopImmediatePropagation();
 					options.closeOverlay(resolution.overlay);
 					break;
 				case 'cancel-placement':
+					event.stopImmediatePropagation();
 					options.cancelConstruction();
 					break;
 				case 'clear-selection':
+					event.stopImmediatePropagation();
 					options.clearSelection(resolution.kind);
 					break;
 				case 'open-game-menu':
+					event.stopImmediatePropagation();
 					options.openGameMenu();
 					break;
 				case 'external-owned':

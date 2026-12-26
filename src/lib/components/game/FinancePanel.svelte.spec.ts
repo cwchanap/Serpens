@@ -51,6 +51,9 @@ function renderPanel(
 		onRefinance: vi.fn().mockResolvedValue({ status: 'sandbox-committed', changed: true }),
 		...overrides
 	};
+	// The panel's breakpoints follow the named shell container (GameDrawer /
+	// GameTray / GameModal); supply one in isolation like the real shells do.
+	document.body.style.setProperty('container', 'shell / inline-size');
 	render(FinancePanel, props);
 	for (const summary of document.querySelectorAll<HTMLElement>('.loan-controls summary'))
 		summary.click();

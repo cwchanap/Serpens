@@ -132,7 +132,10 @@ export async function openPanel(page: Page, meaning: PanelMeaning): Promise<Loca
 		await menu.getByRole('button', { name: 'Events', exact: true }).click();
 	} else {
 		const mapping = PANEL_MAPPINGS[meaning];
-		await controlDock(page).getByRole('button', { name: mapping.barLabel, exact: true }).click();
+		// Bar badges add ", N alert(s)" to the button's accessible name.
+		await controlDock(page)
+			.getByRole('button', { name: new RegExp(`^${mapping.barLabel}(,|$)`) })
+			.click();
 		if (mapping.tab !== null) {
 			await destinationDialog(page, mapping.destination)
 				.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
@@ -218,6 +221,72 @@ async function clickMatchingOpenGroup(
 		if (await clickMatchingRow(openGroups.nth(index), alertName)) return true;
 	}
 	return false;
+}
+
+/**
+ * Counts matching alerts at the actual alert-row level, expanding group
+ * pictures and the +N hidden-picture list (including nested hidden groups),
+ * then restoring the column to its closed state. Single-alert pictures match
+ * by their own accessible name; group pictures only match through their rows.
+ */
+export async function countMatchingAlerts(page: Page, alertName: string | RegExp): Promise<number> {
+	const column = await openAlertList(page);
+	let matches = 0;
+	const matchesLabel = async (target: Locator) =>
+		matchesAlertLabel(await target.getAttribute('aria-label'), alertName);
+	const countRows = async (scope: Locator) => {
+		for (const row of await scope.locator('button.alert-row').all()) {
+			if (await matchesLabel(row)) matches += 1;
+		}
+	};
+
+	for (const picture of await column
+		.locator('.alert-column-items button.alert-picture:not([aria-expanded])')
+		.all()) {
+		if (await matchesLabel(picture)) matches += 1;
+	}
+
+	const groups = column.locator('.alert-column-items button.alert-picture[aria-expanded]');
+	for (const group of await groups.all()) {
+		const groupList = group.locator('..').locator('.group-list');
+		const wasOpen = await groupList.count();
+		if (wasOpen === 0) await group.click();
+		await expect(group.locator('..').locator('.group-list')).toBeVisible();
+		await countRows(group.locator('..').locator('.group-list'));
+		if (wasOpen === 0) await group.click();
+	}
+
+	const more = column.locator('.alert-more');
+	if (await more.isVisible().catch(() => false)) {
+		if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+		const hidden = column.locator('.hidden-list');
+		await expect(hidden).toBeVisible();
+
+		for (const picture of await hidden
+			.locator('button.alert-list-picture:not([aria-expanded])')
+			.all()) {
+			if (await matchesLabel(picture)) matches += 1;
+		}
+
+		const hiddenDisclosures = hidden.locator('.alert-disclosure');
+		for (const disclosure of await hiddenDisclosures.all()) {
+			let groupList = disclosure.locator('.group-list');
+			if ((await groupList.count()) === 0) {
+				const groupButton = disclosure.locator('button.alert-list-picture[aria-expanded="false"]');
+				if ((await groupButton.count()) === 0) continue;
+				await groupButton.click();
+				groupList = disclosure.locator('.group-list');
+			}
+			await expect(groupList).toBeVisible();
+			await countRows(groupList);
+			const back = groupList.locator('.alert-back');
+			if ((await back.count()) > 0) await back.click();
+		}
+
+		await more.click();
+	}
+
+	return matches;
 }
 
 export async function followAlert(page: Page, alertName: string | RegExp): Promise<void> {
@@ -325,14 +394,23 @@ export async function readDisabledReason(page: Page): Promise<string> {
 
 export async function switchMap(page: Page, view: GameMapView): Promise<void> {
 	const button = mapViewButton(page, view);
+	const medallion = statusBar(page).getByRole('button', { name: /map view/i });
+	// A freshly loaded page can still be hydrating; wait for either the desktop
+	// map button or the phone medallion before choosing the interaction.
+	await expect
+		.poll(
+			async () =>
+				(await button.isVisible().catch(() => false)) ||
+				(await medallion.isVisible().catch(() => false)),
+			{ timeout: 15_000 }
+		)
+		.toBe(true);
 	if (await button.isVisible().catch(() => false)) {
 		await button.click();
 		return;
 	}
 	// Phone: the medallion opens the compact map switch.
-	await statusBar(page)
-		.getByRole('button', { name: /map view/i })
-		.click();
+	await medallion.click();
 	await button.click();
 }
 

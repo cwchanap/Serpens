@@ -1361,13 +1361,13 @@
 		font-size: 0.85rem;
 	}
 
-	@media (max-width: 980px) {
+	@container shell (max-width: 980px) {
 		.metrics {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 
-	@media (max-width: 520px) {
+	@container shell (max-width: 520px) {
 		.metrics {
 			grid-template-columns: 1fr;
 		}
@@ -1572,7 +1572,7 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.report-overview {
 			grid-template-columns: 1fr;
 		}

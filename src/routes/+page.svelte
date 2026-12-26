@@ -92,6 +92,9 @@
 	// and the placement plaque slots over it regardless of copy length (see
 	// the *.opening-guidance-visible rules).
 	let openingGuidanceCardHeight = $state(0);
+	// Height of the challenge strip when rendered, so the world city list can
+	// start below it instead of sitting under the fixed strip.
+	let scenarioProgressHeight = $state(0);
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
 	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
@@ -864,6 +867,7 @@
 		{i18n}
 		activeMapView={session.activeMapView}
 		activeDestination={management.activeDestination}
+		storesDetailOpen={retail.selectedStore !== null && retail.focus.isOpen}
 		buildActive={construction.isMenuOpen}
 		badges={alertReadModel.badges}
 		buildDisabled={session.activeMapView === 'world' ||
@@ -902,6 +906,7 @@
 		class:opening-guidance-visible={showOpeningGuidance || showCashRecovery}
 		aria-label={i18n.t('route.cityPlanning')}
 		style:--og-card-h="{openingGuidanceCardHeight}px"
+		style:--scenario-strip-h="{scenarioProgressHeight}px"
 	>
 		<div class="map-surface-area">
 			<MapSurfaceHost
@@ -921,7 +926,11 @@
 		</div>
 
 		{#if scenarios.showProgress}
-			<div class="scenario-progress" class:inspector-open={inspectorOverlayOpen}>
+			<div
+				class="scenario-progress"
+				class:inspector-open={inspectorOverlayOpen}
+				bind:clientHeight={scenarioProgressHeight}
+			>
 				<ScenarioProgressHost ui={scenarios} {i18n} />
 			</div>
 		{/if}
@@ -1077,6 +1086,7 @@
 	}
 
 	.map-layout {
+		--world-list-reserve: 6.5rem;
 		position: relative;
 		width: 100%;
 		height: 100%;
@@ -1086,16 +1096,11 @@
 		flex-direction: column;
 	}
 
-	/* While the guidance card is shown, the map surfaces end above the card's
-	   strip (see .opening-guidance) so the canvas physically stops short of it
-	   and tile clicks can never land underneath it. The band is measured from
-	   the card itself — its bottom margin plus the bound --og-card-h — instead
-	   of a hardcoded guess, so longer copy can never outgrow the reserved
-	   space. The cap keeps the renderer's 520px minimum canvas height: on
-	   windows too short for band + 520px the cap binds and the card instead
-	   stacks over the canvas (position/z-index on .opening-guidance). When the
-	   card is absent the band is released so the canvas reclaims the full
-	   layout height. */
+	/* On desktop the frame parts float over an edge-to-edge map; on phones the
+	   map area is inset by the strip and bar heights so the camera stops at
+	   the visible edge instead of hiding the last rows behind the bar. The
+	   time cluster still floats over the map corner and is not part of the
+	   inset. */
 	.map-surface-area {
 		position: absolute;
 		top: 0;
@@ -1104,134 +1109,84 @@
 		left: 0;
 	}
 
-	.map-layout.opening-guidance-visible .map-surface-area {
-		bottom: min(calc(5.75rem + var(--og-card-h, 0px)), calc(100% - 32.5rem));
+	@media (max-width: 600px) {
+		.map-surface-area {
+			top: var(--frame-edge-top);
+			bottom: var(--frame-edge-bottom);
+		}
 	}
 
 	.scenario-progress {
 		position: fixed;
-		top: 5rem;
-		right: 0.75rem;
-		left: 0.75rem;
-		/* Below the inspector overlays (10): the collapsed strip's band covers
-		   the tile inspector's top rows, and at 29 it intercepted the
-		   inspector's close button hit target (measured: close center y≈99 vs
-		   strip band 80–151). Dialogs sit above chrome bands, matching the
-		   guidance card (5) which already stacks under the tile inspector. */
+		top: var(--frame-edge-top);
+		left: var(--frame-edge-left);
+		right: var(--frame-edge-right);
 		z-index: 9;
-		max-height: calc(100dvh - 10rem);
+		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--frame-gap));
 		overflow: auto;
 	}
 
-	/* Desktop: the band no longer runs under opaque fixed chrome. It starts
-	   right of the dock column (0.75rem offset + 4.875rem width; 6.75rem is
-	   the guidance card's dock gap) and, while an inspector overlay is open
-	   (class:inspector-open — the same four predicates MapInspectorHost
-	   renders the retail/industry/rail/world-logistics overlays from, z 10
-	   above this strip's z 9), it keeps a guarded inset that ends before the
-	   overlay's left edge: min(desired inset, 100% − dock gap − 15rem) — the
-	   second arm only wins where the side-by-side band would fall below a
-	   usable 15rem (below ~764px), where the base geometry returns and the
-	   strip's right side passes under the overlay until the inspector closes
-	   instead of squeezing into an overflowing sliver. Measured with the
-	   inspector open: 1440 → 916px, 1100 → 576px, 800 → 276px (side-by-side,
-	   hit targets pinned in the scenario e2e), 601 → 240px (fallback, wraps
-	   without horizontal overflow). World view hides the dock column, so it
-	   drops the dock gap like the guidance card — including in the guard,
-	   whose world arm ends the strip at the overlay's left edge with the REAL
-	   available width (720px → 292px band, no overlap; the dock-based guard
-	   left 44px of strip under the overlay there). Mobile keeps the base
-	   geometry: the dock is a bottom bar and the inspector overlay is
-	   bottom-anchored there — no horizontal overlap. */
+	/* Desktop selection/destination drawer open beside the expanded strip:
+	   keep the strip left of the wide drawer, or — below 720px, where the
+	   side-by-side band is too narrow for the expanded panel — fall back to a
+	   usable minimum band. */
 	@media (min-width: 601px) {
-		.scenario-progress {
-			left: 6.75rem;
-		}
-
-		.app[data-active-map-view='world'] .scenario-progress {
-			left: 0.75rem;
-		}
-
 		.scenario-progress.inspector-open {
-			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 6.75rem - 15rem));
-		}
-
-		/* World view has no dock column, so its guard uses the REAL available
-		   width (the 0.75rem page gutter): the dock-based fallback above
-		   reserved a dock gap that does not exist there and put strip width
-		   under the overlay although the band to its left was clear (measured:
-		   720px left 44px under the overlay with 292px clear). With the real
-		   width the strip ends at the overlay's left edge whenever a ≥15rem
-		   band fits there (720px → the strip ends exactly at the overlay edge;
-		   800px → adjacent); below ~668px the 15rem floor wins and the
-		   unavoidable overlap keeps the strip's right side under the overlay
-		   (title start stays clear, inspector Close reachable — pinned in the
-		   Two-City e2e at 720). */
-		.app[data-active-map-view='world'] .scenario-progress.inspector-open {
-			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 0.75rem - 15rem));
+			right: calc(var(--frame-edge-right) + min(60vw, 60rem) + 12px);
 		}
 	}
 
-	/* While the guidance card is rendered, the expanded panel caps above it:
-	   the band is the card's bottom margin (5.75rem) plus the measured card
-	   height (--og-card-h, bound to the card's clientHeight), so the strip's
-	   bottom edge holds a gutter above the card top instead of covering its
-	   action row at z 29. */
+	@media (min-width: 601px) and (max-width: 719px) {
+		.scenario-progress.inspector-open {
+			right: min(
+				calc(var(--frame-edge-right) + min(60vw, 60rem) + 12px),
+				calc(100% - var(--frame-edge-left) - 12.5rem)
+			);
+		}
+	}
+
 	.map-layout.opening-guidance-visible .scenario-progress {
-		max-height: calc(100dvh - 5rem - 5.75rem - var(--og-card-h, 0px) - 0.5rem);
+		max-height: calc(
+			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) -
+				var(--frame-gap)
+		);
 	}
 
 	/* The guidance card is in flow at the bottom of the layout (the only
 	   in-flow child; margin-top auto bottom-anchors it in the flex column).
-	   Its 5.75rem bottom margin lifts the whole card clear of the centered
-	   play/speed time cluster (fixed, bottom 1.25rem, ~4rem tall), so no fixed
-	   chrome covers the card's copy or action row at any window width. The
-	   position/z-index 5 matters only when the 520px canvas cap binds on short
-	   windows, where the card stacks over the canvas like it already does on
-	   short phones — above map content and the world node list (3) / inspector
-	   (4), under the tile inspector (10), dock (25), and top chrome (29/30). */
+	   Its bottom margin keeps it clear of the time cluster and bottom bar, and
+	   its side margins keep it clear of the alert column. */
 	.opening-guidance {
 		position: relative;
 		z-index: 5;
-		margin: auto 0.75rem 5.75rem 6.75rem;
-	}
-
-	/* On the world map the dock column is hidden, so the card drops its left
-	   gap. Horizontal only: the bottom margin must stay stable across map
-	   views or switching views mid-opening would resize the reserved canvas
-	   band. */
-	.app[data-active-map-view='world'] .opening-guidance {
-		margin-left: 0.75rem;
+		margin: auto var(--frame-edge-right) var(--frame-float-bottom) var(--frame-edge-left);
 	}
 
 	@media (max-width: 600px) {
-		/* Mobile mirror of the desktop band: the card holds 8.6rem off the
-		   bottom (above the bottom-bar dock and the time cluster), the space is
-		   measured from the card, and the cap keeps the renderer's 520px minimum
-		   canvas height (below ~800px the cap binds and the card out-stacks the
-		   canvas per .opening-guidance's z-index). */
+		/* On phones the map area is already inset; while the guidance card is
+		   shown it ends above the card's strip so tile clicks can never land
+		   underneath it, measured from the card itself (its bottom margin plus
+		   the bound --og-card-h). On desktop the map stays edge-to-edge behind
+		   the guidance card, which keeps its own stacking above the canvas. */
 		.map-layout.opening-guidance-visible .map-surface-area {
-			bottom: min(calc(8.6rem + var(--og-card-h, 0px)), calc(100dvh - 32.5rem));
+			bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px));
 		}
 
-		.opening-guidance {
-			margin: auto 0.5rem 8.6rem 0.5rem;
+		/* Phone world map: reserve a scrollable band for the world city list
+		   when the challenge strip is present, so the list cannot collapse to
+		   zero height on short screens with the guidance card also visible. */
+		.app[data-active-map-view='world'] .scenario-progress {
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--frame-gap) -
+					var(--world-list-reserve)
+			);
 		}
 
-		/* Without a guidance card the panel still ends above the mobile dock:
-		   the dock's outer top edge is 8.75rem from the bottom (4.5rem offset +
-		   3.65rem content height + padding/border), so top 5rem + this cap leaves
-		   0.5rem gutter instead of sliding the panel under the z-25 dock. World
-		   view hides the dock and keeps the ordinary cap. */
-		.app:not([data-active-map-view='world']) .scenario-progress {
-			max-height: calc(100dvh - 14.25rem);
-		}
-
-		/* Same cap as the desktop rule but against the mobile band: the card
-		   holds 8.6rem off the bottom, so the expanded panel ends above the
-		   measured card top plus the gutter. */
-		.map-layout.opening-guidance-visible .scenario-progress {
-			max-height: calc(100dvh - 5rem - 8.6rem - var(--og-card-h, 0px) - 0.5rem);
+		.app[data-active-map-view='world'] .map-layout.opening-guidance-visible .scenario-progress {
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) - 2 *
+					var(--frame-gap) - var(--world-list-reserve)
+			);
 		}
 	}
 </style>

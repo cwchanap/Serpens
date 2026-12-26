@@ -9,6 +9,7 @@
 	} from '$lib/game/alertReadModel';
 	import type { GameAlert, GameAlertKind } from '$lib/game/alerts';
 	import type { I18nBundle } from '$lib/i18n';
+	import { tick } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { on } from 'svelte/events';
 	import HudIcon from './HudIcon.svelte';
@@ -45,6 +46,7 @@
 	// open state go with it, so stale lists cannot reopen on a later return.
 	class ListDisclosure {
 		open = $state(false);
+		trigger: HTMLElement | null = null;
 		readonly group: DisclosureGroup;
 
 		constructor(group: DisclosureGroup) {
@@ -78,6 +80,27 @@
 	const primaryDisclosures = new DisclosureGroup();
 	const hiddenDisclosures = new DisclosureGroup();
 
+	const closeListOnEscape: Attachment<HTMLElement> = () =>
+		on(
+			window,
+			'keydown',
+			(event) => {
+				if (event.key !== 'Escape' || event.defaultPrevented) return;
+				const active = hiddenDisclosures.active ?? primaryDisclosures.active;
+				if (!active) return;
+				// Consume the key so closing an alert list never falls through to
+				// the page's menu fallback.
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				const trigger = active.trigger;
+				active.close();
+				void tick().then(() => {
+					if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+				});
+			},
+			{ capture: true }
+		);
+
 	function entryKey(entry: AlertColumnEntry): string {
 		switch (entry.type) {
 			case 'picture':
@@ -91,7 +114,6 @@
 
 	function alertTone(kind: GameAlertKind): 'danger' | 'warning' | 'info' {
 		switch (kind) {
-			case 'missedLoanPayment':
 			case 'lowCashRunway':
 			case 'upcomingLoanPayment':
 			case 'covenantRisk':
@@ -212,7 +234,12 @@
 	</div>
 {/snippet}
 
-<aside class="alert-column" aria-label={i18n.t('topBar.alerts')} data-frame-part="alert-column">
+<aside
+	class="alert-column"
+	aria-label={i18n.t('topBar.alerts')}
+	data-frame-part="alert-column"
+	{@attach closeListOnEscape}
+>
 	<p class="alerts-announce" aria-live="polite" role="status">
 		{#if model.alertCount > 0}{formatAlertCount(model.alertCount)}{/if}
 	</p>
@@ -232,7 +259,10 @@
 						aria-label={pictureLabel(picture)}
 						title={pictureLabel(picture)}
 						aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
-						onclick={() => selectPicture(picture, disclosure)}
+						onclick={(event) => {
+							disclosure.trigger = event.currentTarget;
+							selectPicture(picture, disclosure);
+						}}
 					>
 						<span class="alert-art">{@render pictureArt(picture.art)}</span>
 						{#if badge !== null}
@@ -255,7 +285,10 @@
 						aria-label={moreLabel}
 						title={moreLabel}
 						aria-expanded={disclosure.open}
-						onclick={() => disclosure.toggle()}
+						onclick={(event) => {
+							disclosure.trigger = event.currentTarget;
+							disclosure.toggle();
+						}}
 					>
 						+{i18n.format.integer(entry.hiddenCount)}
 					</button>
@@ -285,8 +318,11 @@
 											class="alert-list-picture"
 											aria-label={pictureLabel(picture)}
 											title={pictureLabel(picture)}
-											onclick={() =>
-												selectHiddenPicture(picture, rowDisclosure, () => disclosure.close())}
+											aria-expanded={picture.alerts.length > 1 ? rowDisclosure.open : undefined}
+											onclick={(event) => {
+												rowDisclosure.trigger = event.currentTarget;
+												selectHiddenPicture(picture, rowDisclosure, () => disclosure.close());
+											}}
 										>
 											<span class="list-art">{@render pictureArt(picture.art)}</span>
 											<span class="list-text">{pictureLabel(picture)}</span>
@@ -617,10 +653,7 @@
 
 	@media (max-width: 600px) {
 		.alert-column {
-			left: 14px;
 			gap: 12px;
-			width: 54px;
-			min-height: 54px;
 		}
 
 		.alert-column-items {

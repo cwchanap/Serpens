@@ -113,8 +113,7 @@
 /* --- Buttons ------------------------------------------------------------ */
 
 .btn,
-:where(.paper, .plaque)
-	button:where(:not(.btn-primary):not(.btn-danger):not(.btn-icon):not(.bookmark-tab)) {
+:where(.paper, .plaque) button:where(:not(.btn-primary):not(.btn-danger)) {
 	font-family: var(--font-ui);
 	font-size: 0.86rem;
 	font-weight: 600;
@@ -128,21 +127,18 @@
 }
 
 .btn:hover,
-:where(.paper, .plaque)
-	button:where(:not(.btn-primary):not(.btn-danger):not(.btn-icon):not(.bookmark-tab)):hover {
+:where(.paper, .plaque) button:where(:not(.btn-primary):not(.btn-danger)):hover {
 	background: var(--paper-200);
 }
 
 .btn:active,
-:where(.paper, .plaque)
-	button:where(:not(.btn-primary):not(.btn-danger):not(.btn-icon):not(.bookmark-tab)):active {
+:where(.paper, .plaque) button:where(:not(.btn-primary):not(.btn-danger)):active {
 	transform: translateY(1px);
 	box-shadow: none;
 }
 
 .btn-primary:active,
-.btn-danger:active,
-.btn-icon:active {
+.btn-danger:active {
 	transform: translateY(1px);
 }
 
@@ -178,36 +174,6 @@
 .btn-danger:hover,
 .btn-danger:focus-visible {
 	background: var(--wax-red-2);
-}
-
-.btn-icon {
-	display: grid;
-	place-items: center;
-	width: 2.75rem;
-	height: 2.75rem;
-	padding: 0;
-	color: var(--ink-700);
-	background: var(--paper-50);
-	background-image: var(--grain-svg);
-	background-blend-mode: multiply;
-	border: 1.5px solid var(--brass-500);
-	border-radius: 999px;
-	box-shadow: var(--shadow-paper);
-}
-
-.btn-icon:hover,
-.btn-icon:focus-visible {
-	background-color: var(--paper-200);
-}
-
-.btn-icon svg {
-	width: 1.25rem;
-	height: 1.25rem;
-	fill: none;
-	stroke: currentColor;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-	stroke-width: 2;
 }
 
 /* --- Motion ------------------------------------------------------------- */
@@ -250,8 +216,7 @@
 		transform: none;
 	}
 	.btn-primary:active,
-	.btn-danger:active,
-	.btn-icon:active {
+	.btn-danger:active {
 		transform: none;
 	}
 }

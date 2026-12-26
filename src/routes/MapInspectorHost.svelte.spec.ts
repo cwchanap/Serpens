@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -149,7 +150,8 @@ function mountInspector(overrides: Partial<Record<string, unknown>> = {}): Mount
 		getFallback: () => fallbackGame,
 		getI18n: () => i18n,
 		getAvailability: () => live.availability,
-		getAllowedWorldCityIds: () => ['harbor-city', 'industry-city'] as readonly WorldCityId[],
+		getAllowedWorldCityIds: () =>
+			['harbor-city', 'industry-city', 'breadbasket-basin'] as readonly WorldCityId[],
 		getWorldSelectionAvailable: () => true,
 		getFocusedLogisticsRouteId: () => null,
 		tryConstructionClick: () => false,
@@ -233,17 +235,22 @@ const i18n = createI18n('en');
 
 describe('MapInspectorHost', () => {
 	it('renders the selected retail tile inspector and forwards Open Details once', async () => {
-		expect.assertions(4);
+		expect.assertions(7);
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
 
+		const tileDialog = page.getByRole('dialog', { name: /tile details/i });
+		await expect.element(tileDialog).toBeVisible();
+		expect(tileDialog.element().getAttribute('data-variant')).toBe('wide');
 		await expect.element(page.getByRole('button', { name: /open details/i })).toBeVisible();
 		await page.getByRole('button', { name: /open details/i }).click();
 		// Normal Details forwards a null focus request through the owner.
 		expect(mounted.retail.focus.isOpen).toBe(true);
 		expect(mounted.retail.focus.focusedProductId).toBeNull();
-		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
+		const storeDialog = page.getByRole('dialog', { name: /Store #\d/i });
+		await expect.element(storeDialog).toBeVisible();
+		expect(storeDialog.element().getAttribute('data-variant')).toBe('wide');
 	});
 
 	it('forwards the milestone product from the review-stock handoff', async () => {
@@ -599,5 +606,60 @@ describe('MapInspectorHost', () => {
 		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).not.toBeInTheDocument();
 		expect(mounted.retail.focus.isOpen).toBe(true);
 		expect(mounted.retail.focus.focusedProductId).toBe('snacks');
+	});
+
+	it('closing store detail clears the selection instead of opening the tile card', async () => {
+		const mounted = mountInspector();
+		const store = mounted.holder.game!.stores[0]!;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
+		mounted.retail.open();
+		const detail = page.getByRole('dialog', { name: /Store #\d/i });
+		await expect.element(detail).toBeVisible();
+
+		await page.getByRole('button', { name: /close store details/i }).click();
+
+		await expect.element(detail).not.toBeInTheDocument();
+		expect(mounted.session.selectedTileId).toBeNull();
+		expect(mounted.retail.focus.isOpen).toBe(false);
+		await expect
+			.element(page.getByRole('dialog', { name: /tile details/i }))
+			.not.toBeInTheDocument();
+	});
+
+	it('renders the selected world city with its latest delivered transfer', async () => {
+		const mounted = mountInspector();
+		mounted.holder.game = {
+			...mounted.holder.game!,
+			logistics: {
+				...mounted.holder.game!.logistics,
+				transferOrders: [
+					{
+						id: 'transfer-7',
+						source: { kind: 'manual' as const },
+						originCityId: 'industry-city' as const,
+						destinationCityId: 'breadbasket-basin' as const,
+						materialId: 'water' as const,
+						quantity: 12,
+						createdOnDay: 5,
+						dispatchedOnDay: 6,
+						arrivalOnDay: 9,
+						transportCost: 24,
+						status: 'delivered' as const
+					}
+				]
+			}
+		};
+		await mounted.rerender();
+		mounted.session.setView('world');
+		await mounted.session.selectWorldCity('breadbasket-basin');
+
+		await expect
+			.element(page.getByRole('region', { name: 'Latest industry-to-industry transfer' }))
+			.toBeVisible();
+		await expect
+			.element(
+				page.getByText('Arrived day 9 · 12 units of Water · Industry City → Breadbasket Basin')
+			)
+			.toBeVisible();
 	});
 });
