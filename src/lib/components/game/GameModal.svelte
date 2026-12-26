@@ -1,17 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { focusTrap } from '$lib/a11y/focusTrap';
-	import GameShellTabs from './GameShellTabs.svelte';
-	import type { GameShellTab, GameShellVariant } from './gameShell';
+	import type { GameShellVariant } from './gameShell';
 
 	interface Props {
 		title: string;
 		closeLabel: string;
 		onClose: () => void;
-		tabs?: readonly GameShellTab[];
-		activeTab?: string;
-		tabsLabel?: string;
-		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
 		dismissOnBackdrop?: boolean;
 		children: Snippet;
@@ -21,10 +16,6 @@
 		title,
 		closeLabel,
 		onClose,
-		tabs = [],
-		activeTab,
-		tabsLabel,
-		onSelectTab = () => {},
 		variant = 'normal',
 		dismissOnBackdrop = true,
 		children
@@ -61,9 +52,6 @@
 				</svg>
 			</button>
 		</header>
-		{#if tabs.length > 1}
-			<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
-		{/if}
 		<div class="game-modal-body">
 			{@render children()}
 		</div>
@@ -100,11 +88,8 @@
 		padding: 1.1rem 1.25rem 1.25rem;
 		border: 2px solid var(--frame-outline);
 		border-radius: 16px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.45);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-raised);
 		color: var(--frame-cream);
 		box-sizing: border-box;
 		font-family: var(--font-ui);

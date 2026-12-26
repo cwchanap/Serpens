@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { getCompanyBookValue } from '$lib/game/companyBookValue';
 	import { evaluateProgression, PROGRESSION_TIERS } from '$lib/game/progression';
-	import { evaluateMetric } from '$lib/scenarios/metrics';
 	import type { GameState } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
-	import { conditionViews, resolveScenarioContributorLabel } from '$lib/i18n/scenarioCopy';
+	import {
+		completedProgressionLabels,
+		conditionViews,
+		resolveScenarioContributorLabel
+	} from '$lib/i18n/scenarioCopy';
 	import ScenarioObjectivePanel from './ScenarioObjectivePanel.svelte';
 
 	interface Props {
@@ -57,17 +60,7 @@
 		});
 	});
 	const finalSummary = $derived(
-		progression.allTiersClaimed
-			? {
-					claimedOnDay: game.progression.claims.at(-1)?.claimedOnDay ?? game.day,
-					peakBookValue: evaluateMetric(
-						game,
-						{ metric: 'peak-company-book-value' },
-						{ kind: 'run-to-date' }
-					).actual,
-					storeCap: game.storeCap
-				}
-			: null
+		progression.allTiersClaimed ? completedProgressionLabels(game, i18n) : null
 	);
 </script>
 
@@ -99,19 +92,9 @@
 	{:else if finalSummary}
 		<h3>{i18n.t('progression.panel.completeHeading')}</h3>
 		<ul class="final-summary">
-			<li>
-				{i18n.t('progression.panel.claimedOnDay', {
-					day: i18n.format.integer(finalSummary.claimedOnDay)
-				})}
-			</li>
-			<li>
-				{i18n.t('progression.panel.peakBookValue', {
-					value: i18n.format.currency(finalSummary.peakBookValue)
-				})}
-			</li>
-			<li>
-				{i18n.t('progression.panel.storeCap', { cap: i18n.format.integer(finalSummary.storeCap) })}
-			</li>
+			{#each finalSummary as label (label)}
+				<li>{label}</li>
+			{/each}
 		</ul>
 		<!-- Play never ends: no "continue" action is offered here by design. -->
 	{/if}

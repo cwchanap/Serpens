@@ -1,6 +1,6 @@
 <script lang="ts">
 	import BuildMenu from '$lib/components/game/BuildMenu.svelte';
-	import GameTray from '$lib/components/game/GameTray.svelte';
+	import GameDock from '$lib/components/game/GameDock.svelte';
 	import type { ProductId } from '$lib/game/types';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 	import type { I18nBundle } from '$lib/i18n';
@@ -32,7 +32,8 @@
 	</div>
 {/if}
 {#if ui.isMenuOpen && view !== 'world'}
-	<GameTray
+	<GameDock
+		kind="tray"
 		title={i18n.t('buildMenu.dialog')}
 		closeLabel={i18n.t('buildMenu.close')}
 		onClose={ui.closeMenu}
@@ -57,7 +58,7 @@
 			onChooseIndustry={ui.armIndustry}
 			{onOpenAdvisor}
 		/>
-	</GameTray>
+	</GameDock>
 {/if}
 
 <style>

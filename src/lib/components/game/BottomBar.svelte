@@ -10,8 +10,6 @@
 	import type { I18nBundle, TranslationKey } from '$lib/i18n';
 	import HudIcon from './HudIcon.svelte';
 
-	type BarDestination = Extract<GameDestinationId, 'stores' | 'staff' | 'supply' | 'money'>;
-
 	interface Props {
 		i18n: I18nBundle;
 		activeMapView?: MapViewId;
@@ -26,6 +24,7 @@
 		disabledReason?: string | null;
 		onRetrySaveRead?: (() => void) | null;
 		saveReadRetryPending?: boolean;
+		noticeHeight?: number;
 		onToggleBuild: () => void;
 		onOpenDestination: (destination: GameDestinationId) => void;
 		onToggleRailBuild?: () => void;
@@ -44,24 +43,23 @@
 		disabledReason = null,
 		onRetrySaveRead = null,
 		saveReadRetryPending = false,
+		noticeHeight = $bindable(0),
 		onToggleBuild,
 		onOpenDestination,
 		onToggleRailBuild = () => {}
 	}: Props = $props();
 
-	const BAR_DESTINATION_META: Record<
-		BarDestination,
-		{ icon: UiIconName; labelKey: TranslationKey; badge: AlertBadgeId }
-	> = {
-		stores: { icon: 'stores', labelKey: 'frame.bar.stores', badge: 'stores' },
-		staff: { icon: 'people', labelKey: 'frame.bar.staff', badge: 'staff' },
-		supply: { icon: 'box', labelKey: 'frame.bar.supply', badge: 'supply' },
-		money: { icon: 'coin', labelKey: 'frame.bar.money', badge: 'money' }
-	};
+	const BAR_DESTINATION_META: Record<AlertBadgeId, { icon: UiIconName; labelKey: TranslationKey }> =
+		{
+			stores: { icon: 'stores', labelKey: 'frame.bar.stores' },
+			staff: { icon: 'people', labelKey: 'frame.bar.staff' },
+			supply: { icon: 'box', labelKey: 'frame.bar.supply' },
+			money: { icon: 'coin', labelKey: 'frame.bar.money' }
+		};
 
 	const DESTINATIONS = GAME_DESTINATIONS.flatMap((destination) => {
 		if (!Object.hasOwn(BAR_DESTINATION_META, destination.id)) return [];
-		const id = destination.id as BarDestination;
+		const id = destination.id as AlertBadgeId;
 		const keys = destination.shortcuts.map(({ key }) => key.toUpperCase());
 		return [
 			{
@@ -79,11 +77,7 @@
 	const buildIsDisabled = $derived(buildDisabled || activeMapView === 'world');
 	const showRail = $derived(activeMapView === 'industry');
 
-	function badgeCount(badge: AlertBadgeId): number {
-		return badges[badge] ?? 0;
-	}
-
-	function destinationActive(id: BarDestination): boolean {
+	function destinationActive(id: AlertBadgeId): boolean {
 		return activeDestination === id || (id === 'stores' && storesDetailOpen);
 	}
 
@@ -96,13 +90,9 @@
 	}
 </script>
 
-<nav
-	class={['bottom-bar', { 'world-view': activeMapView === 'world' }]}
-	aria-label={i18n.t('frame.bar.label')}
-	data-frame-part="bottom-bar"
->
+<nav class="bottom-bar" aria-label={i18n.t('frame.bar.label')} data-frame-part="bottom-bar">
 	{#if disabledReason || onRetrySaveRead}
-		<div class="bar-notice">
+		<div class="bar-notice" bind:offsetHeight={noticeHeight}>
 			{#if disabledReason}
 				<p class="disabled-copy" role="status">{disabledReason}</p>
 			{/if}
@@ -124,9 +114,9 @@
 	<div class="bar-buttons">
 		<button
 			type="button"
-			class={['bar-button', 'bar-build', { active: buildActive || activeDestination === 'build' }]}
+			class={['bar-button', 'bar-build', { active: buildActive }]}
 			aria-label={buildLabel}
-			aria-pressed={buildActive || activeDestination === 'build'}
+			aria-pressed={buildActive}
 			aria-keyshortcuts={buildShortcut}
 			title={`${buildLabel} (${buildShortcut})`}
 			disabled={buildIsDisabled}
@@ -152,7 +142,7 @@
 
 		{#each DESTINATIONS as destination (destination.id)}
 			{@const label = i18n.t(destination.labelKey)}
-			{@const count = badgeCount(destination.badge)}
+			{@const count = badges[destination.id] ?? 0}
 			{@const active = destinationActive(destination.id)}
 			<button
 				type="button"
@@ -166,7 +156,7 @@
 				<HudIcon name={destination.icon} />
 				<span class="bar-label">{label}</span>
 				{#if count > 0}
-					<span class="bar-badge" aria-hidden="true" data-badge={destination.badge}>{count}</span>
+					<span class="bar-badge" aria-hidden="true" data-badge={destination.id}>{count}</span>
 				{/if}
 			</button>
 		{/each}
@@ -189,11 +179,8 @@
 		padding: 0 14px;
 		border: 2px solid var(--frame-outline);
 		border-radius: 18px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow);
 		color: var(--frame-cream);
 		font-family: var(--font-ui);
 	}
@@ -327,11 +314,8 @@
 		padding: 4px 10px;
 		border: 2px solid var(--frame-outline);
 		border-radius: 10px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 4px 0 var(--frame-outline),
-			0 8px 14px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-small);
 		color: var(--frame-cream);
 	}
 
@@ -365,12 +349,6 @@
 	button:focus-visible {
 		outline: 3px solid #7fd0f5;
 		outline-offset: 2px;
-	}
-
-	.world-view .bar-build {
-		opacity: 0.38;
-		filter: grayscale(1);
-		cursor: not-allowed;
 	}
 
 	@media (min-width: 601px) and (max-width: 1140px) {

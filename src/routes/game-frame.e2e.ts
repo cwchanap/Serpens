@@ -1,27 +1,13 @@
-import {
-	expect,
-	test,
-	type Browser,
-	type BrowserContext,
-	type Locator,
-	type Page
-} from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { createI18n } from '../lib/i18n';
 import { LANGUAGE_PREFERENCE_STORAGE_KEY } from '../lib/i18n/locales';
 import { createNewGame, upgradeStore } from '../lib/game/state';
 import { simulateDay } from '../lib/game/simulateDay';
 import { openStoreAtTile } from '../lib/game/placement';
-import {
-	buildIndustrialBuilding,
-	getIndustrialPlacementBlockReason
-} from '../lib/game/industryPlacement';
-import type { IndustrialBuildingTypeId } from '../lib/game/types';
 import { openWorldCity, refreshWorldProgress } from '../lib/game/world';
 import { createEmptyFinanceState } from '../lib/game/finance';
 import { createInitialEventRuntime } from '../lib/game/eventSelection';
 import { calculateStockHealth } from '../lib/game/stock';
-import { collectGameAlerts } from '../lib/game/alerts';
-import { buildAlertReadModel } from '../lib/game/alertReadModel';
 import type { GameState } from '../lib/game/types';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
@@ -32,14 +18,19 @@ import {
 } from '../lib/persistence/saveCodec';
 import {
 	activeMapCanvas,
+	buildOnFirstValidTile,
 	controlDock,
-	dayReadout,
 	followAlert,
 	menuDialog,
 	menuTrigger,
 	openAlertList,
+	openChallengeCatalog,
 	openMenu,
+	openSaves,
 	openStoreDetail,
+	readDay,
+	resumeButton,
+	selectSimulationSpeed,
 	statusBar,
 	storeDetail,
 	timeControls
@@ -187,15 +178,9 @@ async function startRunningClock(page: Page): Promise<void> {
 }
 
 async function startRealClock(page: Page): Promise<void> {
-	const time = timeControls(page);
-	const resume = time.getByRole('button', { name: /^resume$/i });
+	const resume = resumeButton(page);
 	if (await resume.isVisible().catch(() => false)) await resume.click();
-	await time.getByRole('button', { name: '5×', exact: true }).click();
-}
-
-async function readDay(page: Page): Promise<number> {
-	const text = await dayReadout(page).innerText();
-	return Number(text.match(/\d+/)?.[0] ?? 0);
+	await selectSimulationSpeed(page, 5);
 }
 
 async function visibleDialogs(page: Page): Promise<Locator> {
@@ -265,19 +250,6 @@ function twoStoreGame(): GameState {
 		}
 	}
 	throw new Error('No second store tile found');
-}
-
-function buildOnFirstValidTile(
-	game: GameState,
-	buildingTypeId: IndustrialBuildingTypeId
-): GameState {
-	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId);
-	if (!city) throw new Error('Starter industry city missing');
-	const tile = city.tiles.find(
-		(candidate) => getIndustrialPlacementBlockReason(game, candidate.id, buildingTypeId) === null
-	);
-	if (!tile) throw new Error(`No valid tile for ${buildingTypeId}`);
-	return buildIndustrialBuilding(game, { tileId: tile.id, buildingTypeId });
 }
 
 function twoIndustryGame(): GameState {
@@ -505,10 +477,7 @@ function financeReviewGame(): GameState {
 
 async function startFirstProfit(page: Page): Promise<void> {
 	await page.locator('#app-boot').waitFor({ state: 'detached', timeout: MAP_BOOT });
-	await openMenu(page);
-	await menuDialog(page).getByRole('button', { name: 'Challenge catalog', exact: true }).click();
-	const catalog = page.getByRole('dialog', { name: 'Challenge catalog' });
-	await expect(catalog).toBeVisible();
+	const catalog = await openChallengeCatalog(page);
 	await catalog
 		.getByRole('article')
 		.filter({ has: page.getByRole('heading', { name: 'First Profit', exact: true }) })
@@ -657,7 +626,6 @@ for (const mode of ['before-founding', 'normal', 'challenge'] as const) {
 		browser
 	}) => {
 		test.slow();
-		test.setTimeout(900_000);
 		const i18n = createI18n('en');
 		const game = mode === 'normal' ? createNewGame('convenience', 42) : null;
 		const { context, page } = await openGame(browser, {
@@ -837,7 +805,6 @@ test('Goals opens by mouse from the completed-goals trophy after all steps', asy
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, {
 		game: allTiersClaimedGame(),
 		viewport: { width: 1024, height: 640 }
@@ -898,7 +865,6 @@ test('typing a stock field keeps text and blocks map keys until the drawer close
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, {
 		game: createNewGame('convenience', 42),
 		query: '?ui-comparison=1',
@@ -952,7 +918,6 @@ test('typing a stock field keeps text and blocks map keys until the drawer close
 
 test('live drawer and tray keep the map usable and time running', async ({ browser }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	// Retail: Stores drawer open, drag, swap drawer to another store, day advances.
 	const retail = await openGame(browser, { game: twoStoreGame() });
 	try {
@@ -1044,7 +1009,6 @@ test('live drawer and tray keep the map usable and time running', async ({ brows
 
 test('modals and placements stop time and time resumes afterwards', async ({ browser }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const retail = await openGame(browser, {
 		game: createNewGame('convenience', 42),
 		viewport: { width: 800, height: 600 }
@@ -1084,18 +1048,14 @@ test('modals and placements stop time and time resumes afterwards', async ({ bro
 			await expect(menuDialog(page)).toBeVisible();
 		}, 'menu modal');
 		await expectBlockedModal(async () => {
-			const menu = await openMenu(page);
-			await menu.getByRole('button', { name: 'Saves', exact: true }).click();
-			await expect(page.getByRole('dialog', { name: 'Saves', exact: true })).toBeVisible();
+			await openSaves(page);
 		}, 'saves modal');
 		await expectBlockedModal(async () => {
 			await page.keyboard.press('?');
 			await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
 		}, 'shortcut help modal');
 		await expectBlockedModal(async () => {
-			const menu = await openMenu(page);
-			await menu.getByRole('button', { name: 'Challenge catalog', exact: true }).click();
-			await expect(page.getByRole('dialog', { name: 'Challenge catalog' })).toBeVisible();
+			await openChallengeCatalog(page);
 		}, 'challenge catalog modal');
 
 		// Store placement.
@@ -1263,7 +1223,6 @@ test('one-panel transitions keep destinations, placements, rail and store detail
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const game = multiStateGame();
 	const store = game.stores[0]!;
 	const building = game.industrialBuildings.find((candidate) => candidate.typeId === 'grain-farm');
@@ -1351,7 +1310,6 @@ test('Escape closes surfaces in the spec order (modal, placement/rail, drawer/tr
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const game = multiStateGame();
 	const store = game.stores[0]!;
 	const { context, page } = await openGame(browser, {
@@ -1440,7 +1398,6 @@ test('Escape closes surfaces in the spec order (modal, placement/rail, drawer/tr
 
 test('desktop map runs edge to edge behind the opening guidance card', async ({ browser }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, {
 		game: createNewGame('convenience', 42)
 	});
@@ -1483,7 +1440,6 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, {
 		game: createNewGame('convenience', 42)
 	});
@@ -1544,7 +1500,6 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 
 test('compact map switch stays clickable above an open drawer or tray', async ({ browser }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, {
 		game: createNewGame('convenience', 42),
 		viewport: { width: 390, height: 844 }
@@ -1590,7 +1545,6 @@ test('save-read recovery row stays clear of time controls and retry works on nar
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	for (const viewport of [
 		{ width: 320, height: 568 },
 		{ width: 390, height: 844 }
@@ -1619,29 +1573,19 @@ test('save-read recovery row stays clear of time controls and retry works on nar
 			await expect(retry).toBeVisible({ timeout: MAP_BOOT });
 			const notice = controlDock(page).locator('.bar-notice');
 			await expect(notice).toBeVisible();
-			const recoveryLayoutOk = () =>
-				page.evaluate(() => {
-					const noticeEl = document.querySelector('.bar-notice');
-					const timeEl = document.querySelector('[data-frame-part="time-controls"]');
-					const retryEl = document.querySelector<HTMLElement>('.save-read-retry');
-					if (!noticeEl || !timeEl || !retryEl) return false;
-					const noticeBox = noticeEl.getBoundingClientRect();
-					const timeBox = timeEl.getBoundingClientRect();
-					const retryBox = retryEl.getBoundingClientRect();
-					const overlap = !(
-						noticeBox.bottom <= timeBox.top ||
-						timeBox.bottom <= noticeBox.top ||
-						noticeBox.right <= timeBox.left ||
-						timeBox.right <= noticeBox.left
-					);
-					const hit = document.elementFromPoint(
-						retryBox.left + retryBox.width / 2,
-						retryBox.top + retryBox.height / 2
-					);
-					const retryOwnsHit = hit === retryEl || (hit !== null && retryEl.contains(hit));
-					return !overlap && retryOwnsHit;
-				});
-			await expect.poll(recoveryLayoutOk).toBe(true);
+			const checkRecoveryRow = async () => {
+				const noticeBox = await notice.boundingBox();
+				const timeBox = await timeControls(page).boundingBox();
+				expect(noticeBox && timeBox && !boxesOverlap(noticeBox, timeBox)).toBe(true);
+				await retry.click({ trial: true, timeout: 5000 });
+			};
+			await checkRecoveryRow();
+			for (const destination of ['Stores', 'Supply']) {
+				await barButton(page, destination).click();
+				const panel = page.getByRole('dialog', { name: destination, exact: true });
+				await expect(panel).toBeFocused();
+				await checkRecoveryRow();
+			}
 			const attemptsBefore = await page.evaluate(
 				() => (window as typeof window & { saveReadAttempts?: number }).saveReadAttempts ?? 0
 			);
@@ -1664,9 +1608,7 @@ test('grouped stock alert shares one picture, lists both stores, and counts two 
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const game = groupedStockGame();
-	const model = buildAlertReadModel(game, collectGameAlerts(game));
 	const { context, page } = await openGame(browser, { game });
 	try {
 		await waitRetailReady(page);
@@ -1679,7 +1621,7 @@ test('grouped stock alert shares one picture, lists both stores, and counts two 
 		await expect(column.locator('.alert-picture[data-picture-id^="store-stock:"]')).toHaveCount(1);
 		await expect(controlDock(page).locator('.bar-badge[data-badge="stores"]')).toHaveText('2');
 		await expect(page.locator('[data-frame-part="bottom-bar"] [data-badge="staff"]')).toHaveText(
-			String(model.badges.staff)
+			'1'
 		);
 
 		await stockPicture.click();
@@ -1688,6 +1630,14 @@ test('grouped stock alert shares one picture, lists both stores, and counts two 
 		await expect(rows.nth(0)).toHaveAttribute('aria-label', 'Store #1: Bottled Water');
 		await expect(rows.nth(1)).toHaveAttribute('aria-label', 'Store #2: Bottled Water and Snacks');
 
+		await page.keyboard.press('c');
+		const events = page.getByRole('dialog', { name: 'Events', exact: true });
+		await expect(events).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(events).toHaveCount(0);
+
+		await expect(rows).toHaveCount(0);
+		await stockPicture.click();
 		await rows.nth(0).click();
 		const firstDetail = page
 			.getByRole('dialog')
@@ -1714,10 +1664,8 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 	browser
 }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	// Several alert kinds with hidden pictures.
 	const kindsGame = alertKindsGame();
-	const model = buildAlertReadModel(kindsGame, collectGameAlerts(kindsGame));
 	const kinds = await openGame(browser, {
 		game: kindsGame,
 		viewport: { width: 1024, height: 640 }
@@ -1729,12 +1677,18 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 		const visiblePictures = column.locator(
 			'.alert-column-items > .alert-disclosure > .alert-picture'
 		);
-		await expect(visiblePictures).toHaveCount(model.pictures.length);
+		await expect(visiblePictures).toHaveCount(5);
 		const domIds = await visiblePictures.evaluateAll((nodes) =>
 			nodes.map((node) => node.getAttribute('data-picture-id'))
 		);
-		expect(domIds).toEqual(model.pictures.map((picture) => picture.id));
-		await expect(column.locator('.alert-more')).toHaveText(`+${model.hiddenCount}`);
+		expect(domIds).toEqual([
+			'lowCashRunway:bank',
+			'store-stock:product:bottled-water',
+			'factory-blocked:building:water-pump',
+			'industry-warehouse-missing:building:water-pump',
+			'store-understaffed:store-type:convenience'
+		]);
+		await expect(column.locator('.alert-more')).toHaveText('+2');
 		const badgeTexts = Object.fromEntries(
 			await controlDock(page)
 				.locator('.bar-badge')
@@ -1742,17 +1696,12 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 					nodes.map((node) => [node.getAttribute('data-badge'), node.textContent?.trim()])
 				)
 		);
-		expect(badgeTexts).toEqual({
-			stores: String(model.badges.stores),
-			staff: String(model.badges.staff),
-			supply: String(model.badges.supply),
-			money: String(model.badges.money)
-		});
-		await expect(column.getByRole('status')).toHaveText(`${model.alertCount} alerts`);
+		expect(badgeTexts).toEqual({ stores: '2', staff: '1', supply: '2', money: '3' });
+		await expect(column.getByRole('status')).toHaveText('8 alerts');
 
 		await column.locator('.alert-more').click();
 		const hidden = column.locator('.hidden-list .alert-list-picture');
-		await expect(hidden).toHaveCount(model.hiddenPictures.length);
+		await expect(hidden).toHaveCount(2);
 		await expect(hidden.nth(0)).toHaveAttribute('aria-label', /payment of .* is due on day 8/);
 		await expect(hidden.nth(1)).toHaveAttribute('aria-label', /Debt-service coverage/);
 	} finally {
@@ -1806,7 +1755,6 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 
 test('alert fixes inspect a blocked factory and start warehouse placement', async ({ browser }) => {
 	test.slow();
-	test.setTimeout(900_000);
 	const factory = await openGame(browser, {
 		game: blockedFactoryGame(),
 		viewport: { width: 1024, height: 640 }
@@ -1844,298 +1792,30 @@ test('alert fixes inspect a blocked factory and start warehouse placement', asyn
 
 // ---- Accessibility audit --------------------------------------------------
 
-interface IconControlAudit {
-	total: number;
-	iconOnly: string[];
-	failures: string[];
-}
-
-type AuditCdpSession = Awaited<ReturnType<BrowserContext['newCDPSession']>>;
-
-async function auditIconOnlyControls(
-	page: Page,
-	state: string,
-	cdp: AuditCdpSession
-): Promise<IconControlAudit> {
-	// Identify controls with no CSS-visible text (including CSS-drawn icons and
-	// aria-label-only controls), then read the browser's computed accessible
-	// name from the Chromium accessibility tree for each one.
-	const marked = await page.evaluate((stateLabel) => {
-		function hasZeroAlpha(color: string): boolean {
-			if (color === 'transparent') return true;
-			const match = color.match(/^rgba?\((.*)\)$/i);
-			if (!match) return false;
-			const body = match[1]!.trim();
-			const slash = body.split('/');
-			if (slash.length === 2) return parseFloat(slash[1]!) === 0;
-			const comma = body.split(',');
-			if (comma.length === 4) return parseFloat(comma[3]!) === 0;
-			return false;
-		}
-		function isScrollableIntoView(node: Element, rect: DOMRect): boolean {
-			// A control scrolled out of a visible scroll container is still reachable,
-			// so its label counts as visible rather than as an offscreen label.
-			for (let current = node.parentElement; current; current = current.parentElement) {
-				const style = getComputedStyle(current);
-				const scrollsX = style.overflowX === 'auto' || style.overflowX === 'scroll';
-				const scrollsY = style.overflowY === 'auto' || style.overflowY === 'scroll';
-				if (!scrollsX && !scrollsY) continue;
-				const ancestorRect = current.getBoundingClientRect();
-				if (
-					ancestorRect.width === 0 ||
-					ancestorRect.height === 0 ||
-					ancestorRect.right <= 0 ||
-					ancestorRect.bottom <= 0 ||
-					ancestorRect.left >= window.innerWidth ||
-					ancestorRect.top >= window.innerHeight
-				) {
-					continue;
-				}
-				const contentLeft = rect.left - ancestorRect.left + current.scrollLeft;
-				const contentTop = rect.top - ancestorRect.top + current.scrollTop;
-				const reachableX = scrollsX
-					? contentLeft + rect.width > 0 && contentLeft < current.scrollWidth
-					: rect.right > ancestorRect.left && rect.left < ancestorRect.right;
-				const reachableY = scrollsY
-					? contentTop + rect.height > 0 && contentTop < current.scrollHeight
-					: rect.bottom > ancestorRect.top && rect.top < ancestorRect.bottom;
-				if (reachableX && reachableY) return true;
-			}
-			return false;
-		}
-		type Bounds = { left: number; top: number; right: number; bottom: number };
-		function toBounds(rect: DOMRect): Bounds {
-			return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-		}
-		function intersects(a: Bounds, b: Bounds): boolean {
-			return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
-		}
-		function intersect(a: Bounds, b: Bounds): Bounds {
-			return {
-				left: Math.max(a.left, b.left),
-				top: Math.max(a.top, b.top),
-				right: Math.min(a.right, b.right),
-				bottom: Math.min(a.bottom, b.bottom)
-			};
-		}
-		function isEmpty(bounds: Bounds): boolean {
-			return bounds.right <= bounds.left || bounds.bottom <= bounds.top;
-		}
-		function clipBounds(clipper: Element): Bounds | null {
-			const style = getComputedStyle(clipper);
-			const clipsX = style.overflowX !== 'visible';
-			const clipsY = style.overflowY !== 'visible';
-			if (!clipsX && !clipsY) return null;
-			const box = clipper.getBoundingClientRect();
-			return {
-				left: clipsX ? box.left + (parseFloat(style.borderLeftWidth) || 0) : -Infinity,
-				top: clipsY ? box.top + (parseFloat(style.borderTopWidth) || 0) : -Infinity,
-				right: clipsX ? box.right - (parseFloat(style.borderRightWidth) || 0) : Infinity,
-				bottom: clipsY ? box.bottom - (parseFloat(style.borderBottomWidth) || 0) : Infinity
-			};
-		}
-		function visibleBounds(
-			node: Element,
-			control: Element,
-			controlRect: DOMRect,
-			scrollableIntoView: boolean
-		): Bounds | null {
-			let bounds = toBounds(node.getBoundingClientRect());
-			if (!scrollableIntoView) {
-				bounds = intersect(bounds, {
-					left: 0,
-					top: 0,
-					right: window.innerWidth,
-					bottom: window.innerHeight
-				});
-			}
-			// Clip against every ancestor that hides overflow. When a control is
-			// scrolled out of a scroll container but can be scrolled into view, that
-			// container's clip does not apply while the control itself is outside it.
-			for (
-				let current: Element | null = node === control ? control : node.parentElement;
-				current;
-				current = current.parentElement
-			) {
-				const clipping = clipBounds(current);
-				if (!clipping) continue;
-				if (
-					!control.contains(current) &&
-					scrollableIntoView &&
-					!intersects(toBounds(controlRect), clipping)
-				) {
-					continue;
-				}
-				bounds = intersect(bounds, clipping);
-				if (isEmpty(bounds)) return null;
-			}
-			return isEmpty(bounds) ? null : bounds;
-		}
-		function isVisuallyHidden(node: Element, control: Element, controlRect: DOMRect): boolean {
-			if (node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return true;
-			const style = getComputedStyle(node);
-			if (style.display === 'none' || style.visibility === 'hidden') return true;
-			if (node.classList.contains('sr-only')) return true;
-			if (style.clipPath === 'inset(50%)') return true;
-			// Chromium's accessible name still includes these, so they must not
-			// count as visible labels when deciding whether a control is icon-only.
-			// A zero opacity on any ancestor also makes the cumulative opacity zero.
-			if (Number(style.opacity) === 0) return true;
-			if (parseFloat(style.fontSize) === 0) return true;
-			if (hasZeroAlpha(style.color)) return true;
-			if (parseFloat(style.textIndent) <= -999) return true;
-			// Offscreen or clipped text is visually hidden regardless of CSS
-			// positioning; getBoundingClientRect already accounts for transforms.
-			// A label only counts when its visible area (clipped by viewport and
-			// clipping ancestors) overlaps the control's visible area, so text
-			// translated away or hidden behind overflow:hidden cannot be a label.
-			const rect = node.getBoundingClientRect();
-			const hasSize = rect.width > 0 && rect.height > 0;
-			if (hasSize) {
-				const scrollableIntoView = isScrollableIntoView(control, controlRect);
-				const labelVisible = visibleBounds(node, control, controlRect, scrollableIntoView);
-				const controlVisible = visibleBounds(control, control, controlRect, scrollableIntoView);
-				if (!labelVisible || !controlVisible || !intersects(labelVisible, controlVisible)) {
-					return true;
-				}
-			}
-			return (
-				style.position === 'absolute' &&
-				style.width === '1px' &&
-				style.height === '1px' &&
-				style.overflow === 'hidden'
-			);
-		}
-		function isHiddenWithin(node: Element, stop: Element, controlRect: DOMRect): boolean {
-			for (let current: Element | null = node; current; current = current.parentElement) {
-				if (isVisuallyHidden(current, stop, controlRect)) return true;
-				if (current === stop) break;
-			}
-			return false;
-		}
-		function visibleText(el: Element): string {
-			const parts: string[] = [];
-			const controlRect = el.getBoundingClientRect();
-			const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-				const text = node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-				const parent = node.parentElement;
-				if (text && parent && !isHiddenWithin(parent, el, controlRect)) parts.push(text);
-			}
-			return parts.join(' ').trim();
-		}
-
-		const selector =
-			'button, a[href], summary, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], input[type="submit"], input[type="button"], input[type="reset"]';
-		const candidates: Array<{ id: number; descriptor: string }> = [];
-		let total = 0;
-		for (const el of document.querySelectorAll(selector)) {
-			const style = getComputedStyle(el);
-			const rect = el.getBoundingClientRect();
-			if (style.visibility === 'hidden' || style.display === 'none') continue;
-			if (rect.width === 0 || rect.height === 0) continue;
-			if (el.closest('[aria-hidden="true"], [inert]')) continue;
-			let inClosedDetails = false;
-			for (let current = el.parentElement; current; current = current.parentElement) {
-				if (current.tagName === 'SUMMARY') break;
-				if (current.tagName === 'DETAILS' && !current.hasAttribute('open')) {
-					inClosedDetails = true;
-					break;
-				}
-			}
-			if (inClosedDetails) continue;
-			total += 1;
-			if (visibleText(el).length !== 0) continue;
-			const id = candidates.length;
-			el.setAttribute('data-a11y-audit-id', String(id));
-			const tag = el.tagName.toLowerCase();
-			const className =
-				typeof el.className === 'string' && el.className.trim()
-					? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}`
-					: '';
-			const hasArt = el.querySelector('img, svg') !== null;
-			const hasCssIcon = [el, ...el.querySelectorAll('*')].some(
-				(node) => getComputedStyle(node).backgroundImage !== 'none'
-			);
-			const kind = hasArt ? 'art' : hasCssIcon ? 'css-icon' : 'no-art';
-			candidates.push({ id, descriptor: `${stateLabel}: <${tag}${className}> (${kind}):` });
-		}
-		return { total, candidates };
-	}, state);
-
-	const iconOnlyNames: string[] = [];
-	const failures: string[] = [];
-	if (marked.candidates.length > 0) {
-		const arrayResult = await cdp.send('Runtime.evaluate', {
-			expression:
-				"Array.from(document.querySelectorAll('[data-a11y-audit-id]')).sort((a, b) => Number(a.getAttribute('data-a11y-audit-id')) - Number(b.getAttribute('data-a11y-audit-id')))",
-			returnByValue: false
-		});
-		const arrayObjectId = arrayResult.result.objectId;
-		let elementObjectIds: string[] = [];
-		if (arrayObjectId) {
-			const properties = await cdp.send('Runtime.getProperties', {
-				objectId: arrayObjectId,
-				ownProperties: true
-			});
-			elementObjectIds = properties.result
-				.filter((property) => /^\d+$/.test(property.name) && property.value?.objectId)
-				.sort((left, right) => Number(left.name) - Number(right.name))
-				.map((property) => property.value!.objectId!);
-		}
-		const axTree = await cdp.send('Accessibility.getFullAXTree');
-		const namesByBackend = new Map<number, string>();
-		for (const allowIgnored of [false, true]) {
-			for (const node of axTree.nodes) {
-				const backendId = node.backendDOMNodeId;
-				if (backendId === undefined || Boolean(node.ignored) !== allowIgnored) continue;
-				if (namesByBackend.has(backendId)) continue;
-				namesByBackend.set(backendId, node.name?.value?.trim() ?? '');
-			}
-		}
-		for (let index = 0; index < marked.candidates.length; index += 1) {
-			const candidate = marked.candidates[index]!;
-			let name = '';
-			const objectId = elementObjectIds[index];
-			if (objectId) {
-				const described = await cdp.send('DOM.describeNode', { objectId });
-				name = namesByBackend.get(described.node.backendNodeId) ?? '';
-			}
-			iconOnlyNames.push(name);
-			const keyLike = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+)+$/.test(name);
-			if (!name) failures.push(`${candidate.descriptor} icon-only control without accessible name`);
-			else if (keyLike)
-				failures.push(`${candidate.descriptor} accessible name fell back to key ${name}`);
-		}
-		await page.evaluate(() => {
-			document
-				.querySelectorAll('[data-a11y-audit-id]')
-				.forEach((node) => node.removeAttribute('data-a11y-audit-id'));
-		});
-	}
-	return { total: marked.total, iconOnly: iconOnlyNames, failures };
-}
-
 for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 	test(`icon-only controls have translated accessible names without key fallbacks (${locale})`, async ({
 		browser
 	}) => {
 		test.slow();
-		test.setTimeout(900_000);
 		const { context, page } = await openGame(browser, {
 			game: multiStateGame(),
 			locale,
 			query: '?ui-comparison=1',
 			viewport: { width: 1024, height: 640 }
 		});
-		const cdp = await context.newCDPSession(page);
 		const i18n = createI18n(locale);
-		const failures: string[] = [];
-		const auditedNames = new Set<string>();
 		const audit = async (state: string) => {
-			const result = await auditIconOnlyControls(page, `${locale} ${state}`, cdp);
-			failures.push(...result.failures);
-			for (const name of result.iconOnly) auditedNames.add(name);
+			// Check the computed name of every exposed control, including icons.
+			const invalidName = /^(?:[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+)+)?$/;
+			for (const role of ['button', 'link', 'tab', 'checkbox', 'switch'] as const) {
+				await expect(
+					page.getByRole(role, { name: invalidName }),
+					`${state} – unnamed or untranslated ${role}`
+				).toHaveCount(0);
+			}
+			for (const summary of await page.locator('summary:visible').all()) {
+				await expect(summary, state).not.toHaveAccessibleName(invalidName);
+			}
 		};
 		try {
 			const canvas = await waitRetailReady(page);
@@ -2154,7 +1834,7 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 			// Frame controls.
 			await audit('base frame');
 			const gear = statusBar(page).locator('.gear-button');
-			await expect(gear).toHaveAttribute('aria-label', i18n.t('gameMenu.menu'));
+			await expect(gear).toHaveAccessibleName(i18n.t('gameMenu.menu'));
 			await expect(gear).toHaveAttribute('title', i18n.t('gameMenu.menu'));
 			for (const key of [
 				'route.mapEyebrow.retail',
@@ -2162,20 +1842,22 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 				'route.mapEyebrow.world'
 			] as const) {
 				const button = statusBar(page).getByRole('button', { name: i18n.t(key), exact: true });
-				await expect(button).toHaveAttribute('aria-label', i18n.t(key));
+				await expect(button).toHaveAccessibleName(i18n.t(key));
 			}
 			await expect(page.locator('[data-frame-part="alert-column"]')).toHaveAttribute(
 				'aria-label',
 				i18n.t('topBar.alerts')
 			);
-			const timeButtons = timeControls(page).locator('button');
-			const timeLabels = await timeButtons.evaluateAll((nodes) =>
-				nodes.map((node) => node.getAttribute('aria-label') ?? '')
-			);
-			expect(
-				timeLabels.includes(i18n.t('controlDesk.resume')) ||
-					timeLabels.includes(i18n.t('controlDesk.pause'))
-			).toBe(true);
+			await expect(
+				timeControls(page)
+					.getByRole('button', { name: i18n.t('controlDesk.resume'), exact: true })
+					.or(
+						timeControls(page).getByRole('button', {
+							name: i18n.t('controlDesk.pause'),
+							exact: true
+						})
+					)
+			).toBeVisible();
 
 			// Destinations and tabs opened structurally (locale-independent).
 			const barButtons = controlDock(page).locator('.bar-button');
@@ -2185,10 +1867,7 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 			await barButtons.nth(1).click();
 			const stores = page.getByRole('dialog', { name: i18n.labels.destination('stores') });
 			await expect(stores).toBeVisible();
-			await expect(stores.locator('.game-shell-close')).toHaveAttribute(
-				'aria-label',
-				expectedStoresClose
-			);
+			await expect(stores.locator('.game-shell-close')).toHaveAccessibleName(expectedStoresClose);
 			await audit('stores');
 			await stores.locator('.game-shell-tab').nth(1).click();
 			await audit('stores rules');
@@ -2283,160 +1962,6 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 				await expect(
 					statusBar(page).getByRole('button', { name: i18n.t(key), exact: true })
 				).toBeVisible();
-			}
-
-			expect(failures, failures.join('\n')).toEqual([]);
-			expect(auditedNames.size).toBeGreaterThan(0);
-
-			if (locale === 'en') {
-				// Negative fixture: an unnamed CSS-drawn icon control is reported
-				// even with no img/svg, and CSS-hidden text does not count as its
-				// label.
-				await page.evaluate(() => {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.id = 'a11y-negative-fixture';
-					button.style.cssText =
-						'position:fixed;left:12px;top:12px;width:28px;height:28px;z-index:9999;border:0;background-image:linear-gradient(45deg,#000,#fff);background-size:16px 16px;background-repeat:no-repeat;';
-					document.body.appendChild(button);
-				});
-				const unnamed = await auditIconOnlyControls(page, 'en negative fixture', cdp);
-				expect(
-					unnamed.failures.some((failure) =>
-						failure.includes('icon-only control without accessible name')
-					),
-					unnamed.failures.join('\n')
-				).toBe(true);
-				await page.evaluate(() => {
-					const hidden = document.createElement('span');
-					hidden.style.display = 'none';
-					hidden.textContent = 'Hidden label';
-					document.querySelector('#a11y-negative-fixture')?.appendChild(hidden);
-				});
-				const hiddenLabel = await auditIconOnlyControls(
-					page,
-					'en negative fixture hidden text',
-					cdp
-				);
-				expect(
-					hiddenLabel.failures.some((failure) =>
-						failure.includes('icon-only control without accessible name')
-					),
-					hiddenLabel.failures.join('\n')
-				).toBe(true);
-				// Negative fixture: opacity:0 dotted-key text is not a visible label,
-				// so the control is icon-only and Chromium's computed name falls back
-				// to the message key.
-				await page.evaluate(() => {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.id = 'a11y-opacity-fixture';
-					button.style.cssText =
-						'position:fixed;left:52px;top:12px;width:28px;height:28px;z-index:9999;border:0;background-image:linear-gradient(45deg,#000,#fff);background-size:16px 16px;background-repeat:no-repeat;';
-					const hidden = document.createElement('span');
-					hidden.style.opacity = '0';
-					hidden.textContent = 'route.menu';
-					button.appendChild(hidden);
-					document.body.appendChild(button);
-				});
-				const opacityKey = await auditIconOnlyControls(
-					page,
-					'en negative fixture opacity text',
-					cdp
-				);
-				expect(
-					opacityKey.failures.some((failure) =>
-						failure.includes('accessible name fell back to key route.menu')
-					),
-					opacityKey.failures.join('\n')
-				).toBe(true);
-				// Negative fixture: static inline-block text translated offscreen is
-				// not a visible label either.
-				await page.evaluate(() => document.querySelector('#a11y-opacity-fixture')?.remove());
-				await page.evaluate(() => {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.id = 'a11y-offscreen-fixture';
-					button.style.cssText =
-						'position:fixed;left:92px;top:12px;width:28px;height:28px;z-index:9999;border:0;background-image:linear-gradient(45deg,#000,#fff);background-size:16px 16px;background-repeat:no-repeat;';
-					const hidden = document.createElement('span');
-					hidden.style.cssText = 'display:inline-block;transform:translateX(-10000px);';
-					hidden.textContent = 'route.menu';
-					button.appendChild(hidden);
-					document.body.appendChild(button);
-				});
-				const offscreenKey = await auditIconOnlyControls(
-					page,
-					'en negative fixture offscreen text',
-					cdp
-				);
-				expect(
-					offscreenKey.failures.some((failure) =>
-						failure.includes('accessible name fell back to key route.menu')
-					),
-					offscreenKey.failures.join('\n')
-				).toBe(true);
-				// Negative fixture: a label translated right inside an overflow:auto
-				// container grows the container's scrollWidth, but it cannot be seen
-				// together with its control, so it is not a visible label either.
-				await page.evaluate(() => document.querySelector('#a11y-offscreen-fixture')?.remove());
-				await page.evaluate(() => {
-					const container = document.createElement('div');
-					container.id = 'a11y-scroll-fixture';
-					container.style.cssText =
-						'position:fixed;left:130px;top:12px;width:40px;height:40px;z-index:9999;overflow:auto;';
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.style.cssText =
-						'width:28px;height:28px;border:0;background-image:linear-gradient(45deg,#000,#fff);background-size:16px 16px;background-repeat:no-repeat;';
-					const hidden = document.createElement('span');
-					hidden.style.cssText = 'display:inline-block;transform:translateX(10000px);';
-					hidden.textContent = 'route.menu';
-					button.appendChild(hidden);
-					container.appendChild(button);
-					document.body.appendChild(container);
-				});
-				const scrollKey = await auditIconOnlyControls(
-					page,
-					'en negative fixture scrollable offscreen text',
-					cdp
-				);
-				expect(
-					scrollKey.failures.some((failure) =>
-						failure.includes('accessible name fell back to key route.menu')
-					),
-					scrollKey.failures.join('\n')
-				).toBe(true);
-				// Negative fixture: a label overlapping the control's border box but
-				// fully outside its overflow:hidden padding box is clipped away.
-				await page.evaluate(() => document.querySelector('#a11y-scroll-fixture')?.remove());
-				await page.evaluate(() => {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.id = 'a11y-clip-fixture';
-					button.style.cssText =
-						'position:fixed;left:176px;top:12px;width:28px;height:28px;z-index:9999;box-sizing:border-box;border:8px solid #123;padding:0;overflow:hidden;background-image:linear-gradient(45deg,#000,#fff);background-size:16px 16px;background-repeat:no-repeat;';
-					const hidden = document.createElement('span');
-					hidden.style.cssText =
-						'position:absolute;left:-16px;top:0;width:12px;height:12px;overflow:hidden;';
-					hidden.textContent = 'route.menu';
-					button.appendChild(hidden);
-					document.body.appendChild(button);
-				});
-				const clipKey = await auditIconOnlyControls(page, 'en negative fixture clipped text', cdp);
-				expect(
-					clipKey.failures.some((failure) =>
-						failure.includes('accessible name fell back to key route.menu')
-					),
-					clipKey.failures.join('\n')
-				).toBe(true);
-				await page.evaluate(() =>
-					document
-						.querySelectorAll(
-							'#a11y-negative-fixture, #a11y-opacity-fixture, #a11y-offscreen-fixture, #a11y-scroll-fixture, #a11y-clip-fixture'
-						)
-						.forEach((node) => node.remove())
-				);
 			}
 		} finally {
 			await context.close();

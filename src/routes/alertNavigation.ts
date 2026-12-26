@@ -1,61 +1,8 @@
 import type { GameAlert } from '$lib/game/alerts';
 import { resolveAlertLead, resolveStoreInventoryPolicy } from '$lib/game/alerts';
-import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import { getAffectedStockProductIds } from '$lib/game/stock';
 import { buildStockRiskStatusContexts } from '$lib/game/stockRecovery';
 import type { GameState, ProductId } from '$lib/game/types';
-
-export interface AlertDestinationNavigation {
-	kind: 'destination';
-	destination: GameDestinationId;
-	tab: GameTabId | null;
-	focusedFinanceLoanId: string | null;
-}
-
-export interface AlertWorldRouteNavigation {
-	kind: 'world-route';
-	routeId: string;
-}
-
-export interface AlertStoreNavigation {
-	kind: 'store';
-}
-
-export interface AlertBuildingNavigation {
-	kind: 'building';
-	preferredFix: 'warehouse' | 'rail' | null;
-}
-
-export type AlertNavigation =
-	| AlertDestinationNavigation
-	| AlertWorldRouteNavigation
-	| AlertStoreNavigation
-	| AlertBuildingNavigation;
-
-/**
- * Resolves an alert's lead from the exhaustive alert kind table. Destination
- * and route leads become navigation; store and building leads mark which live
- * lookup the map navigation route must perform.
- */
-export function resolveAlertNavigation(alert: GameAlert): AlertNavigation | null {
-	const lead = resolveAlertLead(alert);
-	switch (lead.kind) {
-		case 'destination':
-			return {
-				kind: 'destination',
-				destination: lead.destination,
-				tab: lead.tab,
-				focusedFinanceLoanId:
-					lead.destination === 'money' && lead.tab === 'finance' ? (alert.loanId ?? null) : null
-			};
-		case 'route':
-			return alert.routeId ? { kind: 'world-route', routeId: alert.routeId } : null;
-		case 'store':
-			return { kind: 'store' };
-		case 'building':
-			return { kind: 'building', preferredFix: lead.preferredFix };
-	}
-}
 
 export interface StockAlertDestination {
 	cityId: string;

@@ -7,10 +7,11 @@
 		type UiIconName
 	} from '$lib/assets/gameArt';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
-	import { evaluateProgression, type ProgressionGoalEvaluation } from '$lib/game/progression';
+	import { evaluateCurrentTier, type ProgressionGoalEvaluation } from '$lib/game/progression';
 	import type { GameState } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
-	import { evaluateMetric, METRIC_REGISTRY } from '$lib/scenarios/metrics';
+	import { completedProgressionLabels, formatEvidenceValue } from '$lib/i18n/scenarioCopy';
+	import { METRIC_REGISTRY } from '$lib/scenarios/metrics';
 	import type { ObjectiveEvidence, ScenarioMetricQuery } from '$lib/scenarios/types';
 	import { on } from 'svelte/events';
 	import type { Attachment } from 'svelte/attachments';
@@ -68,11 +69,10 @@
 	// 900px the desktop three-region strip's centred goal strip and city block
 	// do not fit side by side, so the medallion opens the map switch popover.
 	const viewportWidth = $derived(innerWidth.current ?? 1440);
-	const compact = $derived(viewportWidth <= 900);
-	// Every compact strip (phones and intermediate widths) switches large
+	// Every compact strip (phones and intermediate widths) also switches large
 	// monetary readouts to compact notation so cash, goals and gear fit
 	// without overlapping; the full amount stays in the accessible text.
-	const compactLargeCash = $derived(viewportWidth <= 900);
+	const compact = $derived(viewportWidth <= 900);
 	const LARGE_CASH_THRESHOLD = 1_000_000;
 	let mapSwitchOpen = $state(false);
 
@@ -96,36 +96,11 @@
 	});
 
 	const showGoals = $derived(game !== null && mode === 'sandbox');
-	const progression = $derived(showGoals && game ? evaluateProgression(game) : null);
-	const currentTier = $derived(progression?.currentTier ?? null);
-	const allTiersClaimed = $derived(progression?.allTiersClaimed ?? false);
+	const currentTier = $derived(showGoals && game ? evaluateCurrentTier(game) : null);
 	const lastReport = $derived(game?.reports.at(-1) ?? null);
 
-	const completeSummary = $derived.by(() => {
-		if (!game || !progression?.allTiersClaimed) return null;
-		const claimedOnDay = game.progression.claims.at(-1)?.claimedOnDay ?? game.day;
-		const peakBookValue = evaluateMetric(
-			game,
-			{ metric: 'peak-company-book-value' },
-			{ kind: 'run-to-date' }
-		).actual;
-		return { claimedOnDay, peakBookValue, storeCap: game.storeCap };
-	});
-
 	const trophySummary = $derived(
-		completeSummary
-			? [
-					i18n.t('progression.panel.claimedOnDay', {
-						day: i18n.format.integer(completeSummary.claimedOnDay)
-					}),
-					i18n.t('progression.panel.peakBookValue', {
-						value: i18n.format.currency(completeSummary.peakBookValue)
-					}),
-					i18n.t('progression.panel.storeCap', {
-						cap: i18n.format.integer(completeSummary.storeCap)
-					})
-				].join(' · ')
-			: ''
+		showGoals && game && !currentTier ? completedProgressionLabels(game, i18n).join(' · ') : null
 	);
 
 	const nextMilestoneLabel = $derived(
@@ -133,17 +108,6 @@
 			? i18n.t('progression.panel.nextMilestone', { tier: i18n.t(currentTier.tier.titleKey) })
 			: ''
 	);
-
-	function formatGoalValue(evidence: ObjectiveEvidence, value: number): string {
-		switch (METRIC_REGISTRY[evidence.metric].format) {
-			case 'currency':
-				return i18n.format.currency(value);
-			case 'percent':
-				return i18n.format.percent(value);
-			default:
-				return i18n.format.decimal(value);
-		}
-	}
 
 	const compactFormats = $derived.by(() => {
 		const locale = i18n.locale;
@@ -169,13 +133,13 @@
 	});
 
 	function cashReadout(value: number): string {
-		return compactLargeCash && Math.abs(value) >= LARGE_CASH_THRESHOLD
+		return compact && Math.abs(value) >= LARGE_CASH_THRESHOLD
 			? compactFormats.currency.format(value)
 			: i18n.format.currency(value);
 	}
 
 	function cashChangeReadout(value: number): string {
-		return compactLargeCash && Math.abs(value) >= LARGE_CASH_THRESHOLD
+		return compact && Math.abs(value) >= LARGE_CASH_THRESHOLD
 			? compactFormats.signedCurrency.format(value)
 			: i18n.format.signedCurrency(value);
 	}
@@ -196,14 +160,14 @@
 	}
 
 	function goalLabel(goal: ProgressionGoalEvaluation): string {
-		const target = formatGoalValue(goal.evidence, goal.evidence.target);
+		const target = formatEvidenceValue(goal.evidence, goal.evidence.target, i18n);
 		return i18n.t(goal.goal.labelKey, { target });
 	}
 
 	function goalProgressLabel(goal: ProgressionGoalEvaluation): string {
 		return `${goalLabel(goal)} — ${i18n.t('scenarioObjectives.actualTarget', {
-			actual: formatGoalValue(goal.evidence, goal.evidence.actual),
-			target: formatGoalValue(goal.evidence, goal.evidence.target)
+			actual: formatEvidenceValue(goal.evidence, goal.evidence.actual, i18n),
+			target: formatEvidenceValue(goal.evidence, goal.evidence.target, i18n)
 		})}`;
 	}
 
@@ -293,7 +257,7 @@
 			{/each}
 			<span id={goalsProgressId} class="sr-only">{goalProgressSummary}</span>
 		</button>
-	{:else if showGoals && allTiersClaimed}
+	{:else if trophySummary}
 		<button
 			type="button"
 			class="goals-trophy"
@@ -396,11 +360,8 @@
 		height: 100%;
 		border: 2px solid var(--frame-outline);
 		border-radius: 16px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow);
 		color: var(--frame-cream);
 	}
 
@@ -590,11 +551,8 @@
 		padding: 0;
 		border: 2px solid var(--frame-outline);
 		border-radius: 14px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 4px 0 var(--frame-outline),
-			0 8px 14px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-small);
 		color: var(--frame-brass-light);
 		display: grid;
 		place-items: center;
@@ -703,7 +661,7 @@
 			align-items: center;
 			gap: 8px;
 			pointer-events: auto;
-			background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
+			background: var(--frame-plate-bg);
 			border: 2px solid var(--frame-outline);
 			border-radius: 14px;
 			box-shadow:
@@ -776,7 +734,7 @@
 			padding: 8px;
 			border: 2px solid var(--frame-outline);
 			border-radius: 12px;
-			background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
+			background: var(--frame-plate-bg);
 			box-shadow:
 				inset 0 0 0 2px var(--frame-brass),
 				0 5px 0 var(--frame-outline),

@@ -87,7 +87,8 @@ export const ESCAPE_MODAL_ORDER = [
 
 export const ESCAPE_DOCK_ORDER = [
 	'build-menu',
-	'management-panel'
+	'management-panel',
+	'store-detail'
 ] as const satisfies readonly DockOverlayId[];
 
 export function selectOverlayGates(snapshot: OverlaySnapshot) {
@@ -130,7 +131,6 @@ export function resolveEscapeTarget(snapshot: OverlaySnapshot): EscapeResolution
 	for (const overlay of ESCAPE_DOCK_ORDER) {
 		if (open.has(overlay)) return { type: 'close-overlay', overlay };
 	}
-	if (open.has('store-detail')) return { type: 'close-overlay', overlay: 'store-detail' };
 	if (snapshot.selected.worldCity) return { type: 'clear-selection', kind: 'worldCity' };
 	if (snapshot.selected.retailTile) return { type: 'clear-selection', kind: 'retailTile' };
 	if (snapshot.selected.industryTile) return { type: 'clear-selection', kind: 'industryTile' };

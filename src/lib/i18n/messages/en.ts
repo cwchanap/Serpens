@@ -780,7 +780,6 @@ export const en = {
 	},
 	storeDetail: {
 		staffTitle: '{storeName} staff',
-		close: 'Close',
 		closeLabel: 'Close store details',
 		sections: '{storeName} sections',
 		pressureSummary: {

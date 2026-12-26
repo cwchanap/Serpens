@@ -221,25 +221,43 @@ export interface ProgressionEvaluation {
 	allTiersClaimed: boolean;
 }
 
+function evaluateTier(
+	tier: ProgressionTier,
+	claimedOnDay: number | null,
+	game: GameState
+): ProgressionTierEvaluation {
+	const goals = tier.goals.map<ProgressionGoalEvaluation>((goal) => {
+		const { evidence, passes } = evaluateCondition(goal, game);
+		return { goal, evidence, passes };
+	});
+	return {
+		tier,
+		claimed: claimedOnDay !== null,
+		claimedOnDay,
+		allGoalsPass: goals.every((goal) => goal.passes),
+		goals
+	};
+}
+
+/**
+ * First unclaimed tier only, or null once the ladder is complete. For
+ * always-mounted readers: some goals scan the whole report history, so
+ * evaluating the other tiers every day would be wasted work.
+ */
+export function evaluateCurrentTier(game: GameState): ProgressionTierEvaluation | null {
+	const claimed = new Set(game.progression.claims.map((claim) => claim.tierId));
+	const tier = PROGRESSION_TIERS.find((candidate) => !claimed.has(candidate.id));
+	return tier ? evaluateTier(tier, null, game) : null;
+}
+
 /** Pure read-only view of the ladder against the current game state. */
 export function evaluateProgression(game: GameState): ProgressionEvaluation {
 	const claimsByTierId = new Map(
 		game.progression.claims.map((claim) => [claim.tierId, claim.claimedOnDay])
 	);
-	const tiers = PROGRESSION_TIERS.map<ProgressionTierEvaluation>((tier) => {
-		const claimedOnDay = claimsByTierId.get(tier.id);
-		const goals = tier.goals.map<ProgressionGoalEvaluation>((goal) => {
-			const { evidence, passes } = evaluateCondition(goal, game);
-			return { goal, evidence, passes };
-		});
-		return {
-			tier,
-			claimed: claimedOnDay !== undefined,
-			claimedOnDay: claimedOnDay ?? null,
-			allGoalsPass: goals.every((goal) => goal.passes),
-			goals
-		};
-	});
+	const tiers = PROGRESSION_TIERS.map((tier) =>
+		evaluateTier(tier, claimsByTierId.get(tier.id) ?? null, game)
+	);
 	const claimedCount = tiers.filter((tier) => tier.claimed).length;
 	return {
 		tiers,

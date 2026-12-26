@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	GAME_DESTINATIONS,
 	GAME_DESTINATION_SHORTCUTS,
-	GAME_DESTINATION_TABLE,
 	getDefaultGameTab,
-	getGameDestination,
 	resolveDestinationEntry,
 	resolveDestinationShortcut,
 	type GameDestinationId
@@ -57,7 +55,7 @@ const expectedTable: Array<{
 
 describe('navigation model', () => {
 	it('matches the destination and tab table from the design spec', () => {
-		expect.assertions(9);
+		expect.assertions(1);
 		expect(
 			GAME_DESTINATIONS.map(({ id, shell, tabs, shortcuts }) => ({
 				id,
@@ -66,9 +64,6 @@ describe('navigation model', () => {
 				shortcuts: shortcuts.map(({ key, tab }) => ({ key, tab }))
 			}))
 		).toEqual(expectedTable);
-		for (const row of expectedTable) {
-			expect(getGameDestination(row.id)).toBe(GAME_DESTINATION_TABLE[row.id]);
-		}
 	});
 
 	it('uses the first listed tab as the default and none when tabs are empty', () => {

@@ -299,7 +299,7 @@ function makePlan(
 ): SupplyPlan {
 	if (snapshot.demandPerDay <= 0) return planWithNoop(snapshot, baseline, 'no-demand');
 
-	const scopedGame: GameState = { ...clone(game), activeIndustryCityId: snapshot.supplyCityId };
+	const scopedGame: GameState = { ...game, activeIndustryCityId: snapshot.supplyCityId };
 
 	const missing = missingProducerMaterials(snapshot);
 	if (missing.length > 0) {
@@ -657,7 +657,7 @@ function makeBoundedLogisticsPlan(
 ): SupplyPlan | null {
 	if (cause.kind === 'destination-full') {
 		const generated = warehouseCandidates(
-			{ ...clone(game), activeIndustryCityId: snapshot.supplyCityId },
+			{ ...game, activeIndustryCityId: snapshot.supplyCityId },
 			snapshot,
 			baseline,
 			availability

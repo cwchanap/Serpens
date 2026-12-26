@@ -389,8 +389,6 @@ describe('supply planner route composition', () => {
 
 	it('plans from reactive route state without structured-clone errors', () => {
 		const game = new Proxy(boostedGame(20260811), {});
-		const snapshot = boostedGame(20260811);
-		const snapshotGame = vi.fn(() => snapshot);
 		const availability: SupplyPlannerActionAvailability = {
 			canBuildIndustry: true,
 			canUpgradeIndustry: true,
@@ -412,13 +410,11 @@ describe('supply planner route composition', () => {
 					game,
 					retailCityId: 'harbor-city',
 					productId: 'bottled-water',
-					availability,
-					snapshotGame
+					availability
 				},
 				buildSupplyPlan
 			)
 		).not.toThrow();
-		expect(snapshotGame).toHaveBeenCalledWith(game);
 	});
 
 	it('gates planner derivation while closed and preserves category/horizon context', () => {

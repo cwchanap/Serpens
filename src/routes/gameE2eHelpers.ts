@@ -1,4 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import {
+	buildIndustrialBuilding,
+	getIndustrialPlacementBlockReason
+} from '../lib/game/industryPlacement';
+import type { GameState, IndustrialBuildingTypeId } from '../lib/game/types';
 
 /**
  * Shared layout helpers for the game E2E specs. They name player meanings
@@ -59,6 +64,21 @@ const MAP_VIEW_LABELS: Record<GameMapView, RegExp> = {
 	industry: /industry city map/i,
 	world: /world map/i
 };
+
+// ---- Fixtures -------------------------------------------------------------
+
+export function buildOnFirstValidTile(
+	game: GameState,
+	buildingTypeId: IndustrialBuildingTypeId
+): GameState {
+	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId);
+	if (!city) throw new Error('Starter industry city missing');
+	const tile = city.tiles.find(
+		(candidate) => getIndustrialPlacementBlockReason(game, candidate.id, buildingTypeId) === null
+	);
+	if (!tile) throw new Error(`No valid tile for ${buildingTypeId}`);
+	return buildIndustrialBuilding(game, { tileId: tile.id, buildingTypeId });
+}
 
 // ---- Frame parts ---------------------------------------------------------
 
