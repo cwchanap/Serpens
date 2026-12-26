@@ -628,7 +628,39 @@ export const UI_ICON_ART_NAMES = Object.freeze([
 ] as const);
 export type UiIconArtName = (typeof UI_ICON_ART_NAMES)[number];
 
-export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> = Object.freeze({
+const LEGACY_UI_ICON_NAMES = Object.freeze([
+	'build',
+	'inventory',
+	'details',
+	'demolish',
+	'edit',
+	'dashboard',
+	'policies',
+	'staff',
+	'person',
+	'stores',
+	'decisions',
+	'reports',
+	'productChains',
+	'finance',
+	'logistics',
+	'retail',
+	'industry',
+	'world',
+	'pause',
+	'shortcuts',
+	'resume'
+] as const);
+
+/** Every name `HudIcon` accepts: legacy panel icons plus the HPA-778/HPA-785 art names. */
+export const UI_ICON_NAMES = Object.freeze([
+	...LEGACY_UI_ICON_NAMES,
+	...UI_ICON_ART_NAMES
+] as const);
+export type UiIconName = (typeof UI_ICON_NAMES)[number];
+
+export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> &
+	Readonly<Partial<Record<UiIconName, string>>> = Object.freeze({
 	coin: '/assets/game/ui/icons/coin.png',
 	bank: '/assets/game/ui/icons/bank.png',
 	chart: '/assets/game/ui/icons/chart.png',

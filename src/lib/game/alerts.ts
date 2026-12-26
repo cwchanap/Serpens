@@ -15,6 +15,7 @@ import {
 } from './stock';
 import { buildStockRiskStatusContexts } from './stockRecovery';
 import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
+import type { GameDestinationId, GameTabId } from './navigation';
 import type { ManagementPanelId } from './keyboardShortcuts';
 import type {
 	CompanyPolicy,
@@ -88,6 +89,127 @@ export type GameAlertKind =
 	| 'logistics-route-capacity'
 	| 'manager-exception'
 	| 'store-understaffed';
+
+/** Bar destination badge an alert counts toward (a subset of destinations). */
+export type AlertBadgeId = Extract<GameDestinationId, 'stores' | 'staff' | 'supply' | 'money'>;
+
+/** Where an alert leads: a destination/tab, a map selection, or a building fix. */
+export type AlertLead =
+	| { kind: 'destination'; destination: GameDestinationId; tab: GameTabId | null }
+	| { kind: 'store' }
+	| { kind: 'route' }
+	| { kind: 'building'; preferredFix: 'warehouse' | 'rail' | null };
+
+export interface AlertKindRow {
+	urgency: number;
+	/** Default place this kind leads to. */
+	lead: AlertLead;
+	/** Bar badge this kind counts toward, or null. */
+	badge: AlertBadgeId | null;
+	/** Route-targeted variant (event effects with a route target lead to the route and Supply). */
+	routeOverride?: { lead: AlertLead; badge: AlertBadgeId };
+}
+
+/**
+ * Exhaustive alert kind table (HPA-778): urgency, destination and bar badge.
+ * Adding a `GameAlertKind` without a row fails the type check.
+ */
+export const ALERT_KIND_TABLE: Readonly<Record<GameAlertKind, AlertKindRow>> = Object.freeze({
+	missedLoanPayment: {
+		urgency: 1,
+		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		badge: 'money'
+	},
+	lowCashRunway: {
+		urgency: 2,
+		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		badge: 'money'
+	},
+	decision: {
+		urgency: 3,
+		lead: { kind: 'destination', destination: 'events', tab: null },
+		badge: null
+	},
+	'store-stock': {
+		urgency: 4,
+		lead: { kind: 'store' },
+		badge: 'stores'
+	},
+	'factory-blocked': {
+		urgency: 5,
+		lead: { kind: 'building', preferredFix: null },
+		badge: 'supply'
+	},
+	'industry-warehouse-missing': {
+		urgency: 5,
+		lead: { kind: 'building', preferredFix: 'warehouse' },
+		badge: 'supply'
+	},
+	'industry-rail-disconnected': {
+		urgency: 5,
+		lead: { kind: 'building', preferredFix: 'rail' },
+		badge: 'supply'
+	},
+	'store-understaffed': {
+		urgency: 6,
+		lead: { kind: 'destination', destination: 'staff', tab: 'staff' },
+		badge: 'staff'
+	},
+	upcomingLoanPayment: {
+		urgency: 7,
+		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		badge: 'money'
+	},
+	covenantRisk: {
+		urgency: 7,
+		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		badge: 'money'
+	},
+	'logistics-origin-stock': {
+		urgency: 8,
+		lead: { kind: 'route' },
+		badge: 'supply'
+	},
+	'logistics-route-capacity': {
+		urgency: 8,
+		lead: { kind: 'route' },
+		badge: 'supply'
+	},
+	'store-stock-risk': {
+		urgency: 9,
+		lead: { kind: 'store' },
+		badge: 'stores'
+	},
+	'manager-exception': {
+		urgency: 10,
+		lead: { kind: 'destination', destination: 'staff', tab: 'staff' },
+		badge: 'staff'
+	},
+	'event-modifier': {
+		urgency: 11,
+		lead: { kind: 'destination', destination: 'events', tab: null },
+		badge: null,
+		routeOverride: { lead: { kind: 'route' }, badge: 'supply' }
+	}
+});
+
+export function getAlertKindRow(kind: GameAlertKind): AlertKindRow {
+	return ALERT_KIND_TABLE[kind];
+}
+
+export function getAlertUrgency(kind: GameAlertKind): number {
+	return ALERT_KIND_TABLE[kind].urgency;
+}
+
+export function resolveAlertLead(alert: GameAlert): AlertLead {
+	const row = ALERT_KIND_TABLE[alert.kind];
+	return alert.routeId && row.routeOverride ? row.routeOverride.lead : row.lead;
+}
+
+export function resolveAlertBadge(alert: GameAlert): AlertBadgeId | null {
+	const row = ALERT_KIND_TABLE[alert.kind];
+	return alert.routeId && row.routeOverride ? row.routeOverride.badge : row.badge;
+}
 
 export interface GameAlert {
 	id: string;
