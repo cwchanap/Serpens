@@ -30,7 +30,6 @@
 		tile: IndustryTile | null;
 		building: IndustrialBuilding | null;
 		i18n: I18nBundle;
-		onClose: () => void;
 		onUpgradeBuilding?: (buildingId: string) => void;
 		onAddRoute?: (preset: RecurringRouteInput) => void;
 		onDemolishBuilding?: (buildingId: string) => void;
@@ -52,7 +51,6 @@
 		tile,
 		building,
 		i18n,
-		onClose,
 		onUpgradeBuilding = () => {},
 		onAddRoute,
 		onDemolishBuilding,
@@ -236,13 +234,6 @@
 	aria-label={i18n.t('industryTileInspector.ariaLabel')}
 	{@attach blockMapInteraction}
 >
-	<button
-		type="button"
-		class="close"
-		aria-label={i18n.t('industryTileInspector.close')}
-		onclick={onClose}>×</button
-	>
-
 	{#if !tile}
 		<h2>{i18n.t('industryTileInspector.emptyTitle')}</h2>
 		<p class="muted">{i18n.t('industryTileInspector.noTileSelected')}</p>
@@ -639,26 +630,6 @@
 			inset 0 0 0 2px var(--paper-100),
 			inset 0 0 0 3px var(--brass-500),
 			var(--shadow-paper);
-	}
-
-	.close {
-		position: absolute;
-		top: 0.7rem;
-		right: 0.7rem;
-		width: 1.9rem;
-		height: 1.9rem;
-		padding: 0;
-		border: 1px solid var(--ink-700);
-		border-radius: 999px;
-		background: var(--paper-50);
-		color: var(--ink-700);
-		font-family: var(--font-ui);
-		font-weight: 700;
-		text-align: center;
-	}
-
-	.close:hover {
-		background: var(--paper-200);
 	}
 
 	.heading {
@@ -1305,14 +1276,6 @@
 		border: 1px solid var(--paper-edge);
 		background: var(--paper-50);
 		box-shadow: var(--shadow-panel);
-	}
-	.occupied > .close {
-		width: 24px;
-		height: 24px;
-		padding: 0;
-		top: 0;
-		right: 0;
-		font-size: 14px;
 	}
 	.factory-actions .demolish {
 		width: 52px;

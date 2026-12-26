@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
+	import type { Attachment } from 'svelte/attachments';
 	import {
 		getIndustrialBuildingArt,
 		getIndustryMaterialArt,
@@ -14,7 +15,6 @@
 	} from '$lib/game/industry';
 	import { MATERIAL_PRODUCER_RECIPES } from '$lib/game/productChainGraph';
 	import { getProductDefinition } from '$lib/game/products';
-	import { focusTrap } from '$lib/a11y/focusTrap';
 	import { formatPlacementBlockReason } from '$lib/i18n/gameCopy';
 	import type { I18nBundle } from '$lib/i18n/index';
 	import type {
@@ -54,7 +54,6 @@
 		onChooseRetail: (archetypeId: ArchetypeId) => void;
 		onChooseIndustry: (buildingTypeId: IndustrialBuildingTypeId) => void;
 		onOpenAdvisor?: () => void;
-		onClose: () => void;
 	}
 
 	let {
@@ -80,13 +79,16 @@
 		disabledReason = null,
 		onChooseRetail,
 		onChooseIndustry,
-		onOpenAdvisor = () => {},
-		onClose
+		onOpenAdvisor = () => {}
 	}: Props = $props();
 
 	let selectedProductFilterId = $state<ProductId | null>(null);
 	let productFilterOpen = $state(false);
 	let productFilterSearch = $state('');
+	let productFilterTrigger: HTMLButtonElement | undefined = $state();
+	const captureProductFilterTrigger: Attachment<HTMLButtonElement> = (node) => {
+		productFilterTrigger = node;
+	};
 	const productFilters = $derived.by(() => getProductChainFilters());
 	const selectedProductFilter = $derived(
 		selectedProductFilterId
@@ -263,12 +265,14 @@
 
 	function closeProductFilter(): void {
 		productFilterOpen = false;
+		productFilterTrigger?.focus();
 	}
 
 	function selectProductFilter(filterId: ProductId | null): void {
 		selectedProductFilterId = filterId;
 		productFilterOpen = false;
 		productFilterSearch = '';
+		productFilterTrigger?.focus();
 	}
 
 	function chooseRetail(archetypeId: ArchetypeId): void {
@@ -290,402 +294,345 @@
 	}
 
 	function handleDialogKeydown(event: KeyboardEvent): void {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			event.stopPropagation();
-
-			if (productFilterOpen) {
-				closeProductFilter();
-				return;
-			}
-
-			onClose();
-			return;
-		}
-		// Tab/Shift+Tab wrapping is handled by the shared `focusTrap` attachment.
+		if (event.key !== 'Escape' || !productFilterOpen) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		closeProductFilter();
 	}
 </script>
 
-<div class="build-backdrop">
-	<button
-		type="button"
-		class="backdrop-button"
-		tabindex="-1"
-		aria-label={i18n.t('buildMenu.close')}
-		onclick={onClose}
-	></button>
+<svelte:window onkeydowncapture={handleDialogKeydown} />
 
-	<div
-		{@attach focusTrap}
-		class="build-menu paper"
-		role="dialog"
-		aria-modal="true"
-		aria-label={i18n.t('buildMenu.dialog')}
-		tabindex="-1"
-		onkeydown={handleDialogKeydown}
-	>
-		<header>
-			<div>
-				<p>
-					{i18n.t(
-						`buildMenu.cityEyebrow.${activeMapView === 'retail' ? 'retail' : 'industry'}` as never
-					)}
-				</p>
-				<h2>
-					{i18n.t(`buildMenu.title.${activeMapView === 'retail' ? 'retail' : 'industry'}` as never)}
-				</h2>
-			</div>
+<div class="build-menu paper" role="group" aria-label={i18n.t('buildMenu.dialog')}>
+	<header>
+		<div>
+			<p>
+				{i18n.t(
+					`buildMenu.cityEyebrow.${activeMapView === 'retail' ? 'retail' : 'industry'}` as never
+				)}
+			</p>
+			<h2>
+				{i18n.t(`buildMenu.title.${activeMapView === 'retail' ? 'retail' : 'industry'}` as never)}
+			</h2>
+		</div>
+	</header>
+
+	{#if activeMapView === 'retail'}
+		<div class="option-list">
+			{#each retailOptions as option (option.archetypeId)}
+				{@const art = getStoreArt(option.archetypeId)}
+				<button
+					type="button"
+					class="build-option"
+					disabled={option.disabledReason !== null ||
+						!canStartRetailExpansion ||
+						!allowedRetailSet.has(option.archetypeId)}
+					onclick={() => chooseRetail(option.archetypeId)}
+				>
+					<img src={asset(art.path)} alt="" width="64" height="48" />
+					{#if option.disabledReason || !canStartRetailExpansion || !allowedRetailSet.has(option.archetypeId)}
+						<span class="disabled-badge">{i18n.t('buildMenu.unavailable')}</span>
+					{/if}
+					<span>
+						<strong>
+							{i18n.t('buildMenu.retail.buildArchetype' as never, {
+								name: i18n.labels.archetype(option.archetypeId).name
+							})}
+						</strong>
+						<small>
+							{i18n.t('buildMenu.retail.setupRevenue' as never, {
+								setup: formatRange(option.setupCostRange),
+								rent: i18n.format.currency(option.projectedDailyOperatingCost),
+								revenue: formatRange(option.projectedDailyRevenueRange)
+							})}
+						</small>
+						<small>{validTileLabel(option.validTileCount)}</small>
+						{#if option.disabledReason}
+							<small class="disabled-copy">
+								{formatPlacementReason(option.disabledReason)}
+							</small>
+						{/if}
+						{#if !canStartRetailExpansion || !allowedRetailSet.has(option.archetypeId)}
+							<small class="disabled-copy">{disabledReason}</small>
+						{/if}
+					</span>
+				</button>
+			{:else}
+				<p class="muted">{i18n.t('buildMenu.retail.noOptions')}</p>
+			{/each}
+		</div>
+	{:else}
+		<div class="product-filter">
 			<button
 				type="button"
-				class="close btn-danger"
-				aria-label={i18n.t('buildMenu.close')}
-				onclick={onClose}
+				class="filter-trigger"
+				{@attach captureProductFilterTrigger}
+				aria-expanded={productFilterOpen}
+				aria-label={filterButtonAriaLabel}
+				title={filterButtonLabel}
+				onclick={toggleProductFilter}
 			>
-				×
+				{i18n.t('buildMenu.industry.filter.chain')}
 			</button>
-		</header>
-
-		{#if activeMapView === 'retail'}
-			<div class="option-list">
-				{#each retailOptions as option (option.archetypeId)}
-					{@const art = getStoreArt(option.archetypeId)}
-					<button
-						type="button"
-						class="build-option"
-						disabled={option.disabledReason !== null ||
-							!canStartRetailExpansion ||
-							!allowedRetailSet.has(option.archetypeId)}
-						onclick={() => chooseRetail(option.archetypeId)}
-					>
-						<img src={asset(art.path)} alt="" width="64" height="48" />
-						{#if option.disabledReason || !canStartRetailExpansion || !allowedRetailSet.has(option.archetypeId)}
-							<span class="disabled-badge">{i18n.t('buildMenu.unavailable')}</span>
-						{/if}
-						<span>
-							<strong>
-								{i18n.t('buildMenu.retail.buildArchetype' as never, {
-									name: i18n.labels.archetype(option.archetypeId).name
-								})}
-							</strong>
-							<small>
-								{i18n.t('buildMenu.retail.setupRevenue' as never, {
-									setup: formatRange(option.setupCostRange),
-									rent: i18n.format.currency(option.projectedDailyOperatingCost),
-									revenue: formatRange(option.projectedDailyRevenueRange)
-								})}
-							</small>
-							<small>{validTileLabel(option.validTileCount)}</small>
-							{#if option.disabledReason}
-								<small class="disabled-copy">
-									{formatPlacementReason(option.disabledReason)}
-								</small>
-							{/if}
-							{#if !canStartRetailExpansion || !allowedRetailSet.has(option.archetypeId)}
-								<small class="disabled-copy">{disabledReason}</small>
-							{/if}
-						</span>
-					</button>
-				{:else}
-					<p class="muted">{i18n.t('buildMenu.retail.noOptions')}</p>
-				{/each}
-			</div>
-		{:else}
-			<div class="product-filter">
+			{#if !productFilterOpen}
 				<button
 					type="button"
-					class="filter-trigger"
-					aria-expanded={productFilterOpen}
-					aria-label={filterButtonAriaLabel}
-					title={filterButtonLabel}
-					onclick={toggleProductFilter}
+					class="chain-filter"
+					aria-label={selectedProductFilterId
+						? i18n.t('buildMenu.industry.filter.clear')
+						: i18n.t('buildMenu.industry.filter.allProductsLabel')}
+					aria-pressed={selectedProductFilterId === null}
+					onclick={() => selectProductFilter(null)}
+					>{i18n.t('buildMenu.industry.filter.allShort')}</button
 				>
-					{i18n.t('buildMenu.industry.filter.chain')}
-				</button>
-				{#if !productFilterOpen}
+			{/if}
+			{#if !productFilterOpen}{#each quickProductIds.flatMap( (id) => productFilters.filter((filter) => filter.id === id && filter.buildingCount > 0) ) as filter (filter.id)}
+					<button
+						class="chain-filter"
+						type="button"
+						title={filter.name}
+						aria-label={filter.name}
+						aria-pressed={selectedProductFilterId === filter.id}
+						onclick={() => selectProductFilter(filter.id)}
+						><img
+							src={asset(getProductArt(filter.id).path)}
+							alt=""
+							width="36"
+							height="36"
+						/></button
+					>
+				{/each}{/if}
+
+			<button
+				type="button"
+				class="advisor-open"
+				aria-label={i18n.t('buildMenu.industry.supplyAdvisor')}
+				disabled={industryLockedReason !== null}
+				onclick={onOpenAdvisor}
+			>
+				<svg
+					class="advisor-icon"
+					viewBox="0 0 24 24"
+					aria-hidden="true"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg
+				>{i18n.t('supplyAdvisor.title')}
+			</button>
+		</div>
+
+		{#if industryLockedReason}
+			<p class="disabled-copy">{formatPlacementReason(industryLockedReason)}</p>
+		{:else}
+			<p class="muted rail-hint" data-testid="build-menu-rail-hint">
+				{i18n.t('buildMenu.industry.railHint')}
+			</p>
+		{/if}
+
+		{#if productFilterOpen}
+			<div
+				class="filter-popup"
+				role="dialog"
+				aria-label={i18n.t('buildMenu.industry.filter.dialog')}
+			>
+				<div class="filter-popup-heading">
+					<h3>{i18n.t('buildMenu.industry.filter.title')}</h3>
 					<button
 						type="button"
-						class="chain-filter"
-						aria-label={selectedProductFilterId
-							? i18n.t('buildMenu.industry.filter.clear')
-							: i18n.t('buildMenu.industry.filter.allProductsLabel')}
+						class="filter-close"
+						aria-label={i18n.t('buildMenu.industry.filter.close')}
+						onclick={closeProductFilter}
+					>
+						×
+					</button>
+				</div>
+				<label>
+					<span>{i18n.t('buildMenu.industry.filter.search')}</span>
+					<input type="search" bind:value={productFilterSearch} />
+				</label>
+				<div class="filter-list">
+					<button
+						type="button"
 						aria-pressed={selectedProductFilterId === null}
 						onclick={() => selectProductFilter(null)}
-						>{i18n.t('buildMenu.industry.filter.allShort')}</button
 					>
-				{/if}
-				{#if !productFilterOpen}{#each quickProductIds.flatMap( (id) => productFilters.filter((filter) => filter.id === id && filter.buildingCount > 0) ) as filter (filter.id)}
-						<button
-							class="chain-filter"
-							type="button"
-							title={filter.name}
-							aria-label={filter.name}
-							aria-pressed={selectedProductFilterId === filter.id}
-							onclick={() => selectProductFilter(filter.id)}
-							><img
-								src={asset(getProductArt(filter.id).path)}
-								alt=""
-								width="36"
-								height="36"
-							/></button
-						>
-					{/each}{/if}
-
-				<button
-					type="button"
-					class="advisor-open"
-					aria-label={i18n.t('buildMenu.industry.supplyAdvisor')}
-					disabled={industryLockedReason !== null}
-					onclick={onOpenAdvisor}
-				>
-					<svg
-						class="advisor-icon"
-						viewBox="0 0 24 24"
-						aria-hidden="true"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg
-					>{i18n.t('supplyAdvisor.title')}
-				</button>
-			</div>
-
-			{#if industryLockedReason}
-				<p class="disabled-copy">{formatPlacementReason(industryLockedReason)}</p>
-			{:else}
-				<p class="muted rail-hint" data-testid="build-menu-rail-hint">
-					{i18n.t('buildMenu.industry.railHint')}
-				</p>
-			{/if}
-
-			{#if productFilterOpen}
-				<div
-					class="filter-popup"
-					role="dialog"
-					aria-label={i18n.t('buildMenu.industry.filter.dialog')}
-				>
-					<div class="filter-popup-heading">
-						<h3>{i18n.t('buildMenu.industry.filter.title')}</h3>
-						<button
-							type="button"
-							class="filter-close"
-							aria-label={i18n.t('buildMenu.industry.filter.close')}
-							onclick={closeProductFilter}
-						>
-							×
-						</button>
-					</div>
-					<label>
-						<span>{i18n.t('buildMenu.industry.filter.search')}</span>
-						<input type="search" bind:value={productFilterSearch} />
-					</label>
-					<div class="filter-list">
-						<button
-							type="button"
-							aria-pressed={selectedProductFilterId === null}
-							onclick={() => selectProductFilter(null)}
-						>
-							<span>{i18n.t('buildMenu.industry.filter.allProductsLabel')}</span>
-							<small>{i18n.t('buildMenu.industry.filter.allBuildings')}</small>
-						</button>
-						{#each filteredProductFilters as filter (filter.id)}
-							<button
-								type="button"
-								aria-pressed={selectedProductFilterId === filter.id}
-								disabled={filter.buildingCount === 0}
-								onclick={() => selectProductFilter(filter.id)}
-							>
-								<span>{filter.name}</span>
-								<small>
-									{filter.buildingCount > 0
-										? i18n.t(
-												(filter.buildingCount === 1
-													? 'buildMenu.industry.filter.chainBuildings.one'
-													: 'buildMenu.industry.filter.chainBuildings.other') as never,
-												{
-													count: i18n.format.integer(filter.buildingCount)
-												}
-											)
-										: i18n.t('buildMenu.industry.filter.noChain')}
-								</small>
-							</button>
-						{:else}
-							<p class="muted">{i18n.t('buildMenu.industry.filter.noMatches')}</p>
-						{/each}
-					</div>
-				</div>
-			{/if}
-
-			<div class="option-list">
-				{#each visibleIndustryBuildingTypes as type (type.id)}
-					{@const recipe = recipeForType(type.id)}
-					{@const missingInputs =
-						recipe?.inputs.filter((input) => !isAvailable(input.materialId)) ?? []}
-					{@const missingCopy = missingInputs.length
-						? i18n.t('buildMenu.industry.needsProducer', {
-								producer: missingInputs
-									.map((input) => neededProducerName(input.materialId))
-									.join(', ')
-							})
-						: ''}
-					{@const optionDisabledReason = industryDisabledReason(type.id)}
-					<button
-						type="button"
-						class="build-option"
-						class:catalog-summary={selectedProductFilterId === null &&
-							featuredIndustryTypes.slice(3).includes(type.id)}
-						title={[
-							recipe
-								? [
-										...recipe.inputs.map(
-											(input) => `${materialName(input.materialId)} ×${input.quantity}`
-										),
-										'→',
-										...recipe.outputs.map(
-											(output) => `${materialName(output.materialId)} ×${output.quantity}`
-										)
-									].join(' ')
-								: '',
-							missingCopy,
-							type.requiredResource
-								? i18n.t('buildMenu.industry.needsResource', {
-										resource: i18n.labels.industryResource(type.requiredResource)
-									})
-								: ''
-						]
-							.filter(Boolean)
-							.join('\n')}
-						aria-label={i18n.t('buildMenu.industry.buildType', {
-							name: i18n.labels.industrialBuilding(type.id)
-						})}
-						disabled={industryLockedReason !== null ||
-							!canStartIndustryExpansion ||
-							optionDisabledReason !== null ||
-							!allowedIndustrySet.has(type.id)}
-						onclick={() => chooseIndustry(type.id)}
-					>
-						<img src={asset(getIndustrialBuildingArt(type.id))} alt="" width="44" height="44" />
-						{#if industryLockedReason || !canStartIndustryExpansion || optionDisabledReason || !allowedIndustrySet.has(type.id)}
-							<span class="disabled-badge">{i18n.t('buildMenu.unavailable')}</span>
-						{/if}
-						<span>
-							<strong>
-								{i18n.labels.industrialBuilding(type.id)}
-								{#if type.tier === 1}
-									<em class="starter">{i18n.t('buildMenu.industry.starter')}</em>
-								{/if}
-							</strong>
-							{#if !canStartIndustryExpansion || !allowedIndustrySet.has(type.id)}
-								<small class="disabled-copy">{disabledReason}</small>
-							{/if}
-							{#if optionDisabledReason}
-								<small class="disabled-copy">
-									{formatIndustryDisabledReason(optionDisabledReason)}
-								</small>
-							{/if}
-							<small
-								class="cost"
-								aria-label={i18n.t('buildMenu.industry.costOperating', {
-									cost: i18n.format.currency(type.buildCost),
-									operating: i18n.format.currency(type.dailyOperatingCost)
-								})}
-							>
-								{i18n.format.currency(type.buildCost)}
-								<span
-									>{i18n.format.currency(type.dailyOperatingCost)}{i18n.t(
-										'reportsPanel.perDay'
-									)}</span
-								>
-							</small>
-							{#if recipe}
-								<span class="recipe" aria-label={i18n.t('buildMenu.industry.recipe')}>
-									{#each recipe.inputs as input (input.materialId)}
-										<span class="chip" class:missing={!isAvailable(input.materialId)}>
-											<img
-												src={materialArt(input.materialId)}
-												alt={materialName(input.materialId)}
-												width="18"
-												height="18"
-											/>
-											{input.quantity}
-										</span>
-									{/each}
-									{#if recipe.inputs.length > 0}<span class="arrow" aria-hidden="true">→</span>{/if}
-									{#each recipe.outputs as output (output.materialId)}
-										<span class="chip out">
-											<img
-												src={materialArt(output.materialId)}
-												alt={materialName(output.materialId)}
-												width="18"
-												height="18"
-											/>
-											{output.quantity}
-										</span>
-									{/each}
-								</span>
-								{@const missingInputs = recipe.inputs.filter(
-									(input) => !isAvailable(input.materialId)
-								)}
-								{#if missingInputs.length > 0}
-									<small class="need" title={missingCopy} aria-label={missingCopy}
-										>{i18n.t('buildMenu.industry.needsProducer', {
-											producer:
-												missingInputs.length === 1
-													? neededProducerName(missingInputs[0].materialId)
-													: i18n.t('buildMenu.industry.moreProducers', {
-															producer: neededProducerName(missingInputs[0].materialId),
-															count: missingInputs.length - 1
-														})
-										})}</small
-									>
-								{/if}
-							{/if}
-							{#if type.requiredResource}
-								<small class="need resource">
-									{i18n.t('buildMenu.industry.needsResource' as never, {
-										resource: i18n.labels.industryResource(type.requiredResource)
-									})}
-								</small>
-							{/if}
-						</span>
+						<span>{i18n.t('buildMenu.industry.filter.allProductsLabel')}</span>
+						<small>{i18n.t('buildMenu.industry.filter.allBuildings')}</small>
 					</button>
-				{:else}
-					<p class="muted">{i18n.t('buildMenu.industry.noOptions')}</p>
-				{/each}
+					{#each filteredProductFilters as filter (filter.id)}
+						<button
+							type="button"
+							aria-pressed={selectedProductFilterId === filter.id}
+							disabled={filter.buildingCount === 0}
+							onclick={() => selectProductFilter(filter.id)}
+						>
+							<span>{filter.name}</span>
+							<small>
+								{filter.buildingCount > 0
+									? i18n.t(
+											(filter.buildingCount === 1
+												? 'buildMenu.industry.filter.chainBuildings.one'
+												: 'buildMenu.industry.filter.chainBuildings.other') as never,
+											{
+												count: i18n.format.integer(filter.buildingCount)
+											}
+										)
+									: i18n.t('buildMenu.industry.filter.noChain')}
+							</small>
+						</button>
+					{:else}
+						<p class="muted">{i18n.t('buildMenu.industry.filter.noMatches')}</p>
+					{/each}
+				</div>
 			</div>
 		{/if}
-	</div>
+
+		<div class="option-list">
+			{#each visibleIndustryBuildingTypes as type (type.id)}
+				{@const recipe = recipeForType(type.id)}
+				{@const missingInputs =
+					recipe?.inputs.filter((input) => !isAvailable(input.materialId)) ?? []}
+				{@const missingCopy = missingInputs.length
+					? i18n.t('buildMenu.industry.needsProducer', {
+							producer: missingInputs
+								.map((input) => neededProducerName(input.materialId))
+								.join(', ')
+						})
+					: ''}
+				{@const optionDisabledReason = industryDisabledReason(type.id)}
+				<button
+					type="button"
+					class="build-option"
+					class:catalog-summary={selectedProductFilterId === null &&
+						featuredIndustryTypes.slice(3).includes(type.id)}
+					title={[
+						recipe
+							? [
+									...recipe.inputs.map(
+										(input) => `${materialName(input.materialId)} ×${input.quantity}`
+									),
+									'→',
+									...recipe.outputs.map(
+										(output) => `${materialName(output.materialId)} ×${output.quantity}`
+									)
+								].join(' ')
+							: '',
+						missingCopy,
+						type.requiredResource
+							? i18n.t('buildMenu.industry.needsResource', {
+									resource: i18n.labels.industryResource(type.requiredResource)
+								})
+							: ''
+					]
+						.filter(Boolean)
+						.join('\n')}
+					aria-label={i18n.t('buildMenu.industry.buildType', {
+						name: i18n.labels.industrialBuilding(type.id)
+					})}
+					disabled={industryLockedReason !== null ||
+						!canStartIndustryExpansion ||
+						optionDisabledReason !== null ||
+						!allowedIndustrySet.has(type.id)}
+					onclick={() => chooseIndustry(type.id)}
+				>
+					<img src={asset(getIndustrialBuildingArt(type.id))} alt="" width="44" height="44" />
+					{#if industryLockedReason || !canStartIndustryExpansion || optionDisabledReason || !allowedIndustrySet.has(type.id)}
+						<span class="disabled-badge">{i18n.t('buildMenu.unavailable')}</span>
+					{/if}
+					<span>
+						<strong>
+							{i18n.labels.industrialBuilding(type.id)}
+							{#if type.tier === 1}
+								<em class="starter">{i18n.t('buildMenu.industry.starter')}</em>
+							{/if}
+						</strong>
+						{#if !canStartIndustryExpansion || !allowedIndustrySet.has(type.id)}
+							<small class="disabled-copy">{disabledReason}</small>
+						{/if}
+						{#if optionDisabledReason}
+							<small class="disabled-copy">
+								{formatIndustryDisabledReason(optionDisabledReason)}
+							</small>
+						{/if}
+						<small
+							class="cost"
+							aria-label={i18n.t('buildMenu.industry.costOperating', {
+								cost: i18n.format.currency(type.buildCost),
+								operating: i18n.format.currency(type.dailyOperatingCost)
+							})}
+						>
+							{i18n.format.currency(type.buildCost)}
+							<span
+								>{i18n.format.currency(type.dailyOperatingCost)}{i18n.t(
+									'reportsPanel.perDay'
+								)}</span
+							>
+						</small>
+						{#if recipe}
+							<span class="recipe" aria-label={i18n.t('buildMenu.industry.recipe')}>
+								{#each recipe.inputs as input (input.materialId)}
+									<span class="chip" class:missing={!isAvailable(input.materialId)}>
+										<img
+											src={materialArt(input.materialId)}
+											alt={materialName(input.materialId)}
+											width="18"
+											height="18"
+										/>
+										{input.quantity}
+									</span>
+								{/each}
+								{#if recipe.inputs.length > 0}<span class="arrow" aria-hidden="true">→</span>{/if}
+								{#each recipe.outputs as output (output.materialId)}
+									<span class="chip out">
+										<img
+											src={materialArt(output.materialId)}
+											alt={materialName(output.materialId)}
+											width="18"
+											height="18"
+										/>
+										{output.quantity}
+									</span>
+								{/each}
+							</span>
+							{@const missingInputs = recipe.inputs.filter(
+								(input) => !isAvailable(input.materialId)
+							)}
+							{#if missingInputs.length > 0}
+								<small class="need" title={missingCopy} aria-label={missingCopy}
+									>{i18n.t('buildMenu.industry.needsProducer', {
+										producer:
+											missingInputs.length === 1
+												? neededProducerName(missingInputs[0].materialId)
+												: i18n.t('buildMenu.industry.moreProducers', {
+														producer: neededProducerName(missingInputs[0].materialId),
+														count: missingInputs.length - 1
+													})
+									})}</small
+								>
+							{/if}
+						{/if}
+						{#if type.requiredResource}
+							<small class="need resource">
+								{i18n.t('buildMenu.industry.needsResource' as never, {
+									resource: i18n.labels.industryResource(type.requiredResource)
+								})}
+							</small>
+						{/if}
+					</span>
+				</button>
+			{:else}
+				<p class="muted">{i18n.t('buildMenu.industry.noOptions')}</p>
+			{/each}
+		</div>
+	{/if}
 </div>
 
 <style>
-	.build-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 45;
-		display: grid;
-		place-items: center;
-		padding: 1rem;
-		background: rgba(20, 16, 10, 0.7);
-		backdrop-filter: blur(4px);
-	}
-
-	.backdrop-button {
-		position: absolute;
-		inset: 0;
-		border: 0;
-		border-radius: 0;
-		background: transparent;
-		padding: 0;
-	}
-
 	.build-menu {
-		position: relative;
-		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
-		width: min(56.25rem, 100%);
-		max-height: calc(100dvh - 3rem);
-		overflow: hidden;
 		padding: 20px;
 		color: var(--ink-700);
 	}
@@ -825,14 +772,6 @@
 		font-size: 18px;
 		font-weight: 400;
 		color: var(--ink-700);
-	}
-
-	.close {
-		flex: 0 0 auto;
-		width: 40px;
-		height: 40px;
-		padding: 0;
-		text-align: center;
 	}
 
 	.filter-close {
@@ -1030,12 +969,12 @@
 		font-size: 18px;
 		line-height: 1.2;
 	}
-	@media (max-width: 900px) {
+	@container shell (max-width: 900px) {
 		.option-list {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.option-list {
 			grid-template-columns: 1fr;
 		}

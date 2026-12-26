@@ -57,8 +57,10 @@ interface ConstructionUiOptions {
 	onClearSelections(): void;
 	/** Pauses the auto-tick when the founding store is placed. */
 	onFoundingPause(): void;
-	/** Closes competing shell surfaces (game menu, saves, management panel). */
+	/** Closes competing shell surfaces before the build tray opens. */
 	onMenuOpen(): void;
+	/** Closes the open destination and competing surfaces when placement/rail starts. */
+	onStartPlacement(): void;
 }
 
 type RoutingMode = Extract<RailBuildMode, { step: 'routing' }>;
@@ -286,6 +288,7 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 	function armRetail(archetypeId: ArchetypeId): void {
 		if (!placement.canStartRetailExpansion || !allowedRetailArchetypeIds.includes(archetypeId))
 			return;
+		options.onStartPlacement();
 		placement.armRetail(archetypeId);
 		rail.cancelAll();
 		options.onClearSelections();
@@ -299,6 +302,7 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 			!allowedIndustryBuildingTypeIds.includes(buildingTypeId)
 		)
 			return;
+		options.onStartPlacement();
 		placement.armIndustry(buildingTypeId);
 		rail.cancelAll();
 		options.onClearSelections();
@@ -321,12 +325,14 @@ export function createConstructionUi(options: ConstructionUiOptions) {
 			return;
 		}
 
+		options.onStartPlacement();
 		isMenuOpen = false;
 		placement.clear();
 		rail.enterOrigin();
 	}
 
 	function enterRailRouting(mode: RoutingMode): void {
+		options.onStartPlacement();
 		isMenuOpen = false;
 		placement.clear();
 		rail.enterRouting(mode);

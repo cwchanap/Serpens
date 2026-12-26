@@ -1,7 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
-import { render } from 'vitest-browser-svelte';
-import { createI18n } from '$lib/i18n';
 import { createNewGame } from '$lib/game/state';
 import type {
 	GameState,
@@ -21,7 +18,6 @@ import type { MutationAvailability } from './gameRouteController';
 import type { SupplyPlannerHandoffHost } from './supplyPlannerRoute';
 import { buildSupplyPlan } from '$lib/game/supplyPlannerActions';
 import { createSupplyPlannerUi } from './supplyPlannerUi.svelte';
-import SupplyAdvisorHost from './SupplyAdvisorHost.svelte';
 
 function allAvailability(overrides: Partial<MutationAvailability> = {}): MutationAvailability {
 	return {
@@ -276,6 +272,8 @@ interface Mounted {
 	calls: string[];
 	hosts: SupplyPlannerHandoffHost[];
 	holder: PlannerHolder;
+	setAdvisorActive(active: boolean): void;
+	isAdvisorActive(): boolean;
 }
 
 /** Root-bridge stand-in: records the ordered handoff protocol into `calls`. */
@@ -329,6 +327,7 @@ function mountPlanner(
 	// fixture holder must be reactive for replacement assertions to re-run the
 	// owner's deriveds.
 	const live = $state(holder);
+	const advisor = $state({ active: false });
 	const buildPlan =
 		buildPlanOverride ??
 		createCalculation(() => plannerResult(live.recommendation, live.snapshotOverrides));
@@ -340,12 +339,23 @@ function mountPlanner(
 		getAllowedIndustrialPlacements: () => live.allowedIndustrialPlacements,
 		getAvailability: () => live.availability,
 		createHost: hostSpyFactory(live, calls, hosts),
-		onOpen: () => events.push('onOpen'),
-		onPlanProduct: () => events.push('onPlanProduct'),
+		isAdvisorTabActive: () => advisor.active,
+		onOpenAdvisor: () => {
+			events.push('onOpen');
+			advisor.active = true;
+		},
 		buildPlan
 	});
-	render(SupplyAdvisorHost, { ui, i18n: createI18n('en') });
-	return { ui, buildPlan, events, calls, hosts, holder: live };
+	return {
+		ui,
+		buildPlan,
+		events,
+		calls,
+		hosts,
+		holder: live,
+		setAdvisorActive: (active) => (advisor.active = active),
+		isAdvisorActive: () => advisor.active
+	};
 }
 
 afterEach(() => {
@@ -394,7 +404,7 @@ it('closed planner is lazy and durable', () => {
 
 	// Close/reopen preserves the durable context; nothing recalculates until
 	// the reopened projection is actually read.
-	ui.close();
+	mounted.setAdvisorActive(false);
 	expect(ui.result).toBeNull();
 	expect(mounted.buildPlan).toHaveBeenCalledTimes(1);
 	ui.open();
@@ -410,7 +420,7 @@ it('closed planner is lazy and durable', () => {
 	expect(ui.effectiveProductId).toBe('snacks');
 
 	// Reopening after a game replacement reads the latest game.
-	ui.close();
+	mounted.setAdvisorActive(false);
 	holder.game = { ...createNewGame('convenience', 20260812), cash: 900 };
 	ui.open();
 	expect(ui.result).not.toBeNull();
@@ -439,6 +449,7 @@ it('action revalidates the live recommendation before dispatching', async () => 
 		}
 		return plannerResult(buildProducerAction);
 	});
+	let advisorActive = $state(false);
 	const ui = createSupplyPlannerUi({
 		getGame: () => live.game,
 		getRetailCityId: () => live.retailCityId,
@@ -447,8 +458,10 @@ it('action revalidates the live recommendation before dispatching', async () => 
 		getAllowedIndustrialPlacements: () => live.allowedIndustrialPlacements,
 		getAvailability: () => live.availability,
 		createHost: hostSpyFactory(live, calls, hosts),
-		onOpen: () => {},
-		onPlanProduct: () => {},
+		isAdvisorTabActive: () => advisorActive,
+		onOpenAdvisor: () => {
+			advisorActive = true;
+		},
 		buildPlan
 	});
 
@@ -512,7 +525,7 @@ it('action revalidates the live recommendation before dispatching', async () => 
 	expect(calls).toEqual([]);
 
 	// A closed planner ignores actions entirely — not even a host is built.
-	ui.close();
+	advisorActive = false;
 	const hostsBeforeClose = hosts.length;
 	await ui.handleAction(buildProducerAction);
 	expect(buildPlan.mock.calls.length).toBe(displayedCalls + 6);
@@ -553,17 +566,17 @@ it('handoff keeps the original close order and makes no domain command before su
 	expect(JSON.stringify(holder.game)).toBe(gameBefore);
 });
 
-it('product handoff clears management focus before opening the advisor', () => {
+it('planning a product opens the advisor tab with its product context', () => {
 	const mounted = mountPlanner();
 	const { ui } = mounted;
 
 	ui.planProduct('snacks');
-	expect(mounted.events).toEqual(['onPlanProduct', 'onOpen']);
+	expect(mounted.events).toEqual(['onOpen']);
 	expect(ui.isOpen).toBe(true);
 	expect(ui.context.productId).toBe('snacks');
 
 	// Unknown products never trigger the handoff.
-	ui.close();
+	mounted.setAdvisorActive(false);
 	mounted.events.length = 0;
 	ui.planProduct('produce');
 	expect(mounted.events).toEqual([]);
@@ -658,35 +671,34 @@ it('deferred switch failures and stale buildings abort without arming or inspect
 	expect(mounted.calls).toEqual([]);
 });
 
-it('advisor host unmounts the dialog while the page-lived owner keeps context', async () => {
+it('keeps durable advisor context while its tab is closed and reads the external active flag', () => {
 	const mounted = mountPlanner();
 	const { ui } = mounted;
-	const dialog = page.getByRole('dialog', { name: /supply advisor/i });
-	await expect.element(dialog).not.toBeInTheDocument();
+	expect(ui.isOpen).toBe(false);
+	expect(ui.result).toBeNull();
 
-	ui.open();
-	await expect.element(dialog).toBeVisible();
-	await expect
-		.element(page.getByRole('combobox', { name: 'Category' }))
-		.toHaveValue('bottled-water');
+	mounted.setAdvisorActive(true);
+	expect(ui.isOpen).toBe(true);
+	expect(ui.result).not.toBeNull();
 
-	ui.close();
-	await expect.element(dialog).not.toBeInTheDocument();
+	mounted.setAdvisorActive(false);
+	expect(ui.isOpen).toBe(false);
+	expect(ui.result).toBeNull();
 
-	// Context edits while the advisor is unmounted survive reopen.
+	// Context edits while the advisor tab is closed survive reopen.
+	mounted.setAdvisorActive(false);
 	ui.selectProduct('snacks');
 	ui.selectHorizon(7);
-	ui.open();
-	await expect.element(page.getByRole('combobox', { name: 'Category' })).toHaveValue('snacks');
-	const horizonButton = page.getByRole('button', { name: '7 days', exact: true });
-	await expect.element(horizonButton).toBeVisible();
-	expect(horizonButton.element().getAttribute('aria-pressed')).toBe('true');
+	mounted.setAdvisorActive(true);
+	expect(ui.context).toEqual({ productId: 'snacks', horizonDays: 7 });
+	expect(ui.effectiveProductId).toBe('snacks');
 });
 
 it('derives a real plan through the retained calculation', () => {
 	// No buildPlan override: the owner must use the real buildSupplyPlan.
 	const holder = baseHolder();
 	const live = $state(holder);
+	let advisorActive = false;
 	const ui = createSupplyPlannerUi({
 		getGame: () => live.game,
 		getRetailCityId: () => live.retailCityId,
@@ -697,8 +709,10 @@ it('derives a real plan through the retained calculation', () => {
 		createHost: () => {
 			throw new Error('not used');
 		},
-		onOpen: () => {},
-		onPlanProduct: () => {}
+		isAdvisorTabActive: () => advisorActive,
+		onOpenAdvisor: () => {
+			advisorActive = true;
+		}
 	});
 
 	expect(ui.productIds).toEqual(['bottled-water', 'snacks']);
@@ -724,21 +738,4 @@ it('ignores disallowed product selections and dispatches nothing when the plan i
 	holder.game = null;
 	await ui.handleAction(buildProducerAction);
 	expect(mounted.calls).toEqual([]);
-});
-
-it('advisor DOM interactions reach the session callbacks', async () => {
-	const mounted = mountPlanner();
-	const { ui } = mounted;
-	ui.open();
-
-	await page.getByRole('combobox', { name: 'Category' }).selectOptions(['snacks']);
-	expect(ui.effectiveProductId).toBe('snacks');
-	await page.getByRole('button', { name: '7 days', exact: true }).click();
-	expect(ui.context.horizonDays).toBe(7);
-
-	document.querySelector<HTMLButtonElement>('.build-next')!.click();
-	await vi.waitFor(() => expect(mounted.calls.length).toBeGreaterThan(0));
-
-	await page.getByRole('button', { name: 'Close supply advisor', exact: true }).click();
-	expect(ui.isOpen).toBe(false);
 });

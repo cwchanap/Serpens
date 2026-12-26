@@ -60,16 +60,14 @@
 		position: fixed;
 		top: var(--frame-edge-top);
 		right: var(--frame-edge-right);
-		bottom: calc(var(--frame-edge-bottom) + var(--frame-gap));
+		bottom: var(--frame-float-bottom);
 		z-index: 40;
 		display: flex;
 		flex-direction: column;
 		gap: 0.7rem;
 		width: var(--frame-drawer-width);
 		max-width: calc(100vw - var(--frame-edge-left) - var(--frame-edge-right));
-		max-height: calc(
-			100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - 2 * var(--frame-gap)
-		);
+		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 		padding: 1rem 1.1rem 1.1rem;
 		border: 2px solid var(--frame-outline);
 		border-radius: 16px;
@@ -143,10 +141,12 @@
 			top: auto;
 			left: 0;
 			right: 0;
-			bottom: 0;
+			/* Rise above the bar and time cluster so the frame controls stay
+			   reachable, leaving the top of the map visible below the strip. */
+			bottom: var(--frame-float-bottom);
 			width: auto;
 			max-width: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - 1.25rem);
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 4rem);
 			padding-top: 1.35rem;
 			border-radius: 22px 22px 0 0;
 		}
@@ -160,7 +160,8 @@
 			height: 5px;
 			margin-left: -27px;
 			border-radius: 4px;
-			background: var(--frame-wood-light);
+			/* Lighter than the wood-light sheet top so the grabber is visible. */
+			background: #8d6a43;
 		}
 
 		.game-drawer-header {

@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -23,6 +24,17 @@ import type {
 	GameRouteControllerOptions,
 	GameRouteControllerState
 } from './gameRouteController';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 /**
  * Mounted-route clock contract: the auto-tick timer's lifecycle may depend
@@ -639,25 +651,26 @@ it(
 );
 
 it(
-	'blocks the auto-tick on the world view and resumes on return',
+	'keeps the auto-tick running on the world view and on return',
 	{ timeout: ROUTE_MOUNT_TIMEOUT },
 	async () => {
 		const { controller } = await mountRoute();
 		controller.loadSandboxGame(createNewGame('convenience', 20261104));
 		await settle();
-		press('3'); // the world view owns the screen: no time controls, clock blocked
+		press('3'); // the world view keeps time running
 		await settle();
-		expect(mainAttribute('data-simulation-blocked')).toBe('true');
-		vi.advanceTimersByTime(5_001);
-		expect(harness.advanceDay).not.toHaveBeenCalled();
+		expect(mainAttribute('data-simulation-blocked')).toBe('false');
+		vi.advanceTimersByTime(5_000);
+		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+		await settle();
 
 		press('1');
 		await settle();
 		expect(mainAttribute('data-simulation-blocked')).toBe('false');
 		vi.advanceTimersByTime(4_999);
-		expect(harness.advanceDay).not.toHaveBeenCalled();
-		vi.advanceTimersByTime(1);
 		expect(harness.advanceDay).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		expect(harness.advanceDay).toHaveBeenCalledTimes(2);
 		await settle();
 	}
 );

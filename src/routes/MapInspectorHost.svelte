@@ -15,13 +15,17 @@
 </script>
 
 <script lang="ts">
+	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
 	import IndustryTileInspector from '$lib/components/game/IndustryTileInspector.svelte';
 	import LogisticsRouteInspector from '$lib/components/game/LogisticsRouteInspector.svelte';
 	import RailSegmentInspector from '$lib/components/game/RailSegmentInspector.svelte';
 	import StoreDetailModal from '$lib/components/game/StoreDetailModal.svelte';
 	import TileInspector from '$lib/components/game/TileInspector.svelte';
+	import WorldCityDetails from '$lib/components/game/WorldCityDetails.svelte';
 	import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 	import { buildRailNetwork, deriveRailSegments, type RailSegment } from '$lib/game/rail';
+	import { getStoreOrdinal } from '$lib/game/state';
+	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import { selectIndustryInspector, selectInspectorRailSegments } from './mapInspectorRoute';
 	import type { PlacementBlockReason } from '$lib/game/placementPreview';
 	import type { GameState, ProductId } from '$lib/game/types';
@@ -51,6 +55,8 @@
 		onBuildWarehouse?: () => void;
 		onBuildRailFromBuilding?: (buildingId: string) => void;
 		onPlayClickSfx: () => void;
+		/** Page open helper: closes competing surfaces then opens store detail. */
+		onOpenStoreDetails?: (productId: ProductId | null) => void;
 	}
 
 	let {
@@ -72,7 +78,8 @@
 		onManageLogisticsRoute,
 		onBuildWarehouse,
 		onBuildRailFromBuilding,
-		onPlayClickSfx
+		onPlayClickSfx,
+		onOpenStoreDetails
 	}: Props = $props();
 
 	const panelGame = $derived(game ?? fallback);
@@ -108,8 +115,110 @@
 	const showLogisticsRouteInspector = $derived(
 		session.activeMapView === 'world' && session.selectedLogisticsRoute !== null
 	);
+	const selectedWorldCityStatus = $derived(
+		session.activeMapView === 'world' && session.selectedWorldCityId
+			? (session.worldCityStatuses.find(
+					(status) => status.city.id === session.selectedWorldCityId
+				) ?? null)
+			: null
+	);
 	// Industrial demolition stays sandbox-only; rail edits stay capability-gated.
 	const canDemolishIndustryBuilding = $derived(mode === 'sandbox' && game !== null);
+
+	type DrawerSelection =
+		| { kind: 'retail-store-detail'; key: string; title: string; closeLabel: string }
+		| { kind: 'retail-tile'; key: string; title: string; closeLabel: string }
+		| { kind: 'rail-segment'; key: string; title: string; closeLabel: string }
+		| { kind: 'industry-tile'; key: string; title: string; closeLabel: string }
+		| { kind: 'logistics-route'; key: string; title: string; closeLabel: string }
+		| { kind: 'world-city'; key: string; title: string; closeLabel: string };
+
+	const storeDetailTitle = $derived.by(() => {
+		const store = retail.selectedStore;
+		if (!store) return '';
+		return storeDisplayName(store, getStoreOrdinal(panelGame.stores, store.id), i18n);
+	});
+
+	const selection = $derived.by<DrawerSelection | null>(() => {
+		if (showRetailInspector && retail.selectedTile) {
+			if (retail.focus.isOpen && retail.selectedStore) {
+				return {
+					kind: 'retail-store-detail',
+					key: `store-detail:${retail.selectedStore.id}:${retail.focus.focusedProductId ?? ''}`,
+					title: storeDetailTitle,
+					closeLabel: i18n.t('storeDetail.closeLabel')
+				};
+			}
+			return {
+				kind: 'retail-tile',
+				key: `retail-tile:${retail.selectedTile.id}`,
+				title: i18n.t('route.inspectors.retailDetails'),
+				closeLabel: i18n.t('tileInspector.close')
+			};
+		}
+		if (showLogisticsRouteInspector && session.selectedLogisticsRoute) {
+			return {
+				kind: 'logistics-route',
+				key: `logistics-route:${session.selectedLogisticsRoute.route.id}`,
+				title: i18n.t('logisticsRouteInspector.ariaLabel'),
+				closeLabel: i18n.t('logisticsRouteInspector.close')
+			};
+		}
+		if (selectedRailSegments && showIndustryInspector) {
+			return {
+				kind: 'rail-segment',
+				key: 'rail-segment',
+				title: i18n.t('railSegmentInspector.title'),
+				closeLabel: i18n.t('industryTileInspector.close')
+			};
+		}
+		if (showIndustryInspector && industry.selectedIndustryTile) {
+			return {
+				kind: 'industry-tile',
+				key: `industry-tile:${industry.selectedIndustryTile.id}`,
+				title: i18n.t('route.inspectors.industryDetails'),
+				closeLabel: i18n.t('industryTileInspector.close')
+			};
+		}
+		if (selectedWorldCityStatus) {
+			return {
+				kind: 'world-city',
+				key: `world-city:${selectedWorldCityStatus.city.id}`,
+				title: i18n.t('worldMap.cityDetails'),
+				closeLabel: i18n.t('worldMap.closeCityDetails')
+			};
+		}
+		return null;
+	});
+
+	// All moved selection cards are old content until their redesign ticket lands.
+	const drawerVariant = 'wide' as const;
+
+	function closeSelection(): void {
+		switch (selection?.kind) {
+			case 'retail-store-detail':
+				retail.closeInspector();
+				break;
+			case 'retail-tile':
+				retail.closeInspector();
+				break;
+			case 'rail-segment':
+			case 'industry-tile':
+				session.clearSelection('industryTile');
+				break;
+			case 'logistics-route':
+				session.clearSelection('logisticsRoute');
+				break;
+			case 'world-city':
+				session.clearSelection('worldCity');
+				break;
+		}
+	}
+
+	function openStoreDetails(productId: ProductId | null): void {
+		if (onOpenStoreDetails) onOpenStoreDetails(productId);
+		else retail.open(productId);
+	}
 
 	function upgradeRailSegment(segmentId: string): void {
 		if (game && availability.upgradeRail) {
@@ -124,151 +233,122 @@
 	}
 </script>
 
-{#if retail.selectedTile && showRetailInspector}
-	<div
-		class="inspector-overlay"
-		role="dialog"
-		aria-modal="false"
-		aria-label={i18n.t('route.inspectors.retailDetails')}
-	>
-		<TileInspector
-			game={panelGame}
-			tile={retail.selectedTile}
-			store={retail.selectedStore}
-			latestStoreReport={retail.latestReport}
-			{i18n}
-			onUpgradeStore={retail.upgradeStore}
-			canUpgradeStore={retail.canUpgradeStore}
-			{disabledReason}
-			onOpenDetails={(productId) => retail.open(productId ?? null)}
-			onClickFeedback={onPlayClickSfx}
-			onClose={retail.closeInspector}
-		/>
-	</div>
+{#if selection}
+	{#key selection.key}
+		<GameDrawer
+			title={selection.title}
+			closeLabel={selection.closeLabel}
+			onClose={closeSelection}
+			variant={drawerVariant}
+		>
+			{#if selection.kind === 'retail-store-detail' && retail.selectedStore}
+				<StoreDetailModal
+					game={panelGame}
+					{i18n}
+					store={retail.selectedStore}
+					staff={game?.staff ?? []}
+					hiringCandidates={game?.hiringCandidates ?? []}
+					latestStoreReport={retail.latestReport}
+					focusedProductId={retail.focus.focusedProductId}
+					{plannerProductIds}
+					onManageSupplySource={retail.manageSupplySource}
+					onPlanSupply={retail.planSupplyProduct}
+					onUpdateStoreProduct={retail.changeStoreProduct}
+					onUpdateStoreProductBrand={retail.changeStoreProductBrand}
+					onHireStaff={(candidateId) => {
+						if (!game || !availability.hireStaff) return;
+						void commands.hireStaff(candidateId);
+					}}
+					onAssignStaff={(staffId, storeId) => {
+						if (!game || !availability.assignStaff) return;
+						void commands.assignStaff(staffId, storeId);
+					}}
+					onUnassignStaff={(staffId) => {
+						if (!game || !availability.unassignStaff) return;
+						void commands.unassignStaff(staffId);
+					}}
+					canUpdateSellingPrice={retail.canUpdateSellingPrice}
+					canUpdateInventoryTargets={retail.canUpdateInventoryTargets}
+					canUpdateBrand={retail.canUpdateBrand}
+					{allowedProductIds}
+					canHireStaff={availability.hireStaff}
+					canAssignStaff={availability.assignStaff}
+					canUnassignStaff={availability.unassignStaff}
+					{disabledReason}
+					onClickFeedback={onPlayClickSfx}
+				/>
+			{:else if selection.kind === 'retail-tile' && retail.selectedTile}
+				<TileInspector
+					game={panelGame}
+					tile={retail.selectedTile}
+					store={retail.selectedStore}
+					latestStoreReport={retail.latestReport}
+					{i18n}
+					onUpgradeStore={retail.upgradeStore}
+					canUpgradeStore={retail.canUpgradeStore}
+					{disabledReason}
+					onOpenDetails={openStoreDetails}
+				/>
+			{:else if selection.kind === 'logistics-route' && session.selectedLogisticsRoute}
+				<LogisticsRouteInspector
+					route={session.selectedLogisticsRoute}
+					{i18n}
+					onManageRoute={onManageLogisticsRoute}
+				/>
+			{:else if selection.kind === 'rail-segment' && selectedRailSegments}
+				<RailSegmentInspector
+					game={panelGame}
+					cityId={session.activeIndustryCity.id}
+					segments={selectedRailSegments}
+					allSegments={industryRailSegments}
+					{i18n}
+					onUpgradeSegment={upgradeRailSegment}
+					onDemolishSegment={demolishRailSegment}
+					canUpgradeRail={availability.upgradeRail}
+					canDemolishRail={availability.demolishRail}
+					{disabledReason}
+				/>
+			{:else if selection.kind === 'industry-tile' && industry.selectedIndustryTile}
+				<IndustryTileInspector
+					game={panelGame}
+					tile={industry.selectedIndustryTile}
+					building={industry.selectedIndustryBuilding}
+					{i18n}
+					onUpgradeBuilding={(buildingId) => {
+						if (!game || !availability.upgradeIndustrialBuilding) return;
+						void commands.upgradeIndustrialBuilding(buildingId);
+					}}
+					onAddRoute={onAddIndustryRoute}
+					onDemolishBuilding={(buildingId) => {
+						if (!game || !canDemolishIndustryBuilding) return;
+						void commands.demolishIndustrialBuilding(buildingId);
+					}}
+					{onBuildWarehouse}
+					onBuildRailFrom={onBuildRailFromBuilding}
+					canDemolishBuilding={canDemolishIndustryBuilding}
+					canUpgradeBuilding={availability.upgradeIndustrialBuilding}
+					{disabledReason}
+				/>
+			{:else if selection.kind === 'world-city' && selectedWorldCityStatus}
+				<WorldCityDetails
+					status={selectedWorldCityStatus}
+					{i18n}
+					onOpenCity={(cityId) => {
+						if (session.allowedWorldCityIds.includes(cityId as never)) {
+							void session.openWorldCity(cityId as never);
+						}
+					}}
+					onFinanceCity={(cityId) => {
+						session.reviewWorldCityFinancing(cityId as never);
+					}}
+					canOpenWorldCity={availability.openWorldCity}
+					canFinanceWorldCity={availability.financeWorldCity}
+					allowedCityIds={session.allowedWorldCityIds}
+					{disabledReason}
+					logisticsRouteSummaries={session.logisticsRouteSummaries}
+					latestDeliveredTransfer={session.latestDeliveredTransfer}
+				/>
+			{/if}
+		</GameDrawer>
+	{/key}
 {/if}
-{#if showLogisticsRouteInspector && session.selectedLogisticsRoute}
-	<div
-		class="inspector-overlay"
-		role="dialog"
-		aria-modal="false"
-		aria-label={i18n.t('logisticsRouteInspector.ariaLabel')}
-	>
-		<LogisticsRouteInspector
-			route={session.selectedLogisticsRoute}
-			{i18n}
-			onManageRoute={onManageLogisticsRoute}
-			onClose={() => session.clearSelection('logisticsRoute')}
-		/>
-	</div>
-{/if}
-{#if selectedRailSegments && showIndustryInspector}
-	<div
-		class="inspector-overlay"
-		role="dialog"
-		aria-modal="false"
-		aria-label={i18n.t('railSegmentInspector.title')}
-	>
-		<RailSegmentInspector
-			game={panelGame}
-			cityId={session.activeIndustryCity.id}
-			segments={selectedRailSegments}
-			allSegments={industryRailSegments}
-			{i18n}
-			onClose={() => session.clearSelection('industryTile')}
-			onUpgradeSegment={upgradeRailSegment}
-			onDemolishSegment={demolishRailSegment}
-			canUpgradeRail={availability.upgradeRail}
-			canDemolishRail={availability.demolishRail}
-			{disabledReason}
-		/>
-	</div>
-{:else if industry.selectedIndustryTile && showIndustryInspector}
-	<div
-		class="inspector-overlay"
-		role="dialog"
-		aria-modal="false"
-		aria-label={i18n.t('route.inspectors.industryDetails')}
-	>
-		<IndustryTileInspector
-			game={panelGame}
-			tile={industry.selectedIndustryTile}
-			building={industry.selectedIndustryBuilding}
-			{i18n}
-			onUpgradeBuilding={(buildingId) => {
-				if (!game || !availability.upgradeIndustrialBuilding) return;
-				void commands.upgradeIndustrialBuilding(buildingId);
-			}}
-			onAddRoute={onAddIndustryRoute}
-			onDemolishBuilding={(buildingId) => {
-				if (!game || !canDemolishIndustryBuilding) return;
-				void commands.demolishIndustrialBuilding(buildingId);
-			}}
-			{onBuildWarehouse}
-			onBuildRailFrom={onBuildRailFromBuilding}
-			canDemolishBuilding={canDemolishIndustryBuilding}
-			canUpgradeBuilding={availability.upgradeIndustrialBuilding}
-			{disabledReason}
-			onClose={() => session.clearSelection('industryTile')}
-		/>
-	</div>
-{/if}
-
-{#if retail.focus.isOpen && retail.selectedStore}
-	<StoreDetailModal
-		game={panelGame}
-		{i18n}
-		store={retail.selectedStore}
-		staff={game?.staff ?? []}
-		hiringCandidates={game?.hiringCandidates ?? []}
-		latestStoreReport={retail.latestReport}
-		focusedProductId={retail.focus.focusedProductId}
-		{plannerProductIds}
-		onManageSupplySource={retail.manageSupplySource}
-		onPlanSupply={retail.planSupplyProduct}
-		onUpdateStoreProduct={retail.changeStoreProduct}
-		onUpdateStoreProductBrand={retail.changeStoreProductBrand}
-		onHireStaff={(candidateId) => {
-			if (!game || !availability.hireStaff) return;
-			void commands.hireStaff(candidateId);
-		}}
-		onAssignStaff={(staffId, storeId) => {
-			if (!game || !availability.assignStaff) return;
-			void commands.assignStaff(staffId, storeId);
-		}}
-		onUnassignStaff={(staffId) => {
-			if (!game || !availability.unassignStaff) return;
-			void commands.unassignStaff(staffId);
-		}}
-		canUpdateSellingPrice={retail.canUpdateSellingPrice}
-		canUpdateInventoryTargets={retail.canUpdateInventoryTargets}
-		canUpdateBrand={retail.canUpdateBrand}
-		{allowedProductIds}
-		canHireStaff={availability.hireStaff}
-		canAssignStaff={availability.assignStaff}
-		canUnassignStaff={availability.unassignStaff}
-		{disabledReason}
-		onClickFeedback={onPlayClickSfx}
-		onClose={retail.close}
-	/>
-{/if}
-
-<style>
-	.inspector-overlay {
-		position: absolute;
-		top: 5.25rem;
-		right: 1rem;
-		z-index: 10;
-		width: min(400px, calc(100% - 7rem));
-		max-height: calc(100dvh - 10.5rem);
-		overflow: auto;
-		padding: 0;
-	}
-	@media (max-width: 600px) {
-		.inspector-overlay {
-			position: fixed;
-			inset: auto 0.5rem 8.7rem 0.5rem;
-			width: auto;
-			max-height: calc(100dvh - 16rem);
-		}
-	}
-</style>

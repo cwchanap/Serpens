@@ -28,28 +28,29 @@ interface SupplyPlannerUiOptions {
 	getAvailability(): MutationAvailability;
 	/** Root-owned bridge, built per action so permissions read live. */
 	createHost(): SupplyPlannerHandoffHost;
-	/** Hides competing shell surfaces (build menu) when the advisor opens. */
-	onOpen(): void;
-	/** Clears management-panel focus before a product deep-link opens the advisor. */
-	onPlanProduct(): void;
+	/** Whether the Supply tray's advisor tab is the open panel. */
+	isAdvisorTabActive(): boolean;
+	/** Opens the Supply/advisor tab through the page's one-panel helper. */
+	onOpenAdvisor(): void;
 	/** Calculation seam mirroring deriveSupplyPlannerResult's buildPlan parameter. */
 	buildPlan?: typeof buildSupplyPlan;
 }
 
 /**
- * Page-lived supply advisor owner. The instance outlives the advisor dialog
- * (the host component unmounts it when closed), so the chosen category and
- * horizon stay durable across reopen. The plan calculation stays behind the
- * open gate and only ever sees a snapshot of the live game; actions
- * re-derive the recommendation from live getters before dispatching.
+ * Page-lived supply advisor owner. The instance outlives the advisor tab (the
+ * host component unmounts it when the tab is closed), so the chosen category
+ * and horizon stay durable across reopen. Open state belongs to the management
+ * owner; this owner only reads whether its tab is active. The plan calculation
+ * stays behind that gate and only ever sees a snapshot of the live game;
+ * actions re-derive the recommendation from live getters before dispatching.
  */
 export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 	const buildPlan = options.buildPlan ?? buildSupplyPlan;
-	let isOpen = $state(false);
 	let context = $state<SupplyPlannerUiContext>({
 		productId: null,
 		horizonDays: INITIAL_HORIZON_DAYS
 	});
+	const isOpen = $derived(options.isAdvisorTabActive());
 
 	const productIds = $derived.by(() =>
 		getSupplyPlannerProductIds(
@@ -76,8 +77,8 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 			allowedIndustrialPlacements: options.getAllowedIndustrialPlacements()
 		};
 	});
-	// Keep the calculation behind the advisor's open gate: no plan is built
-	// for an unmounted modal, a pre-game route or a productless catalog.
+	// Keep the calculation behind the advisor tab's open gate: no plan is
+	// built for an unmounted tab, a pre-game route or a productless catalog.
 	const result = $derived.by<SupplyPlannerResult | null>(() => {
 		const game = options.getGame();
 		if (!isOpen || !game || !effectiveProductId) return null;
@@ -102,18 +103,13 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 		if (productId !== undefined && productIds.includes(productId)) {
 			context = { ...context, productId };
 		}
-		options.onOpen();
-		isOpen = true;
-	}
-
-	function close(): void {
-		isOpen = false;
+		options.onOpenAdvisor();
 	}
 
 	function planProduct(productId: ProductId): void {
 		if (!productIds.includes(productId)) return;
-		options.onPlanProduct();
-		open(productId);
+		context = { ...context, productId };
+		options.onOpenAdvisor();
 	}
 
 	function selectProduct(productId: ProductId): void {
@@ -126,7 +122,7 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 	}
 
 	function handleAction(action: SupplyPlannerAction): Promise<void> {
-		// A closed advisor cannot dispatch, and the recommendation is always
+		// A closed advisor tab cannot dispatch, and the recommendation is always
 		// re-derived from live getters so a stale displayed plan never hands
 		// off (cash/routes/buildings/permissions may have changed).
 		if (!isOpen) return Promise.resolve();
@@ -165,10 +161,11 @@ export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 			return result;
 		},
 		open,
-		close,
 		planProduct,
 		selectProduct,
 		selectHorizon,
 		handleAction
 	};
 }
+
+export type SupplyPlannerUi = ReturnType<typeof createSupplyPlannerUi>;

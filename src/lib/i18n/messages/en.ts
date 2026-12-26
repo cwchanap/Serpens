@@ -1,4 +1,4 @@
-import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
+import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import type { RouteOperationalCondition } from '$lib/game/logisticsReadModels';
 import type { IndustrialBuildingTypeId, IndustryResourceId, MaterialId } from '$lib/game/types';
 
@@ -1036,15 +1036,15 @@ export const en = {
 			build: 'Toggle build menu',
 			cameraPan: 'Pan camera',
 			mapViews: 'Retail / Industry / World view',
-			dashboard: 'Toggle Dashboard',
-			policies: 'Toggle Policies',
-			staff: 'Toggle Staff',
+			goals: 'Toggle Goals',
 			stores: 'Toggle Stores',
-			decisions: 'Toggle Decisions',
+			rules: 'Toggle Rules',
+			staff: 'Toggle Staff',
+			chains: 'Toggle Chains',
+			routes: 'Toggle Routes',
 			reports: 'Toggle Reports',
-			productChains: 'Toggle Product Chains',
 			finance: 'Toggle Finance',
-			logistics: 'Toggle Logistics',
+			events: 'Toggle Events',
 			pauseResume: 'Pause or resume time',
 			escape: 'Open menu, or close / cancel',
 			cheatSheet: 'Toggle this cheat sheet'
@@ -1600,17 +1600,27 @@ export const en = {
 			retail: 'Retail',
 			industry: 'Industry'
 		},
-		managementPanels: {
-			dashboard: 'Dashboard',
-			policies: 'Policies',
-			staff: 'Staff',
+		destinations: {
+			build: 'Build',
 			stores: 'Stores',
-			decisions: 'Decisions',
+			staff: 'Staff',
+			supply: 'Supply',
+			money: 'Money',
+			goals: 'Goals',
+			events: 'Events',
+			menu: 'Menu'
+		} satisfies Record<GameDestinationId, string>,
+		tabs: {
+			stores: 'Stores',
+			rules: 'Rules',
+			staff: 'Staff',
+			chains: 'Chains',
+			routes: 'Routes',
+			advisor: 'Advisor',
+			daily: 'Daily',
 			reports: 'Reports',
-			productChains: 'Product Chains',
-			finance: 'Finance',
-			logistics: 'Logistics'
-		} satisfies Record<ManagementPanelId, string>,
+			finance: 'Finance'
+		} satisfies Record<GameTabId, string>,
 		loanPurposes: {
 			founding: 'Founding loan',
 			workingCapital: 'Working capital',

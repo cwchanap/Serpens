@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MANAGEMENT_PANEL_SHORTCUTS } from '$lib/game/keyboardShortcuts';
+import { GAME_DESTINATIONS, GAME_DESTINATION_TABLE } from '$lib/game/navigation';
 import {
 	LANGUAGE_PREFERENCE_STORAGE_KEY,
 	readLocalePreference,
@@ -165,7 +165,7 @@ describe('locale resolution', () => {
 
 	it('provides every finance localization surface in every supported locale', () => {
 		const keys: TranslationKey[] = [
-			'game.managementPanels.finance',
+			'game.tabs.finance',
 			'game.loanPurposes.founding',
 			'game.loanStatuses.delinquent',
 			'game.loanTerms.84',
@@ -192,34 +192,39 @@ describe('locale resolution', () => {
 		}
 	});
 
-	it('provides every management panel title in every locale without key fallbacks', () => {
-		const panelIds = [...new Set(Object.values(MANAGEMENT_PANEL_SHORTCUTS))];
+	it('provides every destination and tab title in every locale without key fallbacks', () => {
+		const destinationIds = GAME_DESTINATIONS.map((destination) => destination.id);
+		const tabIds = [
+			...new Set(Object.values(GAME_DESTINATION_TABLE).flatMap((destination) => destination.tabs))
+		];
 		const fallbackLabels = createGameLabelLookup(((key: string) => key) as Translator);
 
 		for (const locale of Object.keys(messagesByLocale) as (keyof typeof messagesByLocale)[]) {
 			const catalog = messagesByLocale[locale];
-			for (const id of panelIds) {
-				const value = resolveCatalogValue(catalog, `game.managementPanels.${id}`);
-				expect(value, `${locale} missing game.managementPanels.${id}`).toBeDefined();
-				expect(typeof value, `${locale} game.managementPanels.${id} is not a string`).toBe(
-					'string'
-				);
-				// A missing key renders the raw id or its humanized form through
-				// gameLabels. English titles legitimately match the humanized form
-				// for real words ('dashboard' → 'Dashboard'), so EN completeness is
-				// enforced by the `satisfies Record<ManagementPanelId, string>`
-				// constraint in en.ts; the localized locales must never show the
-				// Latin fallback.
-				expect(value, `${locale} game.managementPanels.${id} fell back to the raw id`).not.toBe(id);
-				expect(
-					value,
-					`${locale} game.managementPanels.${id} fell back to the translation key`
-				).not.toBe(`game.managementPanels.${id}`);
+			for (const id of destinationIds) {
+				const key = `game.destinations.${id}`;
+				const value = resolveCatalogValue(catalog, key);
+				expect(value, `${locale} missing ${key}`).toBeDefined();
+				expect(typeof value, `${locale} ${key} is not a string`).toBe('string');
+				expect(value, `${locale} ${key} fell back to the raw id`).not.toBe(id);
+				expect(value, `${locale} ${key} fell back to the translation key`).not.toBe(key);
 				if (locale !== 'en') {
-					expect(
-						value,
-						`${locale} game.managementPanels.${id} fell back to the humanized id`
-					).not.toBe(fallbackLabels.managementPanel(id));
+					expect(value, `${locale} ${key} fell back to the humanized id`).not.toBe(
+						fallbackLabels.destination(id)
+					);
+				}
+			}
+			for (const id of tabIds) {
+				const key = `game.tabs.${id}`;
+				const value = resolveCatalogValue(catalog, key);
+				expect(value, `${locale} missing ${key}`).toBeDefined();
+				expect(typeof value, `${locale} ${key} is not a string`).toBe('string');
+				expect(value, `${locale} ${key} fell back to the raw id`).not.toBe(id);
+				expect(value, `${locale} ${key} fell back to the translation key`).not.toBe(key);
+				if (locale !== 'en') {
+					expect(value, `${locale} ${key} fell back to the humanized id`).not.toBe(
+						fallbackLabels.tab(id)
+					);
 				}
 			}
 		}

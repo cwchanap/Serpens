@@ -364,8 +364,7 @@ describe('collectGameAlerts', () => {
 			{
 				id: 'manager-exception:manager-1',
 				kind: 'manager-exception',
-				managerId: 'manager-1',
-				managementPanelId: 'staff'
+				managerId: 'manager-1'
 			}
 		]);
 	});
@@ -395,14 +394,12 @@ describe('collectGameAlerts', () => {
 			{
 				id: 'manager-exception:manager-a',
 				kind: 'manager-exception',
-				managerId: 'manager-a',
-				managementPanelId: 'staff'
+				managerId: 'manager-a'
 			},
 			{
 				id: 'manager-exception:manager-b',
 				kind: 'manager-exception',
-				managerId: 'manager-b',
-				managementPanelId: 'staff'
+				managerId: 'manager-b'
 			}
 		]);
 	});
@@ -473,8 +470,7 @@ describe('collectGameAlerts', () => {
 			{
 				id: 'manager-exception:manager-current',
 				kind: 'manager-exception',
-				managerId: 'manager-current',
-				managementPanelId: 'staff'
+				managerId: 'manager-current'
 			}
 		]);
 	});
@@ -735,20 +731,17 @@ describe('collectGameAlerts', () => {
 			{
 				id: 'event-modifier:event-modifier-z',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-z',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-z'
 			},
 			{
 				id: 'event-modifier:event-modifier-a',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-a',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-a'
 			},
 			{
 				id: 'event-modifier:event-modifier-b',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-b',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-b'
 			}
 		]);
 	});
@@ -794,7 +787,7 @@ describe('collectGameAlerts', () => {
 				routeId: 'route-1'
 			}
 		]);
-		expect(alerts[0]?.managementPanelId).toBeUndefined();
+		expect('managementPanelId' in alerts[0]!).toBe(false);
 	});
 
 	it('emits no actionable event-modifier alert once the modifier route has been removed', () => {
@@ -847,8 +840,7 @@ describe('collectGameAlerts', () => {
 			{
 				id: 'event-modifier:event-modifier-company',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-company',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-company'
 			}
 		]);
 	});
@@ -945,18 +937,16 @@ describe('collectGameAlerts', () => {
 		expect(alerts.slice(3)).toMatchObject([
 			{
 				id: 'missedLoanPayment:loan-overdue',
-				loanId: 'loan-overdue',
-				managementPanelId: 'finance'
+				loanId: 'loan-overdue'
 			},
-			{ id: 'upcomingLoanPayment:loan-today', loanId: 'loan-today', managementPanelId: 'finance' },
+			{ id: 'upcomingLoanPayment:loan-today', loanId: 'loan-today' },
 			{
 				id: 'upcomingLoanPayment:loan-overdue',
-				loanId: 'loan-overdue',
-				managementPanelId: 'finance'
+				loanId: 'loan-overdue'
 			},
-			{ id: 'upcomingLoanPayment:loan-soon', loanId: 'loan-soon', managementPanelId: 'finance' },
-			{ id: 'covenantRisk', managementPanelId: 'finance' },
-			{ id: 'lowCashRunway', managementPanelId: 'finance' }
+			{ id: 'upcomingLoanPayment:loan-soon', loanId: 'loan-soon' },
+			{ id: 'covenantRisk' },
+			{ id: 'lowCashRunway' }
 		]);
 	});
 
@@ -1006,19 +996,17 @@ describe('collectGameAlerts', () => {
 		expect(
 			alerts
 				.filter((alert) => alert.loanId === 'loan-dual-risk')
-				.map(({ id, kind, loanId, managementPanelId }) => ({ id, kind, loanId, managementPanelId }))
+				.map(({ id, kind, loanId }) => ({ id, kind, loanId }))
 		).toEqual([
 			{
 				id: 'missedLoanPayment:loan-dual-risk',
 				kind: 'missedLoanPayment',
-				loanId: 'loan-dual-risk',
-				managementPanelId: 'finance'
+				loanId: 'loan-dual-risk'
 			},
 			{
 				id: 'upcomingLoanPayment:loan-dual-risk',
 				kind: 'upcomingLoanPayment',
-				loanId: 'loan-dual-risk',
-				managementPanelId: 'finance'
+				loanId: 'loan-dual-risk'
 			}
 		]);
 	});
@@ -1088,16 +1076,12 @@ describe('collectGameAlerts', () => {
 			'missedLoanPayment:loan-earlier-b',
 			'missedLoanPayment:loan-later'
 		]);
-		expect(
-			alerts
-				.slice(3)
-				.map(({ kind, managementPanelId, loanId }) => ({ kind, managementPanelId, loanId }))
-		).toEqual([
-			{ kind: 'upcomingLoanPayment', managementPanelId: 'finance', loanId: 'loan-earlier-a' },
-			{ kind: 'upcomingLoanPayment', managementPanelId: 'finance', loanId: 'loan-earlier-b' },
-			{ kind: 'upcomingLoanPayment', managementPanelId: 'finance', loanId: 'loan-later' },
-			{ kind: 'covenantRisk', managementPanelId: 'finance', loanId: undefined },
-			{ kind: 'lowCashRunway', managementPanelId: 'finance', loanId: undefined }
+		expect(alerts.slice(3).map(({ kind, loanId }) => ({ kind, loanId }))).toEqual([
+			{ kind: 'upcomingLoanPayment', loanId: 'loan-earlier-a' },
+			{ kind: 'upcomingLoanPayment', loanId: 'loan-earlier-b' },
+			{ kind: 'upcomingLoanPayment', loanId: 'loan-later' },
+			{ kind: 'covenantRisk', loanId: undefined },
+			{ kind: 'lowCashRunway', loanId: undefined }
 		]);
 	});
 
@@ -1115,7 +1099,7 @@ describe('collectGameAlerts', () => {
 		const alerts = collectGameAlerts(baseGame({ cash: -1 }));
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]!.kind).toBe('lowCashRunway');
-		expect(alerts[0]!.managementPanelId).toBe('finance');
+		expect(alerts[0]).not.toHaveProperty('managementPanelId');
 	});
 
 	it('skips getFinanceMetrics and its credit scans for a debt-free negative-cash game', () => {
@@ -1661,8 +1645,7 @@ describe('store staffing alerts', () => {
 				id: 'store-understaffed:store-1',
 				kind: 'store-understaffed',
 				cityId: 'harbor-city',
-				storeId: 'store-1',
-				managementPanelId: 'staff'
+				storeId: 'store-1'
 			}
 		]);
 	});

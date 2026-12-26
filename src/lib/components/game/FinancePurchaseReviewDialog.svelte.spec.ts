@@ -47,19 +47,16 @@ describe('FinancePurchaseReviewDialog', () => {
 		await expect.element(cancel).toHaveFocus();
 		await cancel.click();
 		expect(onCancel).toHaveBeenCalledTimes(1);
-		await expect.element(page.getByRole('dialog', { name: /review financing/i })).toBeVisible();
+		await expect.element(page.getByText('Purchase cost')).toBeVisible();
 	});
 
-	it('does not allow backdrop or Cancel to dismiss while confirmation is pending', async () => {
-		expect.assertions(4);
+	it('disables Cancel and Confirm while confirmation is pending', async () => {
+		expect.assertions(3);
 		const onCancel = vi.fn();
 		render(FinancePurchaseReviewDialog, dialogProps({ onCancel, confirmationPending: true }));
 
 		const cancel = page.getByText('Cancel review');
 		await expect.element(cancel).toBeDisabled();
-		await expect
-			.element(document.querySelector<HTMLButtonElement>('.finance-review-dismiss')!)
-			.toBeDisabled();
 		expect(onCancel).not.toHaveBeenCalled();
 		await expect.element(page.getByRole('button', { name: /confirm financing/i })).toBeDisabled();
 	});

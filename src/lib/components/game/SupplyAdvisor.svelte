@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { focusTrap } from '$lib/a11y/focusTrap';
 	import { actionKey } from '$lib/game/supplyPlannerActions';
 	import type {
 		SupplyPlannerAction,
@@ -29,7 +28,6 @@
 		onSelectProduct: (productId: ProductId) => void;
 		onSelectHorizon: (days: SupplyPlannerHorizonDays) => void;
 		onAction: (action: SupplyPlannerAction) => void;
-		onClose: () => void;
 	}
 
 	let {
@@ -40,8 +38,7 @@
 		i18n,
 		onSelectProduct,
 		onSelectHorizon,
-		onAction,
-		onClose
+		onAction
 	}: Props = $props();
 
 	const horizonOptions = [7, 30] as const satisfies readonly SupplyPlannerHorizonDays[];
@@ -355,520 +352,469 @@
 	}
 </script>
 
-<div class="advisor-backdrop">
-	<button
-		type="button"
-		class="backdrop-button"
-		tabindex="-1"
-		aria-label={i18n.t('supplyAdvisor.dismiss')}
-		onclick={onClose}
-	></button>
-	<div
-		class="advisor paper"
-		role="dialog"
-		aria-modal="true"
-		aria-label={i18n.t('supplyAdvisor.dialog')}
-		{@attach focusTrap}
-	>
-		<header>
-			<div>
-				<p class="eyebrow">{i18n.t('supplyAdvisor.eyebrow')}</p>
-				<h2>{i18n.t('supplyAdvisor.title')}</h2>
-			</div>
-			<button
-				type="button"
-				class="btn-danger"
-				aria-label={i18n.t('supplyAdvisor.closeLabel')}
-				onclick={onClose}>{i18n.t('supplyAdvisor.close')}</button
-			>
-		</header>
+<div class="advisor paper" role="region" aria-label={i18n.t('supplyAdvisor.dialog')}>
+	<header>
+		<div>
+			<p class="eyebrow">{i18n.t('supplyAdvisor.eyebrow')}</p>
+			<h2>{i18n.t('supplyAdvisor.title')}</h2>
+		</div>
+	</header>
 
-		{#if result !== null}
-			<div class="planner-controls">
-				{#if productIds.length > 0}
-					<label for="supply-advisor-category">{i18n.t('supplyAdvisor.category')}</label>
-					<select
-						id="supply-advisor-category"
-						aria-label={i18n.t('supplyAdvisor.category')}
-						value={selectedProductId ?? ''}
-						onchange={selectProduct}
-					>
-						{#each productIds as productId (productId)}
-							<option value={productId}>{i18n.labels.productCategory(productId)}</option>
-						{/each}
-					</select>
+	{#if result !== null}
+		<div class="planner-controls">
+			{#if productIds.length > 0}
+				<label for="supply-advisor-category">{i18n.t('supplyAdvisor.category')}</label>
+				<select
+					id="supply-advisor-category"
+					aria-label={i18n.t('supplyAdvisor.category')}
+					value={selectedProductId ?? ''}
+					onchange={selectProduct}
+				>
+					{#each productIds as productId (productId)}
+						<option value={productId}>{i18n.labels.productCategory(productId)}</option>
+					{/each}
+				</select>
+			{/if}
+			<fieldset class="horizon-control">
+				<legend>{i18n.t('supplyAdvisor.horizon')}</legend>
+				<div class="horizon-options">
+					{#each horizonOptions as days (days)}
+						<button
+							type="button"
+							class:active={horizonDays === days}
+							aria-pressed={horizonDays === days}
+							onclick={() => selectHorizon(days)}
+						>
+							{i18n.t('supplyAdvisor.horizonDays', { days })}
+						</button>
+					{/each}
+				</div>
+			</fieldset>
+		</div>
+
+		{#if result.status !== 'ready'}
+			<p class="muted state-message">{nonReadyText(result)}</p>
+		{:else}
+			{@const plan = result.plan}
+			{@const snapshot = plan.snapshot}
+			{@const recommendation = plan.recommendation}
+			{@const alternatives = displayedAlternatives(plan)}
+			{@const selectedHorizonLabel = i18n.t('supplyAdvisor.forecastHorizon', {
+				days: horizonDays
+			})}
+			{@const recommendationBaselineTarget = projectionTarget(recommendation.baseline, snapshot)}
+			{@const recommendationProjectionTarget = projectionTarget(
+				recommendation.projection,
+				snapshot
+			)}
+			{@const inTransitRows = (snapshot.logistics?.inTransitInventory ?? []).filter(
+				(row) => row.destinationCityId === snapshot.supplyCityId
+			)}
+			{@const routeForecasts = (plan.baseline.routeForecasts ?? []).filter(
+				(forecast) =>
+					forecast.route.originCityId === snapshot.supplyCityId ||
+					forecast.route.destinationCityId === snapshot.supplyCityId
+			)}
+			<section class="evidence overview" aria-label={i18n.t('supplyAdvisor.evidenceLabel')}>
+				<div class="section-heading">
+					<div>
+						<p class="section-kicker">{i18n.t('supplyAdvisor.evidenceKicker')}</p>
+						<h3>{materialName(snapshot.finishedMaterialId)}</h3>
+					</div>
+					<span class="horizon-badge">{selectedHorizonLabel}</span>
+				</div>
+				<dl class="metric-grid">
+					<div>
+						<dt>{i18n.t('supplyAdvisor.metrics.demand')}</dt>
+						<dd>
+							{i18n.t('supplyAdvisor.metrics.perDay', {
+								value: formatNumber(snapshot.demandPerDay)
+							})}
+						</dd>
+					</div>
+					<div>
+						<dt>{i18n.t('supplyAdvisor.metrics.retailImportPrice')}</dt>
+						<dd>
+							{i18n.t('supplyAdvisor.metrics.perUnit', {
+								value: formatCurrency(snapshot.finishedImportCostPerUnit)
+							})}
+						</dd>
+					</div>
+					<div>
+						<dt>{i18n.t('supplyAdvisor.metrics.logisticsWarehouse')}</dt>
+						<dd>
+							{formatInteger(snapshot.warehouseUsed)} / {formatInteger(snapshot.warehouseCapacity)}
+						</dd>
+					</div>
+				</dl>
+				<section class="city-context" aria-label={i18n.t('supplyAdvisor.cities.label')}>
+					<p>
+						{i18n.t('supplyAdvisor.cities.retail', {
+							cityName: i18n.labels.worldCity(snapshot.retailCityId).name
+						})}
+					</p>
+					<p>
+						{i18n.t('supplyAdvisor.cities.supply', {
+							cityName: i18n.labels.worldCity(snapshot.supplyCityId).name
+						})}
+					</p>
+				</section>
+
+				{#if snapshot.demandContributors.length > 1}
+					<p class="claimants">
+						<strong>{i18n.t('supplyAdvisor.demand.sharedClaimants')}</strong>
+						{i18n.format.list(
+							snapshot.demandContributors.map(
+								(contributor) => i18n.labels.worldCity(contributor.retailCityId).name
+							)
+						)}
+					</p>
 				{/if}
-				<fieldset class="horizon-control">
-					<legend>{i18n.t('supplyAdvisor.horizon')}</legend>
-					<div class="horizon-options">
-						{#each horizonOptions as days (days)}
-							<button
-								type="button"
-								class:active={horizonDays === days}
-								aria-pressed={horizonDays === days}
-								onclick={() => selectHorizon(days)}
-							>
-								{i18n.t('supplyAdvisor.horizonDays', { days })}
-							</button>
-						{/each}
-					</div>
-				</fieldset>
-			</div>
-
-			{#if result.status !== 'ready'}
-				<p class="muted state-message">{nonReadyText(result)}</p>
-			{:else}
-				{@const plan = result.plan}
-				{@const snapshot = plan.snapshot}
-				{@const recommendation = plan.recommendation}
-				{@const alternatives = displayedAlternatives(plan)}
-				{@const selectedHorizonLabel = i18n.t('supplyAdvisor.forecastHorizon', {
-					days: horizonDays
-				})}
-				{@const recommendationBaselineTarget = projectionTarget(recommendation.baseline, snapshot)}
-				{@const recommendationProjectionTarget = projectionTarget(
-					recommendation.projection,
-					snapshot
-				)}
-				{@const inTransitRows = (snapshot.logistics?.inTransitInventory ?? []).filter(
-					(row) => row.destinationCityId === snapshot.supplyCityId
-				)}
-				{@const routeForecasts = (plan.baseline.routeForecasts ?? []).filter(
-					(forecast) =>
-						forecast.route.originCityId === snapshot.supplyCityId ||
-						forecast.route.destinationCityId === snapshot.supplyCityId
-				)}
-				<section class="evidence overview" aria-label={i18n.t('supplyAdvisor.evidenceLabel')}>
-					<div class="section-heading">
-						<div>
-							<p class="section-kicker">{i18n.t('supplyAdvisor.evidenceKicker')}</p>
-							<h3>{materialName(snapshot.finishedMaterialId)}</h3>
-						</div>
-						<span class="horizon-badge">{selectedHorizonLabel}</span>
-					</div>
-					<dl class="metric-grid">
-						<div>
-							<dt>{i18n.t('supplyAdvisor.metrics.demand')}</dt>
-							<dd>
-								{i18n.t('supplyAdvisor.metrics.perDay', {
-									value: formatNumber(snapshot.demandPerDay)
+				<div class="contributors">
+					{#each snapshot.demandContributors as contributor (contributor.retailCityId)}
+						{@const cityName = i18n.labels.worldCity(contributor.retailCityId).name}
+						<article class="contributor">
+							<h4>{cityName}</h4>
+							<p>
+								{i18n.t('supplyAdvisor.demand.contributor', {
+									potential: formatNumber(contributor.potentialDemandPerDay),
+									ceiling: formatNumber(contributor.replenishmentCeilingPerDay),
+									effective: formatNumber(contributor.effectiveDemandPerDay)
 								})}
-							</dd>
-						</div>
-						<div>
-							<dt>{i18n.t('supplyAdvisor.metrics.retailImportPrice')}</dt>
-							<dd>
-								{i18n.t('supplyAdvisor.metrics.perUnit', {
-									value: formatCurrency(snapshot.finishedImportCostPerUnit)
-								})}
-							</dd>
-						</div>
-						<div>
-							<dt>{i18n.t('supplyAdvisor.metrics.logisticsWarehouse')}</dt>
-							<dd>
-								{formatInteger(snapshot.warehouseUsed)} / {formatInteger(
-									snapshot.warehouseCapacity
-								)}
-							</dd>
-						</div>
-					</dl>
-					<section class="city-context" aria-label={i18n.t('supplyAdvisor.cities.label')}>
-						<p>
-							{i18n.t('supplyAdvisor.cities.retail', {
-								cityName: i18n.labels.worldCity(snapshot.retailCityId).name
-							})}
-						</p>
-						<p>
-							{i18n.t('supplyAdvisor.cities.supply', {
-								cityName: i18n.labels.worldCity(snapshot.supplyCityId).name
-							})}
-						</p>
-					</section>
-
-					{#if snapshot.demandContributors.length > 1}
-						<p class="claimants">
-							<strong>{i18n.t('supplyAdvisor.demand.sharedClaimants')}</strong>
-							{i18n.format.list(
-								snapshot.demandContributors.map(
-									(contributor) => i18n.labels.worldCity(contributor.retailCityId).name
-								)
-							)}
-						</p>
-					{/if}
-					<div class="contributors">
-						{#each snapshot.demandContributors as contributor (contributor.retailCityId)}
-							{@const cityName = i18n.labels.worldCity(contributor.retailCityId).name}
-							<article class="contributor">
-								<h4>{cityName}</h4>
-								<p>
-									{i18n.t('supplyAdvisor.demand.contributor', {
-										potential: formatNumber(contributor.potentialDemandPerDay),
-										ceiling: formatNumber(contributor.replenishmentCeilingPerDay),
-										effective: formatNumber(contributor.effectiveDemandPerDay)
+							</p>
+							{#if contributor.effectiveDemandPerDay < contributor.potentialDemandPerDay}
+								<p class="annotation">
+									{i18n.t('supplyAdvisor.demand.clamp', {
+										ceiling: formatNumber(contributor.replenishmentCeilingPerDay)
 									})}
 								</p>
-								{#if contributor.effectiveDemandPerDay < contributor.potentialDemandPerDay}
-									<p class="annotation">
-										{i18n.t('supplyAdvisor.demand.clamp', {
-											ceiling: formatNumber(contributor.replenishmentCeilingPerDay)
+							{/if}
+						</article>
+					{/each}
+				</div>
+			</section>
+
+			<section
+				class="evidence capacity-evidence"
+				aria-label={i18n.t('supplyAdvisor.capacityLabel')}
+			>
+				<div class="section-heading">
+					<div>
+						<p class="section-kicker">{i18n.t('supplyAdvisor.capacityKicker')}</p>
+						<h3>{i18n.t('supplyAdvisor.capacityTitle')}</h3>
+					</div>
+					<p class="bottleneck">{bottleneckText(plan.baseline.bottleneck, snapshot)}</p>
+				</div>
+				<div class="material-list">
+					{#each plan.baseline.materials as row (row.materialId)}
+						{@const forecast = forecastFor(row, horizonDays)}
+						<article class="material-row">
+							<h4>{materialName(row.materialId)}</h4>
+							<dl class="metric-grid compact">
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.buildings')}</dt>
+									<dd>{formatInteger(row.buildingCount)}</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.installedCapacity')}</dt>
+									<dd>
+										{i18n.t('supplyAdvisor.metrics.perDay', {
+											value: formatNumber(row.installedCapacityPerDay)
 										})}
+									</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.usableCapacity')}</dt>
+									<dd>
+										{i18n.t('supplyAdvisor.metrics.perDay', {
+											value: formatNumber(row.usableCapacityPerDay)
+										})}
+									</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.forecastImports')}</dt>
+									<dd>{formatNumber(forecast.importRequiredUnits)}</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.startingInventory')}</dt>
+									<dd>{formatNumber(forecast.startingInventoryUnits)}</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.endingInventory')}</dt>
+									<dd>{formatNumber(forecast.endingInventoryUnits)}</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.daysOfCover')}</dt>
+									<dd>{formatNullableNumber(forecast.daysOfCover)}</dd>
+								</div>
+								<div>
+									<dt>{i18n.t('supplyAdvisor.metrics.projectedStockout')}</dt>
+									<dd>{formatNullableNumber(forecast.projectedStockoutDay)}</dd>
+								</div>
+							</dl>
+						</article>
+					{/each}
+				</div>
+				<div class="warehouse-evidence">
+					<strong>{i18n.t('supplyAdvisor.warehouse.title')}</strong>
+					<span>
+						{i18n.t('supplyAdvisor.warehouse.capacity', {
+							used: formatNumber(plan.baseline.warehouse.used),
+							capacity: formatNumber(plan.baseline.warehouse.capacity),
+							freeCapacity: formatNumber(plan.baseline.warehouse.freeCapacity)
+						})}
+					</span>
+				</div>
+			</section>
+
+			<section
+				class="evidence logistics-evidence"
+				aria-label={i18n.t('supplyAdvisor.logistics.label')}
+			>
+				<div class="section-heading">
+					<div>
+						<p class="section-kicker">{i18n.t('supplyAdvisor.logistics.kicker')}</p>
+						<h3>{i18n.t('supplyAdvisor.logistics.title')}</h3>
+					</div>
+				</div>
+				<dl class="metric-grid compact">
+					<div>
+						<dt>{i18n.t('supplyAdvisor.logistics.currentWarehouse')}</dt>
+						<dd>
+							{i18n.t('supplyAdvisor.logistics.warehouseValue', {
+								used: formatInteger(snapshot.warehouseUsed),
+								capacity: formatInteger(snapshot.warehouseCapacity)
+							})}
+						</dd>
+					</div>
+				</dl>
+				<div class="logistics-list">
+					<h4>{i18n.t('supplyAdvisor.logistics.inTransitTitle')}</h4>
+					{#if inTransitRows.length > 0}
+						{#each inTransitRows as row (`${row.destinationCityId}-${row.materialId}`)}
+							<p>
+								{i18n.t('supplyAdvisor.logistics.inTransitRow', {
+									quantity: formatInteger(row.quantity),
+									materialName: materialName(row.materialId),
+									cityName: i18n.labels.worldCity(row.destinationCityId).name,
+									day: formatInteger(row.earliestArrivalOnDay)
+								})}
+							</p>
+						{/each}
+					{:else}
+						<p>{i18n.t('supplyAdvisor.logistics.noInTransit')}</p>
+					{/if}
+				</div>
+				<div class="logistics-list">
+					<h4>{i18n.t('supplyAdvisor.logistics.routesTitle')}</h4>
+					{#if routeForecasts.length > 0}
+						{#each routeForecasts as forecast (forecast.route.id)}
+							<article class="route-forecast">
+								<h4>
+									{i18n.t('supplyAdvisor.logistics.routeTitle', {
+										originName: i18n.labels.worldCity(forecast.route.originCityId).name,
+										destinationName: i18n.labels.worldCity(forecast.route.destinationCityId).name,
+										materialName: materialName(forecast.route.materialId)
+									})}
+								</h4>
+								<p>
+									{i18n.t('supplyAdvisor.logistics.nextDispatch', {
+										day: formatInteger(forecast.route.nextDispatchOnDay)
+									})}
+								</p>
+								<p>
+									{i18n.t('supplyAdvisor.logistics.forecast', {
+										delivered7: formatInteger(forecast.projectedDeliveredUnits7),
+										delivered30: formatInteger(forecast.projectedDeliveredUnits30),
+										transportCost: formatCurrency(forecast.projectedTransportCost30)
+									})}
+								</p>
+								<p>
+									{i18n.t('supplyAdvisor.logistics.condition', {
+										condition: routeConditionText(forecast.projectedCondition)
+									})}
+								</p>
+							</article>
+						{/each}
+					{:else}
+						<p>{i18n.t('supplyAdvisor.logistics.noRoutes')}</p>
+					{/if}
+				</div>
+			</section>
+
+			{#if plan.baseline.limitations.length > 0}
+				<section class="limitations" aria-label={i18n.t('supplyAdvisor.limitationsLabel')}>
+					<h3>{i18n.t('supplyAdvisor.limitationsTitle')}</h3>
+					<ul>
+						{#each plan.baseline.limitations as limitation, limitationIndex (`${limitation.kind}-${limitationIndex}`)}
+							<li>{limitationText(limitation)}</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			<section class="recommendation" aria-label={i18n.t('supplyAdvisor.recommendationLabel')}>
+				<div class="section-heading">
+					<div>
+						<p class="section-kicker">{i18n.t('supplyAdvisor.recommendationKicker')}</p>
+						<h3>{i18n.t('supplyAdvisor.recommendationTitle')}</h3>
+					</div>
+					{#if recommendation.action.kind === 'none'}
+						<span class="status-chip">{i18n.t('supplyAdvisor.noOp')}</span>
+					{/if}
+				</div>
+				<div class="candidate recommendation-card">
+					<h4>{actionLabel(recommendation.action, snapshot)}</h4>
+					{#if recommendation.action.kind === 'none'}
+						<p class="annotation">{noOpReason(recommendation.action.reason)}</p>
+					{:else}
+						{#if recommendation.logisticsCause}
+							<p class="annotation">{logisticsCauseText(recommendation.logisticsCause)}</p>
+						{/if}
+						{@const cost = actionCost(recommendation.action)}
+						{#if cost !== null}
+							<p>
+								{i18n.t('supplyAdvisor.economics.actionCost', { cost: formatCurrency(cost) })}
+							</p>
+						{:else if recommendation.action.kind === 'connect-rail'}
+							<p>{i18n.t('supplyAdvisor.economics.railCostPending')}</p>
+						{/if}
+						<p>
+							{i18n.t('supplyAdvisor.economics.importSavings', {
+								value: formatCurrency(recommendation.comparison.importSpendReduction30)
+							})}
+						</p>
+						<p>
+							{i18n.t('supplyAdvisor.economics.operatingCost', {
+								value: formatCurrency(recommendation.comparison.incrementalOperatingCost30)
+							})}
+						</p>
+						<p>
+							{i18n.t('supplyAdvisor.economics.inputImportCost', {
+								value: formatCurrency(recommendation.comparison.incrementalInputImportSpend30)
+							})}
+						</p>
+						<p class="economic-state">{comparisonStatus(recommendation.comparison)}</p>
+						{#if recommendationBaselineTarget && recommendationProjectionTarget}
+							{@const baselineForecast = forecastFor(recommendationBaselineTarget, horizonDays)}
+							{@const projectionForecast = forecastFor(recommendationProjectionTarget, horizonDays)}
+							<p class="projection-comparison">
+								{i18n.t('supplyAdvisor.economics.forecastOutcome', {
+									horizon: horizonDays,
+									baselineImports: formatNumber(baselineForecast.importRequiredUnits),
+									actionImports: formatNumber(projectionForecast.importRequiredUnits),
+									baselineCover: formatNullableNumber(baselineForecast.daysOfCover),
+									actionCover: formatNullableNumber(projectionForecast.daysOfCover),
+									baselineStockout: formatNullableNumber(baselineForecast.projectedStockoutDay),
+									actionStockout: formatNullableNumber(projectionForecast.projectedStockoutDay)
+								})}
+							</p>
+						{/if}
+						{#if isLogisticsAction(recommendation.action)}
+							<p class="projection-comparison">
+								{i18n.t('supplyAdvisor.economics.logisticsOutcome', {
+									baselineDelivered7: formatInteger(
+										recommendation.baseline.logisticsMetrics?.projectedDeliveredUnits7 ?? 0
+									),
+									actionDelivered7: formatInteger(
+										recommendation.projection.logisticsMetrics?.projectedDeliveredUnits7 ?? 0
+									),
+									baselineDelivered30: formatInteger(
+										recommendation.baseline.logisticsMetrics?.projectedDeliveredUnits30 ?? 0
+									),
+									actionDelivered30: formatInteger(
+										recommendation.projection.logisticsMetrics?.projectedDeliveredUnits30 ?? 0
+									),
+									baselineTransportCost: formatCurrency(
+										recommendation.baseline.logisticsMetrics?.projectedTransportCost30 ?? 0
+									),
+									actionTransportCost: formatCurrency(
+										recommendation.projection.logisticsMetrics?.projectedTransportCost30 ?? 0
+									)
+								})}
+							</p>
+						{/if}
+						{#if recommendation.comparison.requiresRailConnection}
+							<p class="annotation">{i18n.t('supplyAdvisor.economics.railRequired')}</p>
+						{/if}
+						{#if recommendationProjectionTarget}
+							<p>
+								{i18n.t('supplyAdvisor.economics.shortageReduction', {
+									units: formatNumber(recommendation.comparison.shortageReduction30),
+									stockoutDays: formatNumber(recommendation.comparison.stockoutImprovementDays)
+								})}
+							</p>
+						{/if}
+						<button
+							type="button"
+							class="build-next"
+							disabled={actionDisabled(recommendation)}
+							onclick={() => dispatchAction(recommendation)}
+						>
+							{actionLabel(recommendation.action, snapshot)}
+						</button>
+					{/if}
+				</div>
+			</section>
+
+			{#if alternatives.length > 0}
+				<section class="alternatives" aria-label={i18n.t('supplyAdvisor.alternativesLabel')}>
+					<h3>{i18n.t('supplyAdvisor.alternativesTitle')}</h3>
+					<div class="candidate-list">
+						{#each alternatives as candidate (actionKey(candidate.action))}
+							{@const candidateTarget = projectionTarget(candidate.projection, snapshot)}
+							{@const candidateBaselineTarget = projectionTarget(candidate.baseline, snapshot)}
+							<article class="candidate">
+								<h4>{actionLabel(candidate.action, snapshot)}</h4>
+								<p class="candidate-status">
+									{#if !candidate.affordable}{i18n.t(
+											'supplyAdvisor.candidate.unaffordable'
+										)}{:else if !candidate.feasible}{i18n.t(
+											'supplyAdvisor.candidate.infeasible'
+										)}{:else}{i18n.t('supplyAdvisor.candidate.available')}{/if}
+								</p>
+								{#if candidateTarget && candidateBaselineTarget}
+									{@const candidateForecast = forecastFor(candidateTarget, horizonDays)}
+									{@const candidateBaselineForecast = forecastFor(
+										candidateBaselineTarget,
+										horizonDays
+									)}
+									<p class="projection-comparison">
+										{i18n.t('supplyAdvisor.economics.forecastOutcome', {
+											horizon: horizonDays,
+											baselineImports: formatNumber(candidateBaselineForecast.importRequiredUnits),
+											actionImports: formatNumber(candidateForecast.importRequiredUnits),
+											baselineCover: formatNullableNumber(candidateBaselineForecast.daysOfCover),
+											actionCover: formatNullableNumber(candidateForecast.daysOfCover),
+											baselineStockout: formatNullableNumber(
+												candidateBaselineForecast.projectedStockoutDay
+											),
+											actionStockout: formatNullableNumber(candidateForecast.projectedStockoutDay)
+										})}
+									</p>
+								{/if}
+								{#if candidate.potentialProjectionAfterRail}
+									<p class="annotation">
+										{i18n.t('supplyAdvisor.economics.afterRailProjection')}
 									</p>
 								{/if}
 							</article>
 						{/each}
 					</div>
 				</section>
-
-				<section
-					class="evidence capacity-evidence"
-					aria-label={i18n.t('supplyAdvisor.capacityLabel')}
-				>
-					<div class="section-heading">
-						<div>
-							<p class="section-kicker">{i18n.t('supplyAdvisor.capacityKicker')}</p>
-							<h3>{i18n.t('supplyAdvisor.capacityTitle')}</h3>
-						</div>
-						<p class="bottleneck">{bottleneckText(plan.baseline.bottleneck, snapshot)}</p>
-					</div>
-					<div class="material-list">
-						{#each plan.baseline.materials as row (row.materialId)}
-							{@const forecast = forecastFor(row, horizonDays)}
-							<article class="material-row">
-								<h4>{materialName(row.materialId)}</h4>
-								<dl class="metric-grid compact">
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.buildings')}</dt>
-										<dd>{formatInteger(row.buildingCount)}</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.installedCapacity')}</dt>
-										<dd>
-											{i18n.t('supplyAdvisor.metrics.perDay', {
-												value: formatNumber(row.installedCapacityPerDay)
-											})}
-										</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.usableCapacity')}</dt>
-										<dd>
-											{i18n.t('supplyAdvisor.metrics.perDay', {
-												value: formatNumber(row.usableCapacityPerDay)
-											})}
-										</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.forecastImports')}</dt>
-										<dd>{formatNumber(forecast.importRequiredUnits)}</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.startingInventory')}</dt>
-										<dd>{formatNumber(forecast.startingInventoryUnits)}</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.endingInventory')}</dt>
-										<dd>{formatNumber(forecast.endingInventoryUnits)}</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.daysOfCover')}</dt>
-										<dd>{formatNullableNumber(forecast.daysOfCover)}</dd>
-									</div>
-									<div>
-										<dt>{i18n.t('supplyAdvisor.metrics.projectedStockout')}</dt>
-										<dd>{formatNullableNumber(forecast.projectedStockoutDay)}</dd>
-									</div>
-								</dl>
-							</article>
-						{/each}
-					</div>
-					<div class="warehouse-evidence">
-						<strong>{i18n.t('supplyAdvisor.warehouse.title')}</strong>
-						<span>
-							{i18n.t('supplyAdvisor.warehouse.capacity', {
-								used: formatNumber(plan.baseline.warehouse.used),
-								capacity: formatNumber(plan.baseline.warehouse.capacity),
-								freeCapacity: formatNumber(plan.baseline.warehouse.freeCapacity)
-							})}
-						</span>
-					</div>
-				</section>
-
-				<section
-					class="evidence logistics-evidence"
-					aria-label={i18n.t('supplyAdvisor.logistics.label')}
-				>
-					<div class="section-heading">
-						<div>
-							<p class="section-kicker">{i18n.t('supplyAdvisor.logistics.kicker')}</p>
-							<h3>{i18n.t('supplyAdvisor.logistics.title')}</h3>
-						</div>
-					</div>
-					<dl class="metric-grid compact">
-						<div>
-							<dt>{i18n.t('supplyAdvisor.logistics.currentWarehouse')}</dt>
-							<dd>
-								{i18n.t('supplyAdvisor.logistics.warehouseValue', {
-									used: formatInteger(snapshot.warehouseUsed),
-									capacity: formatInteger(snapshot.warehouseCapacity)
-								})}
-							</dd>
-						</div>
-					</dl>
-					<div class="logistics-list">
-						<h4>{i18n.t('supplyAdvisor.logistics.inTransitTitle')}</h4>
-						{#if inTransitRows.length > 0}
-							{#each inTransitRows as row (`${row.destinationCityId}-${row.materialId}`)}
-								<p>
-									{i18n.t('supplyAdvisor.logistics.inTransitRow', {
-										quantity: formatInteger(row.quantity),
-										materialName: materialName(row.materialId),
-										cityName: i18n.labels.worldCity(row.destinationCityId).name,
-										day: formatInteger(row.earliestArrivalOnDay)
-									})}
-								</p>
-							{/each}
-						{:else}
-							<p>{i18n.t('supplyAdvisor.logistics.noInTransit')}</p>
-						{/if}
-					</div>
-					<div class="logistics-list">
-						<h4>{i18n.t('supplyAdvisor.logistics.routesTitle')}</h4>
-						{#if routeForecasts.length > 0}
-							{#each routeForecasts as forecast (forecast.route.id)}
-								<article class="route-forecast">
-									<h4>
-										{i18n.t('supplyAdvisor.logistics.routeTitle', {
-											originName: i18n.labels.worldCity(forecast.route.originCityId).name,
-											destinationName: i18n.labels.worldCity(forecast.route.destinationCityId).name,
-											materialName: materialName(forecast.route.materialId)
-										})}
-									</h4>
-									<p>
-										{i18n.t('supplyAdvisor.logistics.nextDispatch', {
-											day: formatInteger(forecast.route.nextDispatchOnDay)
-										})}
-									</p>
-									<p>
-										{i18n.t('supplyAdvisor.logistics.forecast', {
-											delivered7: formatInteger(forecast.projectedDeliveredUnits7),
-											delivered30: formatInteger(forecast.projectedDeliveredUnits30),
-											transportCost: formatCurrency(forecast.projectedTransportCost30)
-										})}
-									</p>
-									<p>
-										{i18n.t('supplyAdvisor.logistics.condition', {
-											condition: routeConditionText(forecast.projectedCondition)
-										})}
-									</p>
-								</article>
-							{/each}
-						{:else}
-							<p>{i18n.t('supplyAdvisor.logistics.noRoutes')}</p>
-						{/if}
-					</div>
-				</section>
-
-				{#if plan.baseline.limitations.length > 0}
-					<section class="limitations" aria-label={i18n.t('supplyAdvisor.limitationsLabel')}>
-						<h3>{i18n.t('supplyAdvisor.limitationsTitle')}</h3>
-						<ul>
-							{#each plan.baseline.limitations as limitation, limitationIndex (`${limitation.kind}-${limitationIndex}`)}
-								<li>{limitationText(limitation)}</li>
-							{/each}
-						</ul>
-					</section>
-				{/if}
-
-				<section class="recommendation" aria-label={i18n.t('supplyAdvisor.recommendationLabel')}>
-					<div class="section-heading">
-						<div>
-							<p class="section-kicker">{i18n.t('supplyAdvisor.recommendationKicker')}</p>
-							<h3>{i18n.t('supplyAdvisor.recommendationTitle')}</h3>
-						</div>
-						{#if recommendation.action.kind === 'none'}
-							<span class="status-chip">{i18n.t('supplyAdvisor.noOp')}</span>
-						{/if}
-					</div>
-					<div class="candidate recommendation-card">
-						<h4>{actionLabel(recommendation.action, snapshot)}</h4>
-						{#if recommendation.action.kind === 'none'}
-							<p class="annotation">{noOpReason(recommendation.action.reason)}</p>
-						{:else}
-							{#if recommendation.logisticsCause}
-								<p class="annotation">{logisticsCauseText(recommendation.logisticsCause)}</p>
-							{/if}
-							{@const cost = actionCost(recommendation.action)}
-							{#if cost !== null}
-								<p>
-									{i18n.t('supplyAdvisor.economics.actionCost', { cost: formatCurrency(cost) })}
-								</p>
-							{:else if recommendation.action.kind === 'connect-rail'}
-								<p>{i18n.t('supplyAdvisor.economics.railCostPending')}</p>
-							{/if}
-							<p>
-								{i18n.t('supplyAdvisor.economics.importSavings', {
-									value: formatCurrency(recommendation.comparison.importSpendReduction30)
-								})}
-							</p>
-							<p>
-								{i18n.t('supplyAdvisor.economics.operatingCost', {
-									value: formatCurrency(recommendation.comparison.incrementalOperatingCost30)
-								})}
-							</p>
-							<p>
-								{i18n.t('supplyAdvisor.economics.inputImportCost', {
-									value: formatCurrency(recommendation.comparison.incrementalInputImportSpend30)
-								})}
-							</p>
-							<p class="economic-state">{comparisonStatus(recommendation.comparison)}</p>
-							{#if recommendationBaselineTarget && recommendationProjectionTarget}
-								{@const baselineForecast = forecastFor(recommendationBaselineTarget, horizonDays)}
-								{@const projectionForecast = forecastFor(
-									recommendationProjectionTarget,
-									horizonDays
-								)}
-								<p class="projection-comparison">
-									{i18n.t('supplyAdvisor.economics.forecastOutcome', {
-										horizon: horizonDays,
-										baselineImports: formatNumber(baselineForecast.importRequiredUnits),
-										actionImports: formatNumber(projectionForecast.importRequiredUnits),
-										baselineCover: formatNullableNumber(baselineForecast.daysOfCover),
-										actionCover: formatNullableNumber(projectionForecast.daysOfCover),
-										baselineStockout: formatNullableNumber(baselineForecast.projectedStockoutDay),
-										actionStockout: formatNullableNumber(projectionForecast.projectedStockoutDay)
-									})}
-								</p>
-							{/if}
-							{#if isLogisticsAction(recommendation.action)}
-								<p class="projection-comparison">
-									{i18n.t('supplyAdvisor.economics.logisticsOutcome', {
-										baselineDelivered7: formatInteger(
-											recommendation.baseline.logisticsMetrics?.projectedDeliveredUnits7 ?? 0
-										),
-										actionDelivered7: formatInteger(
-											recommendation.projection.logisticsMetrics?.projectedDeliveredUnits7 ?? 0
-										),
-										baselineDelivered30: formatInteger(
-											recommendation.baseline.logisticsMetrics?.projectedDeliveredUnits30 ?? 0
-										),
-										actionDelivered30: formatInteger(
-											recommendation.projection.logisticsMetrics?.projectedDeliveredUnits30 ?? 0
-										),
-										baselineTransportCost: formatCurrency(
-											recommendation.baseline.logisticsMetrics?.projectedTransportCost30 ?? 0
-										),
-										actionTransportCost: formatCurrency(
-											recommendation.projection.logisticsMetrics?.projectedTransportCost30 ?? 0
-										)
-									})}
-								</p>
-							{/if}
-							{#if recommendation.comparison.requiresRailConnection}
-								<p class="annotation">{i18n.t('supplyAdvisor.economics.railRequired')}</p>
-							{/if}
-							{#if recommendationProjectionTarget}
-								<p>
-									{i18n.t('supplyAdvisor.economics.shortageReduction', {
-										units: formatNumber(recommendation.comparison.shortageReduction30),
-										stockoutDays: formatNumber(recommendation.comparison.stockoutImprovementDays)
-									})}
-								</p>
-							{/if}
-							<button
-								type="button"
-								class="build-next"
-								disabled={actionDisabled(recommendation)}
-								onclick={() => dispatchAction(recommendation)}
-							>
-								{actionLabel(recommendation.action, snapshot)}
-							</button>
-						{/if}
-					</div>
-				</section>
-
-				{#if alternatives.length > 0}
-					<section class="alternatives" aria-label={i18n.t('supplyAdvisor.alternativesLabel')}>
-						<h3>{i18n.t('supplyAdvisor.alternativesTitle')}</h3>
-						<div class="candidate-list">
-							{#each alternatives as candidate (actionKey(candidate.action))}
-								{@const candidateTarget = projectionTarget(candidate.projection, snapshot)}
-								{@const candidateBaselineTarget = projectionTarget(candidate.baseline, snapshot)}
-								<article class="candidate">
-									<h4>{actionLabel(candidate.action, snapshot)}</h4>
-									<p class="candidate-status">
-										{#if !candidate.affordable}{i18n.t(
-												'supplyAdvisor.candidate.unaffordable'
-											)}{:else if !candidate.feasible}{i18n.t(
-												'supplyAdvisor.candidate.infeasible'
-											)}{:else}{i18n.t('supplyAdvisor.candidate.available')}{/if}
-									</p>
-									{#if candidateTarget && candidateBaselineTarget}
-										{@const candidateForecast = forecastFor(candidateTarget, horizonDays)}
-										{@const candidateBaselineForecast = forecastFor(
-											candidateBaselineTarget,
-											horizonDays
-										)}
-										<p class="projection-comparison">
-											{i18n.t('supplyAdvisor.economics.forecastOutcome', {
-												horizon: horizonDays,
-												baselineImports: formatNumber(
-													candidateBaselineForecast.importRequiredUnits
-												),
-												actionImports: formatNumber(candidateForecast.importRequiredUnits),
-												baselineCover: formatNullableNumber(candidateBaselineForecast.daysOfCover),
-												actionCover: formatNullableNumber(candidateForecast.daysOfCover),
-												baselineStockout: formatNullableNumber(
-													candidateBaselineForecast.projectedStockoutDay
-												),
-												actionStockout: formatNullableNumber(candidateForecast.projectedStockoutDay)
-											})}
-										</p>
-									{/if}
-									{#if candidate.potentialProjectionAfterRail}
-										<p class="annotation">
-											{i18n.t('supplyAdvisor.economics.afterRailProjection')}
-										</p>
-									{/if}
-								</article>
-							{/each}
-						</div>
-					</section>
-				{/if}
 			{/if}
-		{:else}
-			<p class="muted">{i18n.t('supplyAdvisor.empty')}</p>
 		{/if}
-	</div>
+	{:else}
+		<p class="muted">{i18n.t('supplyAdvisor.empty')}</p>
+	{/if}
 </div>
 
 <style>
-	.advisor-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 46;
-		display: grid;
-		place-items: center;
-		padding: 1rem;
-		background: rgba(20, 16, 10, 0.72);
-		backdrop-filter: blur(4px);
-	}
-
-	.backdrop-button {
-		position: absolute;
-		inset: 0;
-		border: 0;
-		background: transparent;
-		padding: 0;
-	}
-
 	.advisor {
-		position: relative;
-		z-index: 1;
-		width: min(44rem, 100%);
-		max-height: calc(100vh - 2rem);
-		overflow: auto;
 		padding: 1.2rem;
 		display: grid;
 		gap: 1rem;
+		color: var(--ink-700);
 	}
 
 	header,
@@ -1150,7 +1096,7 @@
 		font-family: var(--font-body);
 	}
 
-	@media (max-width: 36rem) {
+	@container shell (max-width: 36rem) {
 		.planner-controls,
 		.metric-grid,
 		.metric-grid.compact {

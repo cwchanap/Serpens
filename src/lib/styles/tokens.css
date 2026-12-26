@@ -86,6 +86,29 @@
 	--frame-edge-right: 20px;
 	--frame-gap: 20px;
 	--frame-drawer-width: 392px;
+
+	/*
+	 * Frame clearance for floating parts over the bottom-right time controls.
+	 * `--frame-time-bottom` is the cluster's bottom offset, and
+	 * `--frame-time-clearance` is the distance from the viewport bottom to its
+	 * top edge (delivery plaque 44 + gap 12 + time plaque 84 on desktop).
+	 */
+	--frame-time-bottom: var(--frame-bar-bottom);
+	--frame-time-clearance: 156px;
+	--frame-float-bottom: calc(var(--frame-time-clearance) + var(--frame-gap));
+}
+
+/*
+ * Intermediate widths (601–1140px): the time cluster collapses to a compact
+ * row floating 6px above the bar, clearing the centred bottom bar. The
+ * derived clearance tokens keep floating parts above that row.
+ */
+@media (min-width: 601px) and (max-width: 1140px) {
+	:root {
+		--frame-time-bottom: calc(var(--frame-edge-bottom) + 6px);
+		--frame-time-clearance: calc(var(--frame-time-bottom) + 48px);
+		--frame-float-bottom: calc(var(--frame-time-clearance) + var(--frame-gap));
+	}
 }
 
 @media (max-width: 600px) {
@@ -95,5 +118,14 @@
 		--frame-strip-gap: 0px;
 		--frame-bar-bottom: 10px;
 		--frame-bar-height: 80px;
+		--frame-alert-column-left: 14px;
+		--frame-alert-column-width: 54px;
+		--frame-alert-column-gap: 12px;
+		--frame-edge-right: 10px;
+		--frame-gap: 8px;
+		/* The compact time row floats 6px above the bar and is 48px tall. */
+		--frame-time-bottom: calc(var(--frame-edge-bottom) + 6px);
+		--frame-time-clearance: calc(var(--frame-time-bottom) + 48px);
+		--frame-float-bottom: calc(var(--frame-time-clearance) + var(--frame-gap));
 	}
 }

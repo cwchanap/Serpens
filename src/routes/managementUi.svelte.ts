@@ -1,7 +1,13 @@
-import { MANAGEMENT_PANEL_SHORTCUT_KEY, type ManagementPanelId } from '$lib/game/keyboardShortcuts';
+import {
+	getDefaultGameTab,
+	resolveDestinationEntry,
+	type DestinationEntry,
+	type DestinationOpenContext,
+	type GameDestinationId,
+	type GameTabId
+} from '$lib/game/navigation';
 import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 import type { WorldCityId } from '$lib/game/types';
-import type { I18nBundle } from '$lib/i18n';
 import type { GameRouteController } from './gameRouteController';
 
 /** Panel-workflow command port: the controller mutations the panels drive. */
@@ -33,41 +39,39 @@ export type ManagementUiCommands = Pick<
 	| 'removeRecurringRoute'
 >;
 
-export interface ManagementPanelMenuItem {
-	id: ManagementPanelId;
-	label: string;
-	shortcut: string;
-}
+/** Destinations the management owner holds (build/menu have their own owners). */
+export type ManagedDestinationId = Extract<
+	GameDestinationId,
+	'stores' | 'staff' | 'supply' | 'money' | 'goals' | 'events'
+>;
 
-const managementPanelMenuConfig: Array<{ id: ManagementPanelId; shortcut: string }> = [
-	{ id: 'dashboard', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.dashboard },
-	{ id: 'policies', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.policies },
-	{ id: 'staff', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.staff },
-	{ id: 'stores', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.stores },
-	{ id: 'decisions', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.decisions },
-	{ id: 'reports', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.reports },
-	{ id: 'productChains', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.productChains },
-	{ id: 'finance', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.finance },
-	{ id: 'logistics', shortcut: MANAGEMENT_PANEL_SHORTCUT_KEY.logistics }
-];
+const MANAGED_DESTINATIONS: ReadonlySet<GameDestinationId> = new Set<ManagedDestinationId>([
+	'stores',
+	'staff',
+	'supply',
+	'money',
+	'goals',
+	'events'
+]);
 
 interface ManagementUiOptions {
-	getI18n(): I18nBundle;
-	/** Closes the current shell surfaces (game menu, saves panel, build menu) before a panel opens. */
+	getOpenContext(): DestinationOpenContext;
+	/** Page close-the-others helper: clears selection/placement/competing surfaces before a panel opens. */
 	onOpen(): void;
 }
 
 /**
- * Per-page management navigation owner: the active panel id, the localized
- * panel menu and the panel-scoped focus atoms (logistics route/preset, retail
- * supply city, finance loan). `hide()` parks the panel while another shell
- * owns the screen and keeps every focus atom; `close()` is the user's explicit
- * dismissal and clears the logistics and supply focus while the finance loan
- * focus survives until an explicit `clearFinanceFocus()`. Holds no game state
- * and issues no commands — the host and route controller own those.
+ * Per-page management navigation owner: the open destination and tab for
+ * Stores, Staff, Supply, Money, Goals and Events, plus the panel-scoped focus
+ * atoms (logistics route/preset, retail supply city, finance loan). `hide()`
+ * parks the panel while another shell owns the screen and keeps every focus
+ * atom; `close()` is the user's explicit dismissal and clears the logistics and
+ * supply focus while the finance loan focus survives until an explicit
+ * `clearFinanceFocus()`. Holds no game state and issues no commands.
  */
 export function createManagementUi(options: ManagementUiOptions) {
-	let activePanelId = $state<ManagementPanelId | null>(null);
+	let activeDestination = $state<ManagedDestinationId | null>(null);
+	let activeTab = $state<GameTabId | null>(null);
 	let focusedFinanceLoanId = $state<string | null>(null);
 	let focusedLogisticsRouteId = $state<string | null>(null);
 	// Replaced wholesale by handoffs, never mutated in place — raw keeps the
@@ -75,62 +79,70 @@ export function createManagementUi(options: ManagementUiOptions) {
 	let logisticsRoutePreset = $state.raw<RecurringRouteInput | null>(null);
 	let focusedRetailSupplyCityId = $state<WorldCityId | null>(null);
 
-	const menu = $derived.by<ManagementPanelMenuItem[]>(() =>
-		managementPanelMenuConfig.map((item) => ({
-			...item,
-			label: options.getI18n().labels.managementPanel(item.id)
-		}))
-	);
-
-	function open(panelId: ManagementPanelId): void {
+	function openEntry(entry: DestinationEntry): void {
+		if (!MANAGED_DESTINATIONS.has(entry.destination)) return;
 		options.onOpen();
-		if (panelId !== 'logistics') {
+		const destination = entry.destination as ManagedDestinationId;
+		const tab = entry.tab ?? getDefaultGameTab(destination);
+		const logisticsRoutesOpen = destination === 'supply' && tab === 'routes';
+		if (!logisticsRoutesOpen) {
 			focusedLogisticsRouteId = null;
 			logisticsRoutePreset = null;
 		}
-		if (panelId !== 'stores') {
+		if (destination !== 'stores') {
 			focusedRetailSupplyCityId = null;
 		}
-		// Panels open even before a store is founded; the host falls back to an
-		// empty starter state and its command handlers no-op until a game exists.
-		activePanelId = panelId;
+		activeDestination = destination;
+		activeTab = tab;
+	}
+
+	function openDestination(destination: GameDestinationId, tab?: GameTabId | null): void {
+		if (!MANAGED_DESTINATIONS.has(destination)) return;
+		let entry: DestinationEntry;
+		if (destination === 'goals' && tab === undefined) {
+			entry = resolveDestinationEntry('goals', options.getOpenContext());
+		} else if (destination === 'goals') {
+			entry = { destination, tab: tab ?? null };
+		} else {
+			entry = { destination, tab: tab ?? getDefaultGameTab(destination) };
+		}
+		openEntry(entry);
 	}
 
 	function openLogistics(
 		routeId: string | null = null,
 		preset: RecurringRouteInput | null = null
 	): void {
-		open('logistics');
+		openEntry({ destination: 'supply', tab: 'routes' });
 		// Handoff opens intentionally reset the focus/preset, even to null.
 		focusedLogisticsRouteId = routeId;
 		logisticsRoutePreset = preset;
 	}
 
 	function openStores(retailCityId: WorldCityId): void {
-		open('stores');
+		openEntry({ destination: 'stores', tab: 'stores' });
 		focusedRetailSupplyCityId = retailCityId;
 	}
 
 	function hide(): void {
-		activePanelId = null;
+		activeDestination = null;
+		activeTab = null;
 	}
 
 	function close(): void {
-		activePanelId = null;
+		activeDestination = null;
+		activeTab = null;
 		focusedLogisticsRouteId = null;
 		logisticsRoutePreset = null;
 		focusedRetailSupplyCityId = null;
 	}
 
 	return {
-		get activePanelId() {
-			return activePanelId;
+		get activeDestination() {
+			return activeDestination;
 		},
-		get activePanel() {
-			return menu.find((item) => item.id === activePanelId) ?? null;
-		},
-		get menu() {
-			return menu;
+		get activeTab() {
+			return activeTab;
 		},
 		get focusedFinanceLoanId() {
 			return focusedFinanceLoanId;
@@ -144,7 +156,14 @@ export function createManagementUi(options: ManagementUiOptions) {
 		get focusedRetailSupplyCityId() {
 			return focusedRetailSupplyCityId;
 		},
-		open,
+		isEntryActive(entry: DestinationEntry): boolean {
+			return activeDestination === entry.destination && activeTab === entry.tab;
+		},
+		isAdvisorTabActive(): boolean {
+			return activeDestination === 'supply' && activeTab === 'advisor';
+		},
+		openEntry,
+		openDestination,
 		openLogistics,
 		openStores,
 		hide,

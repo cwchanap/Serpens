@@ -10,6 +10,7 @@ import {
 	getIndustryTilesByResource
 } from '../lib/game/industry';
 import {
+	borrow,
 	estimateNextLoanPayment,
 	getExpansionFinanceOffer,
 	getScheduledPrincipalForInstallment
@@ -54,7 +55,6 @@ import {
 	closePanel,
 	closeSaves,
 	closeStoreDetail,
-	controlDesk,
 	controlDock,
 	dayReadout,
 	disabledReason,
@@ -140,7 +140,9 @@ test('staff visual comparison keeps hiring and scoped policies reachable', async
 	const panel = await openPanel(page, 'staff');
 	await expect(panel.locator('.candidates .person-card').first()).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
-	await expect(panel.locator('.policy-grid')).toBeInViewport({ ratio: 1 });
+	const policyGrid = panel.locator('.policy-grid');
+	await policyGrid.scrollIntoViewIfNeeded();
+	await expect(policyGrid).toBeInViewport({ ratio: 1 });
 	await page.screenshot({
 		path: testInfo.outputPath('staff-gameplay.png'),
 		animations: 'disabled'
@@ -161,6 +163,7 @@ test('staff visual comparison keeps hiring and scoped policies reachable', async
 test('populated logistics visual comparison keeps route actions reachable', async ({
 	page
 }, testInfo) => {
+	test.slow();
 	await page.setViewportSize({ width: 1280, height: 606 });
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 	await page.goto('/?ui-comparison=1');
@@ -262,7 +265,7 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await inspector
 		.locator('.shipping-summary')
 		.screenshot({ path: testInfo.outputPath('shipping-row.png') });
-	await expect(statusBar(page)).toHaveCSS('height', '62px');
+	await expect(statusBar(page)).toHaveCSS('height', '68px');
 	await page.screenshot({ path: testInfo.outputPath('snack-factory.png'), animations: 'disabled' });
 	const beforeDemolition = (await readBrowserSaveSnapshot(page)).autoSave!.game;
 	page.once('dialog', (dialog) => void dialog.dismiss());
@@ -300,7 +303,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
 	await expect(resumeButton(page)).toBeEnabled();
-	await expect(dayReadout(page)).toHaveText(String(saved.day));
+	await expect(dayReadout(page)).toHaveText(`Day ${saved.day}`);
 	await expect(page.getByRole('button', { name: /^upgrade —/i })).toBeVisible();
 	for (const view of ['retail', 'industry'] as const) {
 		await switchMap(page, view);
@@ -484,7 +487,7 @@ async function expectRestoredGameUi(
 	// The restored startup game must already be paused; checking before any
 	// state-changing helper runs keeps a running clock from being hidden.
 	await expect(resumeButton(page)).toBeEnabled();
-	await expect(dayReadout(page)).toHaveText(String(input.day));
+	await expect(dayReadout(page)).toHaveText(`Day ${input.day}`);
 	await expect(cashReadout(page)).toHaveText(`$${input.cash.toLocaleString('en-US')}`);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.storeCount));
 	if (input.stock && input.storeTile) {
@@ -499,7 +502,7 @@ async function expectStoreShelfStock(
 	stock: { productId: string; amount: number }
 ): Promise<void> {
 	await clickMapTile(page, tile.x, tile.y);
-	const inspector = page.locator('.map-layout .inspector-overlay');
+	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(inspector.getByRole('button', { name: /open details/i })).toBeVisible();
 	const modal = await openStoreDetail(page);
 	// The modal opens on the Stock tab by default.
@@ -690,27 +693,34 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 			// actually installed.
 			await holdMapRenderFrames(page);
 			await pauseActiveSimulation(page);
-			const day = dayReadout(page);
 			const currentDay = await readDay(page);
-			const nextDay = String(currentDay + 1);
+			const nextDay = currentDay + 1;
 			const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
 			await selectSimulationSpeed(page, 5);
 			await resumeSimulation(page);
+			const terminalVisible = () => terminalResults.isVisible().catch(() => false);
+			// Wait for the first step's pending tick to commit without advancing
+			// fake time again; only a day still exactly at currentDay means the
+			// timer did not fire.
+			const waitForPendingTick = async (timeoutMs: number): Promise<void> => {
+				const deadline = Date.now() + timeoutMs;
+				while (Date.now() < deadline) {
+					if ((await terminalVisible()) || (await readDay(page)) !== currentDay) return;
+					await new Promise((resolve) => setTimeout(resolve, 20));
+				}
+			};
 			await page.clock.runFor(1_000);
-			if (
-				!(await terminalResults.isVisible().catch(() => false)) &&
-				!(await day.allTextContents()).includes(nextDay)
-			) {
+			await waitForPendingTick(500);
+			if (!(await terminalVisible()) && (await readDay(page)) === currentDay) {
 				await page.clock.runFor(1_000);
 			}
+			// Require exactly the next day (or terminal results); an overshoot to
+			// currentDay + 2 or more must fail rather than be accepted.
 			await expect
-				.poll(
-					async () =>
-						(await terminalResults.isVisible().catch(() => false)) ||
-						(await day.allTextContents()).includes(nextDay),
-					{ timeout: 2_500 }
-				)
-				.toBe(true);
+				.poll(async () => ((await terminalVisible()) ? nextDay : await readDay(page)), {
+					timeout: 2_500
+				})
+				.toBe(nextDay);
 			await pauseSimulationIfPossible(page);
 		} finally {
 			await releaseMapRenderFrames(page);
@@ -1941,7 +1951,7 @@ async function expectMapToFillViewport(page: Page) {
 
 async function chooseRetailBuildTool(page: Page, storeTypeName: RegExp) {
 	const menu = await openBuildMenu(page);
-	await expect(activeMapCanvas(page)).toHaveAttribute('data-map-paused', 'true');
+	await expect(activeMapCanvas(page)).toHaveAttribute('data-map-paused', 'false');
 	await menu.getByRole('button', { name: storeTypeName }).click();
 	await expect(menu).toHaveCount(0);
 	const canvas = activeMapCanvas(page);
@@ -2012,7 +2022,7 @@ async function buildIndustryBuildingAt(
 
 async function chooseIndustryBuildTool(page: Page, canvas: Locator, buildingName: RegExp) {
 	const menu = await openBuildMenu(page);
-	await expect(canvas).toHaveAttribute('data-map-paused', 'true');
+	await expect(canvas).toHaveAttribute('data-map-paused', 'false');
 	await menu.getByRole('button', { name: buildingName }).click();
 	await expect(menu).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-map-paused', 'false');
@@ -2769,12 +2779,7 @@ test('manager exception alert opens the Staff history surface', async ({ page })
 	if (!manager) throw new Error('Manager exception fixture has no manager.');
 
 	await installSandboxAutoSave(page, seededGame);
-	const alerts = await openAlertList(page);
-	const managerAlert = alerts.getByRole('button', {
-		name: new RegExp(`${escapeRegExp(manager.name)}.*needs review`, 'i')
-	});
-	await expect(managerAlert).toBeVisible();
-	await managerAlert.click();
+	await followAlert(page, new RegExp(`${escapeRegExp(manager.name)}.*needs review`, 'i'));
 
 	const staff = panel(page, 'staff');
 	await expect(staff).toBeVisible();
@@ -3214,9 +3219,9 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	await expect(primaryRow).toBeFocused();
 	await expect(storeModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
 	await closeStoreDetail(page);
-	// The deep link also selects the store's tile, so close the tile inspector
-	// it leaves open before interacting with the card again.
-	await page.getByRole('button', { name: /close tile inspector/i }).click();
+	// Store detail replaces its tile card; closing it clears the selection so
+	// the tile inspector does not reopen behind it.
+	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
 
 	// The card does not overlay or intercept normal controls: every control-desk
 	// button still owns its hit target, and a dock launch works while the card
@@ -3262,7 +3267,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 				height: element.height
 			}))
 		)
-		.toEqual({ width: 1280 - 96, height: 720 });
+		.toEqual({ width: 1280, height: 720 });
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 4);
@@ -3545,7 +3550,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await page.setViewportSize({ width: 720, height: 900 });
 	const worldRects = await page.evaluate(() => {
 		const strip = document.querySelector('.scenario-progress')?.getBoundingClientRect();
-		const overlay = document.querySelector('.inspector-overlay')?.getBoundingClientRect();
+		const overlay = document.querySelector('[data-shell="drawer"]')?.getBoundingClientRect();
 		return { stripRight: strip?.right ?? null, overlayLeft: overlay?.left ?? null };
 	});
 	expect(worldRects.stripRight).not.toBeNull();
@@ -3747,10 +3752,9 @@ test('player can found a store from the city map and advance a day', async ({ pa
 
 	await expect(page.getByRole('heading', { name: /scorecard/i })).toHaveCount(0);
 	const dashboard = await openPanel(page, 'daily');
-	const dashboardStatus = dashboard.getByRole('group', { name: /dashboard status/i });
 
 	await expect(dashboard.getByRole('heading', { name: /scorecard/i })).toBeVisible();
-	await expect(dashboardStatus.getByText(/^Day 1$/i)).toBeVisible();
+	await expect(dayReadout(page)).toHaveText('Day 1');
 
 	await closePanel(page, 'daily');
 	const policies = await openPanel(page, 'rules');
@@ -3942,6 +3946,7 @@ test('tile popup can be closed from the map', async ({ page }) => {
 });
 
 test('management panels open from the map menu and close as overlays', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 
 	// The hamburger retains map-view shortcuts alongside the direct HUD buttons.
@@ -4031,7 +4036,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 	);
 
 	// Back to the dashboard and into the existing finance panel via its action.
-	await reports.getByRole('button', { name: /dashboard/i }).click();
+	await reports.getByRole('button', { name: 'Daily', exact: true }).click();
 	const reopenedDashboard = panel(page, 'daily');
 	await expect(reopenedDashboard.getByTestId('daily-result-day')).toHaveText(
 		`Day ${fmt.integer(latest.day)} completed result`
@@ -4048,8 +4053,10 @@ test('daily result journey separates profit from cash across dashboard, reports,
 	await closePanel(page, 'finance');
 
 	// Back on the retail map, the selected store shows its operating result
-	// with the scope disclosure still collapsed.
-	await clickMapTile(page, store.mapX, store.mapY);
+	// with the scope disclosure still collapsed. The anchor tile sits under
+	// the fixed top strip in the new edge-to-edge frame; click its exposed
+	// lower-right footprint cell, which resolves to the store anchor.
+	await clickMapTile(page, store.mapX + 1, store.mapY + 1);
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(inspector).toBeVisible();
 	await expect(inspector.getByTestId('store-operating-result')).toHaveText(
@@ -4163,14 +4170,18 @@ test('Escape toggles the hamburger menu when nothing else is open', async ({ pag
 	await expect(mapViewButton(page, 'retail')).toBeVisible();
 });
 
-test('Escape closes the alerts popover', async ({ page }) => {
+test('alerts are pictures in a persistent column and Escape falls through to the menu', async ({
+	page
+}) => {
 	await page.goto('/');
 	await expectRetailMapReady(page);
 
-	// Open the top-bar alerts popover, then dismiss it with Escape.
-	const list = await openAlertList(page);
+	const column = await openAlertList(page);
 	await page.keyboard.press('Escape');
-	await expect(list).toHaveCount(0);
+	await expect(menuDialog(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(menuDialog(page)).toHaveCount(0);
+	await expect(column).toBeVisible();
 });
 
 test('? toggles the shortcut cheat sheet open and closed', async ({ page }) => {
@@ -4195,6 +4206,17 @@ test('management panels open before founding a store', async ({ page }) => {
 	await expect(panel(page, 'daily')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(panel(page, 'daily')).toHaveCount(0);
+});
+
+test('openPanel resolves Goals to Daily before founding and closes it', async ({ page }) => {
+	await page.goto('/');
+	await expectRetailMapReady(page);
+
+	const daily = await openPanel(page, 'goals');
+	await expect(daily).toBeVisible();
+	await closePanel(page, 'goals');
+	await expect(panel(page, 'daily')).toHaveCount(0);
+	await expect(panel(page, 'goals')).toHaveCount(0);
 });
 
 test('modifier + shortcut key is left to the browser', async ({ page }) => {
@@ -4283,6 +4305,7 @@ test('switches language without resetting game state', async ({ page }) => {
 });
 
 test('player can switch to the industry city map and back to retail', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 	await expect(page.locator('.map-canvas canvas')).toHaveCount(1);
 
@@ -4762,6 +4785,7 @@ test('player expands from a selected city tile', async ({ page }) => {
 test('player opens a revealed retail city from the world map and builds there', async ({
 	page
 }) => {
+	test.slow();
 	await page.goto('/');
 
 	await buildRetailStoreAt(page, {
@@ -4841,7 +4865,9 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	await finance.getByRole('button', { name: 'Working capital · Active', exact: true }).click();
 	await expect(finance.locator(`#loan-controls-${workingCapitalLoan.id}`)).toBeVisible();
 	await finance.getByRole('button', { name: 'Founding loan · Active', exact: true }).click();
-	await expect(finance.locator('.ledger-strip')).toBeInViewport({ ratio: 1 });
+	const ledgerStrip = finance.locator('.ledger-strip');
+	await ledgerStrip.scrollIntoViewIfNeeded();
+	await expect(ledgerStrip).toBeInViewport({ ratio: 1 });
 	await page.screenshot({
 		path: testInfo.outputPath('finance-populated.png'),
 		animations: 'disabled'
@@ -4912,18 +4938,10 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	);
 	if (!alertWindowLoan) throw new Error('Working-capital loan disappeared before its alert.');
 
-	const alerts = await openAlertList(page);
 	const scheduledWorkingCapitalPayment =
 		estimateNextLoanPayment(alertWindowLoan).toLocaleString('en-US');
-	const expectedWorkingCapitalAlertName = new RegExp(
-		`^Working capital payment of ${escapeRegExp(`$${scheduledWorkingCapitalPayment}`)} is due on day ${alertWindowLoan.nextPaymentDay}\\.$`
-	);
-	const upcomingLoanAlert = alerts.getByRole('button', {
-		name: expectedWorkingCapitalAlertName,
-		exact: true
-	});
-	await expect(upcomingLoanAlert).toHaveCount(1);
-	await upcomingLoanAlert.click();
+	const expectedWorkingCapitalAlertMessage = `Working capital payment of $${scheduledWorkingCapitalPayment} is due on day ${alertWindowLoan.nextPaymentDay}.`;
+	await followAlert(page, expectedWorkingCapitalAlertMessage);
 	await expect(finance).toBeVisible();
 	const focusedLoan = page.locator(`#finance-loan-${workingCapitalLoan.id}`);
 	await expect(focusedLoan).toBeFocused();
@@ -4982,6 +5000,80 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	expect(principalPaid + interestPaid).toBe(100);
 	expect(repaidLoan?.remainingPrincipal).toBe(principalBeforeRepayment - principalPaid);
 	await expect(finance.getByText('Repayment confirmed.', { exact: true })).toBeVisible();
+});
+
+test('grouped loan alert expands and follows the second loan in the group', async ({ page }) => {
+	const base = { ...createNewGame('convenience', 20260810), cash: 1_000_000 };
+	const borrowed = borrow(base, { purpose: 'workingCapital', amount: 1_000, termDays: 28 });
+	if (!borrowed.ok) throw new Error(`Working-capital borrow failed: ${borrowed.code}`);
+	const game: GameState = {
+		...borrowed.game,
+		day: 6,
+		finance: {
+			...borrowed.game.finance,
+			currentDayActivity: { ...borrowed.game.finance.currentDayActivity, day: 6 }
+		},
+		decisions: []
+	};
+	const foundingLoan = game.finance.loans.find((loan) => loan.purpose === 'founding');
+	const workingLoan = game.finance.loans.find((loan) => loan.purpose === 'workingCapital');
+	if (!foundingLoan || !workingLoan) throw new Error('Loan fixture is missing a loan.');
+
+	const loanMessage = (loan: LoanInstrument) =>
+		`${loan.purpose === 'founding' ? 'Founding loan' : 'Working capital'} payment of $${estimateNextLoanPayment(loan).toLocaleString('en-US')} is due on day ${loan.nextPaymentDay}.`;
+	await installSandboxAutoSave(page, game);
+	const column = await openAlertList(page);
+	await expect(
+		column.getByRole('button', {
+			name: new RegExp(`^${escapeRegExp(loanMessage(foundingLoan))} \\(2\\)$`)
+		})
+	).toHaveCount(1);
+
+	await followAlert(page, loanMessage(workingLoan));
+
+	const finance = panel(page, 'finance');
+	await expect(finance).toBeVisible();
+	await expect(page.locator(`#finance-loan-${workingLoan.id}`)).toBeFocused();
+});
+
+test('followAlert follows an alert inside an already-open nested +N group', async ({ page }) => {
+	await page.setContent(`
+		<aside class="alert-column" aria-label="Alerts" data-frame-part="alert-column">
+			<div class="alert-column-items">
+				<div class="alert-disclosure">
+					<button type="button" class="alert-picture" aria-label="Visible alert">Visible alert</button>
+				</div>
+				<div class="alert-disclosure">
+					<button type="button" class="alert-more" aria-expanded="true">+1</button>
+					<div class="alert-list hidden-list" role="group" aria-label="Hidden alerts">
+						<p class="alert-list-title">Hidden alerts</p>
+						<div class="alert-disclosure">
+							<div class="alert-list group-list" role="group" aria-label="Alerts list">
+								<button type="button" class="alert-back">Back</button>
+								<button type="button" class="alert-row" aria-label="Hidden group first">Hidden group first</button>
+								<button type="button" class="alert-row" aria-label="Hidden group second">Hidden group second</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</aside>
+	`);
+	await page.evaluate(() => {
+		const followed: string[] = [];
+		(window as typeof window & { followedAlerts?: string[] }).followedAlerts = followed;
+		for (const row of document.querySelectorAll<HTMLButtonElement>('.alert-row')) {
+			row.addEventListener('click', () => followed.push(row.getAttribute('aria-label') ?? ''));
+		}
+	});
+
+	await followAlert(page, 'Hidden group second');
+
+	expect(
+		await page.evaluate(
+			() => (window as typeof window & { followedAlerts?: string[] }).followedAlerts
+		)
+	).toEqual(['Hidden group second']);
 });
 
 test('financed expansion opens one city with its exact shortfall and no cash-out', async ({
@@ -5132,7 +5224,7 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 		name: /store #2: games/i
 	});
 	await expect(stockAlert).toHaveCount(1);
-	await stockAlert.click();
+	await followAlert(page, /store #2: games/i);
 
 	// The deep link switches the active retail city to campus-junction and
 	// opens the correct store detail directly on the Stock tab.
@@ -5186,7 +5278,7 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '1');
 
 	await clickMapTile(page, 1, 6);
-	const inspector = page.locator('.map-layout .inspector-overlay');
+	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(inspector).toHaveCount(1);
 	await expect(inspector).toBeVisible();
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
@@ -5473,8 +5565,6 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		} else {
 			await expect(stockAlerts).toHaveCount(0);
 		}
-		await page.keyboard.press('Escape');
-		await expect(alertList).toHaveCount(0);
 	};
 
 	// Original stored base, captured before any policy switch: returning to
@@ -6020,23 +6110,28 @@ test('store card Open Details clears the side dock and time controls at 1000px',
 	await expect(modal.getByRole('tab', { name: /stock/i })).toBeVisible();
 });
 
-test('management panels stay reachable from the hamburger menu on a narrow viewport', async ({
+test('management panels open from the main bar on a narrow viewport without a menu list', async ({
 	page
 }) => {
-	// At <=980px the control desk hides the .manage cluster, so the only clickable
-	// path to management panels is the hamburger menu. Regression: the menu used to
-	// only surface Saves + Audio, leaving Dashboard/Reports/etc. unreachable without
-	// keyboard shortcuts on touch/narrow layouts.
+	// The menu no longer lists panels (apart from Events); the main bar stays
+	// reachable at every width.
 	await page.setViewportSize({ width: 960, height: 800 });
 	await page.goto('/');
 	await expectRetailMapReady(page);
 
-	// The hamburger menu surfaces a Management section that opens the Dashboard.
 	const menu = await openMenu(page);
-	const menuManagement = menu.getByRole('group', { name: /management panels/i });
-	await expect(menuManagement).toBeVisible();
-	await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-	await expect(panel(page, 'daily')).toBeVisible();
+	await expect(menu.getByRole('group', { name: /management panels/i })).toHaveCount(0);
+	await expect(
+		menu.getByRole('button', {
+			name: /^(Dashboard|Policies|Reports|Finance|Product Chains|Logistics|Decisions)$/i
+		})
+	).toHaveCount(0);
+	await closeMenu(page);
+
+	const daily = await openPanel(page, 'daily');
+	await expect(daily).toBeVisible();
+	await closePanel(page, 'daily');
+	await expect(panel(page, 'daily')).toHaveCount(0);
 });
 
 test('player upgrades an industrial building from the tile inspector', async ({
@@ -6980,9 +7075,10 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 	await page.setViewportSize({ width: 1000, height: 800 });
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 
-	const desk = controlDesk(page);
-	const managementLaunchers = desk.getByRole('group', { name: /management/i });
-	await expect(managementLaunchers.getByRole('button')).toHaveCount(9);
+	const desk = controlDock(page);
+	await expect(
+		desk.getByRole('button', { name: /^(Build|Stores|Staff|Supply|Money)$/ })
+	).toHaveCount(5);
 
 	await switchMap(page, 'world');
 	const worldMap = page.getByRole('region', { name: /world map/i });
@@ -7049,8 +7145,9 @@ test('logistics route navigation', async ({ page }) => {
 
 	const alertsList = await openAlertList(page);
 	const routeCapacityAlert = alertsList.getByRole('button', { name: /route capacity/i });
+	await expect(routeCapacityAlert).toHaveCount(1);
 	await expect(routeCapacityAlert).toBeVisible();
-	await routeCapacityAlert.click();
+	await followAlert(page, /route capacity/i);
 	const alertRouteInspector = page.getByRole('dialog', { name: /logistics route inspector/i });
 	await expect(alertRouteInspector).toBeVisible();
 	await expect(alertRouteInspector).toContainText(/industry city/i);
@@ -7060,7 +7157,7 @@ test('logistics route navigation', async ({ page }) => {
 
 	const cityGroup = worldMap.locator('.world-city-group');
 	await cityGroup.getByRole('button', { name: /garden borough/i }).click();
-	const cityInspector = worldMap.getByRole('dialog', { name: /city details/i });
+	const cityInspector = page.getByRole('dialog', { name: /city details/i });
 	await expect(cityInspector).toBeVisible();
 
 	const routeButton = worldMap.getByRole('button', {
@@ -7187,7 +7284,7 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 		exact: true
 	});
 	await expect(modifierAlert).toBeVisible();
-	await modifierAlert.click();
+	await followAlert(page, 'Active modifier: Freight disruption');
 	const routeInspector = page.getByRole('dialog', { name: /logistics route inspector/i });
 	await expect(routeInspector).toBeVisible();
 	await expect(routeInspector).toContainText(/Industry City → Breadbasket Basin/i);

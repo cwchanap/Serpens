@@ -11,7 +11,7 @@ import { isFinanceReviewEscapeOwned, type PendingFinancedPurchase } from './fina
 import type { GameRouteController, MutationAvailability } from './gameRouteController';
 import { createPurchaseReviewSession } from './purchaseReviewSession.svelte';
 import { createConstructionUi, type ConstructionUiCommands } from './constructionUi.svelte';
-import ConstructionControls from './ConstructionControls.svelte';
+import FinancePurchaseReviewHost from './FinancePurchaseReviewHost.svelte';
 
 const retailPurchaseTileId = 'tile-harbor-12';
 
@@ -372,16 +372,20 @@ it('capture KeyboardEvent dismissal does not also cancel construction', async ()
 		onSelectPlacementTile: () => {},
 		onClearSelections: () => {},
 		onFoundingPause: () => {},
-		onMenuOpen: () => {}
+		onMenuOpen: () => {},
+		onStartPlacement: () => {}
 	});
 
-	render(ConstructionControls, {
-		ui,
-		i18n: createI18n('en'),
+	const i18n = createI18n('en');
+	render(FinancePurchaseReviewHost, {
+		get review() {
+			return ui.purchaseReview;
+		},
 		cash: fallback.cash,
-		view: 'industry',
-		guidanceVisible: false,
-		onOpenAdvisor: () => {}
+		i18n,
+		formatApr: i18n.format.apr,
+		onConfirm: ui.confirmReview,
+		onDismiss: ui.closeReview
 	});
 
 	const routing: Extract<Parameters<typeof ui.enterRailRouting>[0], { step: 'routing' }> = {

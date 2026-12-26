@@ -1,4 +1,5 @@
-import { resolveShortcutAction, type ManagementPanelId } from '$lib/game/keyboardShortcuts';
+import { isTypingElement, resolveShortcutAction } from '$lib/game/keyboardShortcuts';
+import type { DestinationEntry, GameDestinationId } from '$lib/game/navigation';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import {
 	resolveEscapeTarget,
@@ -13,12 +14,13 @@ export type RouteSelectionKind = 'worldCity' | 'retailTile' | 'industryTile' | '
 interface RouteKeyboardOptions {
 	/** Root-derived read-only overlay snapshot; read at event time, never copied. */
 	getOverlaySnapshot(): OverlaySnapshot;
-	/** Derived root flag indicating if a blocking modal overlay is open. */
-	getHasBlockingOverlay?(): boolean;
-	/** A soft menu (build menu or a management panel) is open. */
-	getIsMenuOpen(): boolean;
+	/** Derived root flag: a modal surface blocks shortcuts. */
+	getBlocksShortcuts?(): boolean;
+	/** Open modal destination when it has a toggling letter (goals/events), else null. */
+	getOpenModalDestination(): GameDestinationId | null;
 	getActiveMapView(): MapViewId;
 	getHasGame(): boolean;
+	getMode(): 'sandbox' | 'scenario';
 	unlockAudio(): void;
 	toggleCheatSheet(): void;
 	/** Root dispatch switch; owns silent-vs-user-close semantics per overlay. */
@@ -28,17 +30,9 @@ interface RouteKeyboardOptions {
 	clearSelection(kind: RouteSelectionKind): void;
 	openGameMenu(): void;
 	toggleBuild(): void;
-	togglePanel(panel: ManagementPanelId): void;
+	toggleDestination(entry: DestinationEntry): void;
 	togglePause(): void;
 	showView(view: MapViewId): void;
-}
-
-function isTypingElement(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) {
-		return false;
-	}
-	const tag = target.tagName;
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 // Interactive controls (buttons, links, disclosure summaries, and ARIA
@@ -73,17 +67,16 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 		const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
 
 		if (event.key === '?' && !hasModifier) {
-			// `?` is a true toggle: it opens the cheat sheet when no overlay is
+			// `?` is a true toggle: it opens the cheat sheet when no modal is
 			// active, and closes it when the cheat sheet itself is the open
-			// overlay. It stays suppressed when a *different* modal is open so
-			// it can't stack on top of it.
+			// surface. It stays suppressed when a *different* modal is open.
 			const snapshot = options.getOverlaySnapshot();
 			const isCheatSheetOpen = snapshot.openOverlays.has('cheat-sheet');
-			const hasBlocking =
-				options.getHasBlockingOverlay !== undefined
-					? options.getHasBlockingOverlay()
-					: selectOverlayGates(snapshot).hasBlockingOverlay;
-			if (!isTypingElement(event.target) && (!hasBlocking || isCheatSheetOpen)) {
+			const blocksShortcuts =
+				options.getBlocksShortcuts !== undefined
+					? options.getBlocksShortcuts()
+					: selectOverlayGates(snapshot).blocksShortcuts;
+			if (!isTypingElement(event.target) && (!blocksShortcuts || isCheatSheetOpen)) {
 				event.preventDefault();
 				options.toggleCheatSheet();
 			}
@@ -115,20 +108,21 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 			return;
 		}
 
-		const hasBlocking =
-			options.getHasBlockingOverlay !== undefined
-				? options.getHasBlockingOverlay()
-				: selectOverlayGates(options.getOverlaySnapshot()).hasBlockingOverlay;
+		const blocksShortcuts =
+			options.getBlocksShortcuts !== undefined
+				? options.getBlocksShortcuts()
+				: selectOverlayGates(options.getOverlaySnapshot()).blocksShortcuts;
 
 		const action = resolveShortcutAction({
 			key: event.key,
 			isTypingTarget: isTypingElement(event.target),
 			isInteractiveTarget: isInteractiveControl(event.target),
 			hasModifier,
-			hasBlockingOverlay: hasBlocking,
-			isMenuOpen: options.getIsMenuOpen(),
+			hasBlockingOverlay: blocksShortcuts,
+			openModalDestination: options.getOpenModalDestination(),
 			activeMapView: options.getActiveMapView(),
-			hasGame: options.getHasGame()
+			hasGame: options.getHasGame(),
+			mode: options.getMode()
 		});
 
 		if (!action) {
@@ -139,8 +133,11 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 
 		if (action.type === 'toggle-build') {
 			options.toggleBuild();
-		} else if (action.type === 'toggle-panel') {
-			options.togglePanel(action.panel);
+		} else if (action.type === 'toggle-destination') {
+			options.toggleDestination({
+				destination: action.destination,
+				tab: action.tab
+			});
 		} else if (action.type === 'toggle-pause') {
 			options.togglePause();
 		} else if (action.type === 'view') {

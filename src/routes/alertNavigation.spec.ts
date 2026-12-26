@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { GameAlert } from '$lib/game/alerts';
+import {
+	ALERT_KIND_TABLE,
+	resolveAlertLead,
+	type GameAlert,
+	type GameAlertKind
+} from '$lib/game/alerts';
 import { createNewGame } from '$lib/game/state';
 import type { GameState, Store } from '$lib/game/types';
 import { resolveAlertNavigation, resolveStockAlertDestination } from './alertNavigation';
@@ -37,44 +42,105 @@ function gameFixture(store: Store): GameState {
 }
 
 describe('alert navigation', () => {
-	it('navigates manager exceptions to Staff', () => {
+	it('resolves every alert kind to the target its table row declares', () => {
+		const kinds = Object.keys(ALERT_KIND_TABLE) as GameAlertKind[];
+		expect.assertions(kinds.length);
+		for (const kind of kinds) {
+			const alert: GameAlert = { id: `a:${kind}`, kind };
+			const lead = resolveAlertLead(alert);
+			expect(resolveAlertNavigation(alert)).toEqual(
+				lead.kind === 'destination'
+					? {
+							kind: 'destination',
+							destination: lead.destination,
+							tab: lead.tab,
+							focusedFinanceLoanId: null
+						}
+					: lead.kind === 'store'
+						? { kind: 'store' }
+						: lead.kind === 'building'
+							? { kind: 'building', preferredFix: lead.preferredFix }
+							: null
+			);
+		}
+	});
+
+	it('navigates manager exceptions and understaffed stores to Staff', () => {
+		expect.assertions(2);
 		expect(
 			resolveAlertNavigation({
 				id: 'manager-exception:manager-1',
 				kind: 'manager-exception',
-				managerId: 'manager-1',
-				managementPanelId: 'staff'
+				managerId: 'manager-1'
 			})
-		).toEqual({ panelId: 'staff', focusedFinanceLoanId: null });
+		).toEqual({
+			kind: 'destination',
+			destination: 'staff',
+			tab: 'staff',
+			focusedFinanceLoanId: null
+		});
+		expect(
+			resolveAlertNavigation({
+				id: 'store-understaffed:store-1',
+				kind: 'store-understaffed',
+				storeId: 'store-1'
+			})
+		).toEqual({
+			kind: 'destination',
+			destination: 'staff',
+			tab: 'staff',
+			focusedFinanceLoanId: null
+		});
 	});
 
-	it('honors explicit Decisions and finance routes while retaining the decision fallback', () => {
+	it('reads destination tabs from the alert table for events and finance', () => {
+		expect.assertions(4);
 		expect(
 			resolveAlertNavigation({
 				id: 'event-modifier:event-modifier-4',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-4',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-4'
 			})
-		).toEqual({ panelId: 'decisions', focusedFinanceLoanId: null });
+		).toEqual({
+			kind: 'destination',
+			destination: 'events',
+			tab: null,
+			focusedFinanceLoanId: null
+		});
 		expect(
 			resolveAlertNavigation({
 				id: 'upcomingLoanPayment:loan-7',
 				kind: 'upcomingLoanPayment',
-				loanId: 'loan-7',
-				managementPanelId: 'finance'
+				loanId: 'loan-7'
 			})
-		).toEqual({ panelId: 'finance', focusedFinanceLoanId: 'loan-7' });
+		).toEqual({
+			kind: 'destination',
+			destination: 'money',
+			tab: 'finance',
+			focusedFinanceLoanId: 'loan-7'
+		});
 		expect(
 			resolveAlertNavigation({
 				id: 'decision:system-notice-1',
 				kind: 'decision',
 				decisionId: 'system-notice-1'
 			})
-		).toEqual({ panelId: 'decisions', focusedFinanceLoanId: null });
+		).toEqual({
+			kind: 'destination',
+			destination: 'events',
+			tab: null,
+			focusedFinanceLoanId: null
+		});
+		expect(resolveAlertNavigation({ id: 'covenantRisk', kind: 'covenantRisk' })).toEqual({
+			kind: 'destination',
+			destination: 'money',
+			tab: 'finance',
+			focusedFinanceLoanId: null
+		});
 	});
 
-	it('resolves a logistics alert to its world route', () => {
+	it('resolves route-targeted logistics alerts to their world route', () => {
+		expect.assertions(2);
 		expect(
 			resolveAlertNavigation({
 				id: 'logistics-route-capacity:route-1',
@@ -82,9 +148,17 @@ describe('alert navigation', () => {
 				routeId: 'route-1'
 			})
 		).toEqual({ kind: 'world-route', routeId: 'route-1' });
+		expect(
+			resolveAlertNavigation({
+				id: 'logistics-origin-stock:route-1',
+				kind: 'logistics-origin-stock',
+				routeId: 'route-1'
+			})
+		).toEqual({ kind: 'world-route', routeId: 'route-1' });
 	});
 
-	it('resolves an event-modifier alert with a routeId to its world route before panel navigation', () => {
+	it('resolves an event-modifier alert with a routeId to its world route before destination navigation', () => {
+		expect.assertions(1);
 		expect(
 			resolveAlertNavigation({
 				id: 'event-modifier:event-modifier-4',
@@ -93,33 +167,31 @@ describe('alert navigation', () => {
 				routeId: 'route-7'
 			})
 		).toEqual({ kind: 'world-route', routeId: 'route-7' });
-		// Route navigation wins even if a panel target is also present.
-		expect(
-			resolveAlertNavigation({
-				id: 'event-modifier:event-modifier-4',
-				kind: 'event-modifier',
-				modifierId: 'event-modifier-4',
-				routeId: 'route-7',
-				managementPanelId: 'decisions'
-			})
-		).toEqual({ kind: 'world-route', routeId: 'route-7' });
 	});
 
-	it('returns null for alerts without a management panel, decision kind, or route target', () => {
+	it('marks store and building leads for the live map lookup, and returns null for a route lead without a route', () => {
+		expect.assertions(4);
 		expect(
 			resolveAlertNavigation({
 				id: 'store-stock:store-1',
 				kind: 'store-stock',
 				storeId: 'store-1'
 			})
-		).toBeNull();
+		).toEqual({ kind: 'store' });
 		expect(
 			resolveAlertNavigation({
 				id: 'factory-blocked:factory-1',
 				kind: 'factory-blocked',
 				buildingId: 'factory-1'
 			})
-		).toBeNull();
+		).toEqual({ kind: 'building', preferredFix: null });
+		expect(
+			resolveAlertNavigation({
+				id: 'industry-warehouse-missing:industry-city',
+				kind: 'industry-warehouse-missing',
+				buildingId: 'building-1'
+			})
+		).toEqual({ kind: 'building', preferredFix: 'warehouse' });
 		expect(
 			resolveAlertNavigation({
 				id: 'logistics-origin-stock:route-1',
@@ -312,15 +384,5 @@ describe('alert navigation', () => {
 				'bottled-water'
 			);
 		});
-	});
-
-	it('returns null focusedFinanceLoanId for finance panel without a loanId', () => {
-		expect(
-			resolveAlertNavigation({
-				id: 'covenantRisk',
-				kind: 'covenantRisk',
-				managementPanelId: 'finance'
-			})
-		).toEqual({ panelId: 'finance', focusedFinanceLoanId: null });
 	});
 });

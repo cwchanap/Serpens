@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /**
  * Shared layout helpers for the game E2E specs. They name player meanings
  * (panel destinations, maps, readouts) and keep the current-layout selectors
- * inside this module, so the frame cutover only swaps the mapping.
+ * inside this module, so a frame cutover only swaps the mapping.
  */
 
 export type PanelMeaning =
@@ -21,22 +21,37 @@ export type PanelMeaning =
 
 export type GameMapView = 'retail' | 'industry' | 'world';
 
-type LabeledPanelMeaning = Exclude<PanelMeaning, 'advisor'>;
+type TabbedPanelMeaning = Exclude<PanelMeaning, 'goals' | 'events'>;
 
-// Current layout mapping. Goals and daily both open today's Dashboard;
-// Task 4 points them at the goals modal and the daily tab (and goals opens
-// daily before founding or in a challenge).
-const PANEL_LABELS: Record<LabeledPanelMeaning, string> = {
-	goals: 'Dashboard',
-	daily: 'Dashboard',
-	rules: 'Policies',
+type PanelDestination = 'stores' | 'staff' | 'supply' | 'money';
+
+interface PanelMapping {
+	destination: PanelDestination;
+	barLabel: string;
+	tab: string | null;
+}
+
+// HPA-778 frame mapping: destinations open from the bottom bar, tabs live in
+// the drawer/tray, and Goals/Events are modals.
+const PANEL_MAPPINGS: Record<TabbedPanelMeaning, PanelMapping> = {
+	daily: { destination: 'money', barLabel: 'Money', tab: 'daily' },
+	reports: { destination: 'money', barLabel: 'Money', tab: 'reports' },
+	finance: { destination: 'money', barLabel: 'Money', tab: 'finance' },
+	rules: { destination: 'stores', barLabel: 'Stores', tab: 'rules' },
+	stores: { destination: 'stores', barLabel: 'Stores', tab: 'stores' },
+	staff: { destination: 'staff', barLabel: 'Staff', tab: null },
+	chains: { destination: 'supply', barLabel: 'Supply', tab: 'chains' },
+	routes: { destination: 'supply', barLabel: 'Supply', tab: 'routes' },
+	advisor: { destination: 'supply', barLabel: 'Supply', tab: 'advisor' }
+};
+
+const DESTINATION_LABELS: Record<PanelDestination | 'goals' | 'events', string> = {
 	stores: 'Stores',
 	staff: 'Staff',
-	reports: 'Reports',
-	finance: 'Finance',
-	chains: 'Product Chains',
-	routes: 'Logistics',
-	events: 'Decisions'
+	supply: 'Supply',
+	money: 'Money',
+	goals: 'Goals',
+	events: 'Events'
 };
 
 const MAP_VIEW_LABELS: Record<GameMapView, RegExp> = {
@@ -45,22 +60,18 @@ const MAP_VIEW_LABELS: Record<GameMapView, RegExp> = {
 	world: /world map/i
 };
 
-// ---- Current frame parts -------------------------------------------------
+// ---- Frame parts ---------------------------------------------------------
 
 export function statusBar(page: Page): Locator {
-	return page.locator('.top-bar');
-}
-
-export function controlDesk(page: Page): Locator {
-	return page.locator('.control-desk');
+	return page.locator('[data-frame-part="top-strip"]');
 }
 
 export function controlDock(page: Page): Locator {
-	return page.locator('.control-desk .dock');
+	return page.locator('[data-frame-part="bottom-bar"]');
 }
 
 export function timeControls(page: Page): Locator {
-	return page.locator('.control-desk .time');
+	return page.locator('[data-frame-part="time-controls"]');
 }
 
 export function menuTrigger(page: Page): Locator {
@@ -69,7 +80,7 @@ export function menuTrigger(page: Page): Locator {
 
 export function menuDialog(page: Page): Locator {
 	// Structural lookup: the menu's accessible name is localized.
-	return page.locator('.game-menu').getByRole('dialog');
+	return page.getByRole('dialog').filter({ has: page.locator('.game-menu') });
 }
 
 export function activeMapCanvas(page: Page): Locator {
@@ -82,36 +93,65 @@ export function mapViewButton(page: Page, view: GameMapView): Locator {
 
 // ---- Panels --------------------------------------------------------------
 
+function destinationDialog(
+	page: Page,
+	destination: PanelDestination | 'goals' | 'events'
+): Locator {
+	return page.getByRole('dialog', { name: DESTINATION_LABELS[destination], exact: true });
+}
+
 export function panel(page: Page, meaning: PanelMeaning): Locator {
-	if (meaning === 'advisor') return page.getByRole('dialog', { name: 'Supply advisor' });
-	return page.getByRole('dialog', { name: PANEL_LABELS[meaning], exact: true });
+	if (meaning === 'goals') return destinationDialog(page, 'goals');
+	if (meaning === 'events') return destinationDialog(page, 'events');
+	const mapping = PANEL_MAPPINGS[meaning];
+	const dialog = destinationDialog(page, mapping.destination);
+	if (mapping.tab === null) return dialog;
+	return dialog.filter({
+		has: page.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"][aria-pressed="true"]`)
+	});
+}
+
+/** Goals falls back to Money/Daily before founding and in a challenge. */
+async function resolveGoalsMeaning(page: Page): Promise<'goals' | 'daily'> {
+	const goalsButton = statusBar(page).locator('.goals, .goals-trophy').first();
+	return (await goalsButton.count()) > 0 ? 'goals' : 'daily';
 }
 
 export async function openPanel(page: Page, meaning: PanelMeaning): Promise<Locator> {
-	if (meaning === 'advisor') {
-		const buildMenu = await openBuildMenu(page);
-		await buildMenu.getByRole('button', { name: /supply advisor|what should i build/i }).click();
+	let resolvedMeaning = meaning;
+	if (meaning === 'goals') {
+		resolvedMeaning = await resolveGoalsMeaning(page);
+		if (resolvedMeaning === 'goals') {
+			await statusBar(page).locator('.goals, .goals-trophy').first().click();
+		} else {
+			// Before founding and in a challenge, O resolves to the daily result.
+			await page.keyboard.press('o');
+		}
+	} else if (meaning === 'events') {
+		const menu = await openMenu(page);
+		await menu.getByRole('button', { name: 'Events', exact: true }).click();
 	} else {
-		// Scoped to the control desk: while the opening-guidance card is visible
-		// its action button carries a colliding accessible name ("Open Dashboard").
-		await controlDesk(page).getByRole('button', { name: PANEL_LABELS[meaning] }).click();
+		const mapping = PANEL_MAPPINGS[meaning];
+		await controlDock(page).getByRole('button', { name: mapping.barLabel, exact: true }).click();
+		if (mapping.tab !== null) {
+			await destinationDialog(page, mapping.destination)
+				.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
+				.click();
+		}
 	}
-	const open = panel(page, meaning);
+	const open = panel(page, resolvedMeaning);
 	await expect(open).toBeVisible();
 	return open;
 }
 
 export function panelCloseButton(page: Page, meaning: PanelMeaning): Locator {
-	const open = panel(page, meaning);
-	if (meaning === 'advisor') {
-		return open.getByRole('button', { name: /close supply advisor/i });
-	}
-	return open.getByRole('button', { name: `Close ${PANEL_LABELS[meaning]}`, exact: true });
+	return panel(page, meaning).locator('.game-shell-close');
 }
 
 export async function closePanel(page: Page, meaning: PanelMeaning): Promise<void> {
-	await panelCloseButton(page, meaning).click();
-	await expect(panel(page, meaning)).toHaveCount(0);
+	const resolvedMeaning = meaning === 'goals' ? await resolveGoalsMeaning(page) : meaning;
+	await panelCloseButton(page, resolvedMeaning).click();
+	await expect(panel(page, resolvedMeaning)).toHaveCount(0);
 }
 
 // ---- Build menu ----------------------------------------------------------
@@ -121,7 +161,7 @@ export function buildMenu(page: Page): Locator {
 }
 
 export async function openBuildMenu(page: Page): Promise<Locator> {
-	await controlDesk(page)
+	await controlDock(page)
 		.getByRole('button', { name: /^build$/i })
 		.click();
 	const menu = buildMenu(page);
@@ -138,34 +178,118 @@ export async function closeBuildMenu(page: Page): Promise<void> {
 
 // ---- Alerts --------------------------------------------------------------
 
-function alertsBell(page: Page): Locator {
-	return page.locator('button.alerts-bell');
-}
-
+/** The alert column is persistent frame chrome; pictures open their targets. */
 export function alertList(page: Page): Locator {
-	return page.locator('.alerts-popover');
+	return page.locator('[data-frame-part="alert-column"]');
 }
 
 export async function openAlertList(page: Page): Promise<Locator> {
-	await alertsBell(page).click();
-	const list = alertList(page);
-	await expect(list).toBeVisible();
-	return list;
+	const column = alertList(page);
+	await expect(column).toBeVisible();
+	return column;
+}
+
+function alertButton(scope: Locator, matcher: string | RegExp): Locator {
+	return typeof matcher === 'string'
+		? scope.getByRole('button', { name: matcher, exact: true })
+		: scope.getByRole('button', { name: matcher });
+}
+
+function matchesAlertLabel(label: string | null, matcher: string | RegExp): boolean {
+	if (label === null) return false;
+	return typeof matcher === 'string' ? label === matcher : matcher.test(label);
+}
+
+async function clickMatchingRow(groupList: Locator, alertName: string | RegExp): Promise<boolean> {
+	const row = alertButton(groupList, alertName).first();
+	if ((await row.count()) === 0) return false;
+	if (!(await row.isVisible().catch(() => false))) return false;
+	await row.click();
+	return true;
+}
+
+async function clickMatchingOpenGroup(
+	scope: Locator,
+	alertName: string | RegExp
+): Promise<boolean> {
+	const openGroups = scope.locator('.group-list');
+	const count = await openGroups.count();
+	for (let index = 0; index < count; index += 1) {
+		if (await clickMatchingRow(openGroups.nth(index), alertName)) return true;
+	}
+	return false;
 }
 
 export async function followAlert(page: Page, alertName: string | RegExp): Promise<void> {
-	const list = await openAlertList(page);
-	const alert =
-		typeof alertName === 'string'
-			? list.getByRole('button', { name: alertName, exact: true })
-			: list.getByRole('button', { name: alertName });
-	await alert.click();
+	const column = await openAlertList(page);
+
+	// An already-open group list (visible or nested under +N) has no trigger
+	// button rendered, so search its rows before expanding anything.
+	if (await clickMatchingOpenGroup(column, alertName)) return;
+
+	// Single-alert pictures name the alert directly and navigate on click.
+	const directPictures = column.locator(
+		'.alert-column-items button.alert-picture:not([aria-expanded])'
+	);
+	for (const picture of await directPictures.all()) {
+		if (matchesAlertLabel(await picture.getAttribute('aria-label'), alertName)) {
+			await picture.click();
+			return;
+		}
+	}
+
+	// A group picture's name includes only its first alert plus the count, so
+	// expand every group candidate and match its individual alert rows.
+	const groups = column.locator('button.alert-picture[aria-expanded]');
+	const groupCount = await groups.count();
+	for (let index = 0; index < groupCount; index += 1) {
+		const groupButton = groups.nth(index);
+		if ((await groupButton.getAttribute('aria-expanded')) !== 'true') {
+			await groupButton.click();
+		}
+		if (await clickMatchingRow(groupButton.locator('..').locator('.group-list'), alertName)) {
+			return;
+		}
+	}
+
+	// Pictures beyond the visible five live under the +N disclosure.
+	const more = column.locator('.alert-more');
+	if (await more.isVisible().catch(() => false)) {
+		if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+		const hidden = column.locator('.hidden-list');
+		await expect(hidden).toBeVisible();
+		if (await clickMatchingOpenGroup(hidden, alertName)) return;
+
+		const hiddenSingles = hidden.locator('button.alert-list-picture:not([aria-expanded])');
+		for (const picture of await hiddenSingles.all()) {
+			if (matchesAlertLabel(await picture.getAttribute('aria-label'), alertName)) {
+				await picture.click();
+				return;
+			}
+		}
+
+		const hiddenPictures = hidden.locator('.alert-disclosure');
+		const hiddenPictureCount = await hiddenPictures.count();
+		for (let index = 0; index < hiddenPictureCount; index += 1) {
+			const disclosure = hiddenPictures.nth(index);
+			if (await clickMatchingOpenGroup(disclosure, alertName)) return;
+			const groupButton = disclosure.locator('button.alert-list-picture[aria-expanded="false"]');
+			if ((await groupButton.count()) === 0) continue;
+			await groupButton.click();
+			const groupList = disclosure.locator('.group-list');
+			if (await clickMatchingRow(groupList, alertName)) return;
+			const back = groupList.locator('.alert-back');
+			if ((await back.count()) > 0) await back.click();
+		}
+	}
+
+	throw new Error(`Alert not found: ${String(alertName)}`);
 }
 
 // ---- Store detail --------------------------------------------------------
 
-// Locate the store detail surface by its content, not aria-modal: the old
-// layout renders it as a modal dialog and the new one as a drawer.
+// Locate the store detail surface by its content, not aria-modal: the shell
+// renders it as a non-modal drawer.
 export function storeDetail(page: Page): Locator {
 	return page.getByRole('dialog').filter({
 		has: page.getByRole('tab', { name: /^stock$/i })
@@ -188,7 +312,7 @@ export async function closeStoreDetail(page: Page, detail?: Locator): Promise<vo
 // ---- Disabled reason -----------------------------------------------------
 
 export function disabledReason(page: Page): Locator {
-	return controlDesk(page).locator('.disabled-copy');
+	return controlDock(page).locator('.disabled-copy');
 }
 
 export async function readDisabledReason(page: Page): Promise<string> {
@@ -200,8 +324,16 @@ export async function readDisabledReason(page: Page): Promise<string> {
 // ---- Map switch ----------------------------------------------------------
 
 export async function switchMap(page: Page, view: GameMapView): Promise<void> {
-	const menu = await openMenu(page);
-	await menu.getByRole('button', { name: MAP_VIEW_LABELS[view] }).click();
+	const button = mapViewButton(page, view);
+	if (await button.isVisible().catch(() => false)) {
+		await button.click();
+		return;
+	}
+	// Phone: the medallion opens the compact map switch.
+	await statusBar(page)
+		.getByRole('button', { name: /map view/i })
+		.click();
+	await button.click();
 }
 
 // ---- Menu and saves ------------------------------------------------------
@@ -223,11 +355,10 @@ export async function openMenu(page: Page): Promise<Locator> {
 }
 
 export async function closeMenu(page: Page): Promise<void> {
-	const trigger = menuTrigger(page);
-	if ((await trigger.getAttribute('aria-expanded')) === 'true') {
-		await trigger.click();
-	}
-	await expect(menuDialog(page)).toHaveCount(0);
+	const menu = menuDialog(page);
+	if ((await menu.count()) === 0) return;
+	await menu.locator('.game-shell-close').click();
+	await expect(menu).toHaveCount(0);
 }
 
 export function savesDialog(page: Page): Locator {
@@ -358,14 +489,17 @@ export async function expectActionClearOfControlDesk(page: Page, action: Locator
 	await action.scrollIntoViewIfNeeded();
 	const actionBox = await action.boundingBox();
 	if (!actionBox) throw new Error('Inspector action has no bounding box');
-	const controls = controlDesk(page).locator('.dock:visible, .time:visible');
-	if ((await controls.count()) === 0) {
-		await expect(controlDesk(page)).toBeHidden();
-		return;
-	}
+	const controls = page.locator(
+		[
+			'[data-frame-part="top-strip"]:visible',
+			'[data-frame-part="alert-column"]:visible',
+			'[data-frame-part="time-controls"]:visible',
+			'[data-frame-part="bottom-bar"]:visible'
+		].join(', ')
+	);
 	for (const control of await controls.all()) {
 		const box = await control.boundingBox();
-		if (!box) throw new Error('Visible control desk surface has no bounding box');
+		if (!box) throw new Error('Visible frame control has no bounding box');
 		expect(
 			actionBox.x + actionBox.width <= box.x ||
 				box.x + box.width <= actionBox.x ||
