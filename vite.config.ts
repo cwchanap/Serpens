@@ -28,6 +28,7 @@ export default defineConfig({
 				'src/**/*.{spec,test}.{ts,js}',
 				'src/**/*.svelte.{spec,test}.{ts,js}',
 				'src/**/*.e2e.{ts,js}',
+				'src/routes/gameE2eHelpers.ts',
 				'src/app.d.ts',
 				'src/lib/vitest-examples/**',
 				'src/routes/demo/**',

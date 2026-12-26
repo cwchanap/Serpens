@@ -29,6 +29,7 @@ ignore:
   - 'src/**/*.spec.ts'
   - 'src/**/*.svelte.spec.ts'
   - 'src/**/*.e2e.ts'
+  - 'src/routes/gameE2eHelpers.ts'
   - 'src/app.d.ts'
   # +page.svelte is the 1300+ line Svelte 5 runes UI shell, covered end-to-end by
   # retail-sim.e2e.ts (canvas data-* attributes, tile clicks, panel toggles) rather
