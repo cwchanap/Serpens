@@ -35,7 +35,7 @@ The page stays a composition root and the route-owner pattern stays. Four pieces
 | Piece | Responsibility | Replaces |
 | --- | --- | --- |
 | Navigation model (pure, `src/lib/game/`) | Destinations, tabs, shortcut letters, default tab per destination | `ManagementPanelId` and its label and shortcut maps |
-| Shells (`GameDrawer`, `GameTray`, `GameModal`) | Frame, title, tabs, close button, focus, phone form | Each panel's own backdrop and window |
+| Shells (`GameDock` for drawers and trays, `GameModal` for modals) | Frame, title, tabs, close button, focus, phone form | Each panel's own backdrop and window |
 | Frame (`TopStrip`, `BottomBar`, `AlertColumn`, `TimeControls`) | Always-visible controls; read models in, commands out | `TopBar`, `ControlDesk`, `RouteHeader` |
 | Overlay policy (`routeOverlays.ts`) | What pauses, what blocks, what Escape closes | The same file, with simpler rules |
 

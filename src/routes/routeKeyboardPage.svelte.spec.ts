@@ -196,7 +196,7 @@ it('resets the build tray scroll when switching maps', async () => {
 		await userEvent.keyboard('2');
 		await expect.element(page.getByRole('heading', { name: /build industry/i })).toBeVisible();
 		const body = await vi.waitFor(() => {
-			const element = document.querySelector<HTMLElement>('.game-tray-body');
+			const element = document.querySelector<HTMLElement>('.game-dock-body');
 			expect(element).not.toBeNull();
 			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
 			return element!;

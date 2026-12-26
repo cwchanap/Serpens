@@ -20,6 +20,7 @@
 		disabledReason?: string | null;
 		onRetrySaveRead?: (() => void) | null;
 		saveReadRetryPending?: boolean;
+		noticeHeight?: number;
 		onToggleBuild: () => void;
 		onOpenDestination: (destination: GameDestinationId) => void;
 		onToggleRailBuild?: () => void;
@@ -37,6 +38,7 @@
 		disabledReason = null,
 		onRetrySaveRead = null,
 		saveReadRetryPending = false,
+		noticeHeight = $bindable(0),
 		onToggleBuild,
 		onOpenDestination,
 		onToggleRailBuild = () => {}
@@ -105,13 +107,9 @@
 	}
 </script>
 
-<nav
-	class={['bottom-bar', { 'world-view': activeMapView === 'world' }]}
-	aria-label={i18n.t('frame.bar.label')}
-	data-frame-part="bottom-bar"
->
+<nav class="bottom-bar" aria-label={i18n.t('frame.bar.label')} data-frame-part="bottom-bar">
 	{#if disabledReason || onRetrySaveRead}
-		<div class="bar-notice">
+		<div class="bar-notice" bind:offsetHeight={noticeHeight}>
 			{#if disabledReason}
 				<p class="disabled-copy" role="status">{disabledReason}</p>
 			{/if}
@@ -199,11 +197,8 @@
 		padding: 0 14px;
 		border: 2px solid var(--frame-outline);
 		border-radius: 18px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow);
 		color: var(--frame-cream);
 		font-family: var(--font-ui);
 	}
@@ -337,11 +332,8 @@
 		padding: 4px 10px;
 		border: 2px solid var(--frame-outline);
 		border-radius: 10px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 4px 0 var(--frame-outline),
-			0 8px 14px rgb(0 0 0 / 0.35);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-small);
 		color: var(--frame-cream);
 	}
 
@@ -375,12 +367,6 @@
 	button:focus-visible {
 		outline: 3px solid #7fd0f5;
 		outline-offset: 2px;
-	}
-
-	.world-view .bar-build {
-		opacity: 0.38;
-		filter: grayscale(1);
-		cursor: not-allowed;
 	}
 
 	/* A centered bar would run under the time controls, so it moves left and shrinks to fit. */

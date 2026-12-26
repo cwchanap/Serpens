@@ -763,7 +763,6 @@ describe('ManagementPanelHost', () => {
 					logisticsRoute: false
 				}
 			}),
-			getOpenModalDestination: () => null,
 			getActiveMapView: () => 'retail',
 			getHasGame: () => true,
 			getMode: () => 'sandbox',
@@ -1136,7 +1135,7 @@ describe('ManagementPanelHost', () => {
 		await page.viewport(1280, 720);
 		render(ManagementPanelHost, hostProps({ openAt: 'advisor' }));
 		const body = await vi.waitFor(() => {
-			const element = document.querySelector<HTMLElement>('.game-tray-body');
+			const element = document.querySelector<HTMLElement>('.game-dock-body');
 			expect(element).not.toBeNull();
 			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
 			return element!;
@@ -1159,7 +1158,7 @@ describe('ManagementPanelHost', () => {
 		const props = hostProps({ openAt: 'staff', game: { ...base, staff } });
 		render(ManagementPanelHost, props);
 		const body = await vi.waitFor(() => {
-			const element = document.querySelector<HTMLElement>('.game-drawer-body');
+			const element = document.querySelector<HTMLElement>('.game-dock-body');
 			expect(element).not.toBeNull();
 			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
 			return element!;

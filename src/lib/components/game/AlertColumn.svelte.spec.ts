@@ -4,12 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
-import type {
-	AlertColumnEntry,
-	AlertEffectsPicture,
-	AlertPicture,
-	AlertReadModel
-} from '$lib/game/alertReadModel';
+import type { AlertEffectsPicture, AlertPicture, AlertReadModel } from '$lib/game/alertReadModel';
 import type { GameAlert } from '$lib/game/alerts';
 import AlertColumn from './AlertColumn.svelte';
 import GameModal from './GameModal.svelte';
@@ -33,52 +28,35 @@ function picture(
 	return {
 		id,
 		kind: 'store-stock',
-		urgency: 4,
 		subject: { kind: 'unknown' },
 		art: { kind: 'icon', name: 'alert' },
 		count: alerts.length,
 		daysLeft: null,
-		badge: 'stores',
 		alerts,
 		...rest
 	};
 }
 
-function effectsPicture(
-	overrides: Partial<AlertEffectsPicture> & { alerts?: GameAlert[] } = {}
-): AlertEffectsPicture {
+function effectsPicture(overrides: Partial<AlertEffectsPicture> = {}): AlertEffectsPicture {
 	return {
-		id: 'effects',
-		subject: { kind: 'event', eventKey: 'expansion-opportunity' },
 		art: { kind: 'portrait', personId: 'expansion-opportunity' },
 		daysLeft: 2,
 		activeCount: 1,
-		alerts: [],
 		...overrides
 	};
 }
 
 function makeModel(
-	entries: AlertColumnEntry[],
+	pictures: AlertPicture[],
 	overrides: Partial<AlertReadModel> = {}
 ): AlertReadModel {
-	const pictures = entries.flatMap((entry) => (entry.type === 'picture' ? [entry.picture] : []));
-	const hiddenPictures = entries.flatMap((entry) =>
-		entry.type === 'more' ? [...entry.pictures] : []
-	);
-	const effects = entries.find((entry) => entry.type === 'effects')?.picture ?? null;
-	const allAlerts = [
-		...pictures.flatMap((item) => item.alerts),
-		...hiddenPictures.flatMap((item) => item.alerts)
-	];
+	const hiddenPictures = overrides.hiddenPictures ?? [];
 	return {
 		pictures,
 		hiddenPictures,
-		hiddenCount: hiddenPictures.length,
-		effects,
-		entries,
+		effects: null,
 		badges: { money: 0, stores: 0, staff: 0, supply: 0 },
-		alertCount: allAlerts.length,
+		alertCount: [...pictures, ...hiddenPictures].flatMap((item) => item.alerts).length,
 		...overrides
 	};
 }
@@ -114,35 +92,32 @@ describe('AlertColumn', () => {
 		});
 		const model = makeModel(
 			[
-				{
-					type: 'picture',
-					picture: picture({
-						id: 'store-stock:snacks',
-						alerts: [first, second],
-						art: { kind: 'image', path: '/assets/game/products/snacks.png' }
-					})
-				},
-				{
-					type: 'picture',
-					picture: picture({
-						id: 'upcomingLoanPayment:loan-1',
-						kind: 'upcomingLoanPayment',
-						urgency: 7,
-						alerts: [loan],
-						daysLeft: 5,
-						art: { kind: 'icon', name: 'bank' },
-						badge: 'money'
-					})
-				},
-				{ type: 'effects', picture: effectsPicture() }
+				picture({
+					id: 'store-stock:snacks',
+					alerts: [first, second],
+					art: { kind: 'image', path: '/assets/game/products/snacks.png' }
+				}),
+				picture({
+					id: 'upcomingLoanPayment:loan-1',
+					kind: 'upcomingLoanPayment',
+					alerts: [loan],
+					daysLeft: 5,
+					art: { kind: 'icon', name: 'bank' }
+				})
 			],
-			{ alertCount: 4 }
+			{
+				effects: effectsPicture(),
+				hiddenPictures: [picture({ id: 'hidden', alerts: [alert('a4')] })]
+			}
 		);
 		render(AlertColumn, baseProps({ model }));
 
 		const column = page.getByRole('complementary', { name: 'Alerts' });
 		await expect.element(column).toBeVisible();
 		const buttons = Array.from(document.querySelectorAll('.alert-picture'));
+		expect(document.querySelector('.alert-more')?.parentElement?.nextElementSibling).toBe(
+			buttons[2]
+		);
 		expect(buttons.map((node) => node.getAttribute('data-picture-id'))).toEqual([
 			'store-stock:snacks',
 			'upcomingLoanPayment:loan-1',
@@ -183,28 +158,18 @@ describe('AlertColumn', () => {
 		});
 		const runway = alert('runway', { kind: 'lowCashRunway', message: 'Cash runway is 2 days' });
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'missedLoanPayment:loan-1',
-					kind: 'missedLoanPayment',
-					urgency: 1,
-					alerts: [missed],
-					art: { kind: 'icon', name: 'bank' },
-					badge: 'money'
-				})
-			},
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'lowCashRunway',
-					kind: 'lowCashRunway',
-					urgency: 2,
-					alerts: [runway],
-					art: { kind: 'icon', name: 'bank' },
-					badge: 'money'
-				})
-			}
+			picture({
+				id: 'missedLoanPayment:loan-1',
+				kind: 'missedLoanPayment',
+				alerts: [missed],
+				art: { kind: 'icon', name: 'bank' }
+			}),
+			picture({
+				id: 'lowCashRunway',
+				kind: 'lowCashRunway',
+				alerts: [runway],
+				art: { kind: 'icon', name: 'bank' }
+			})
 		]);
 		render(AlertColumn, baseProps({ model }));
 
@@ -227,20 +192,15 @@ describe('AlertColumn', () => {
 		});
 		const model = makeModel(
 			[
-				{
-					type: 'picture',
-					picture: picture({
-						id: 'upcomingLoanPayment:bank',
-						kind: 'upcomingLoanPayment',
-						urgency: 7,
-						subject: { kind: 'bank' },
-						alerts: [dueToday, later],
-						count: 2,
-						daysLeft: 0,
-						art: { kind: 'icon', name: 'bank' },
-						badge: 'money'
-					})
-				}
+				picture({
+					id: 'upcomingLoanPayment:bank',
+					kind: 'upcomingLoanPayment',
+					subject: { kind: 'bank' },
+					alerts: [dueToday, later],
+					count: 2,
+					daysLeft: 0,
+					art: { kind: 'icon', name: 'bank' }
+				})
 			],
 			{ badges: { money: 2, stores: 0, staff: 0, supply: 0 } }
 		);
@@ -263,17 +223,12 @@ describe('AlertColumn', () => {
 		const onSelectAlert = vi.fn();
 		const onOpenEvents = vi.fn();
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'event-modifier:route',
-					kind: 'event-modifier',
-					urgency: 11,
-					alerts: [routeAlert],
-					art: { kind: 'portrait', personId: 'freight-disruption' },
-					badge: 'supply'
-				})
-			}
+			picture({
+				id: 'event-modifier:route',
+				kind: 'event-modifier',
+				alerts: [routeAlert],
+				art: { kind: 'portrait', personId: 'freight-disruption' }
+			})
 		]);
 		render(AlertColumn, baseProps({ model, onSelectAlert, onOpenEvents }));
 
@@ -293,14 +248,8 @@ describe('AlertColumn', () => {
 		const third = alert('b1', { message: 'Staff shortage' });
 		const fourth = alert('b2', { message: 'Manager shortage' });
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
-			},
-			{
-				type: 'picture',
-				picture: picture({ id: 'staff:shortage', alerts: [third, fourth] })
-			}
+			picture({ id: 'store-stock:snacks', alerts: [first, second] }),
+			picture({ id: 'staff:shortage', alerts: [third, fourth] })
 		]);
 		render(AlertColumn, baseProps({ model }));
 
@@ -348,14 +297,8 @@ describe('AlertColumn', () => {
 		const single = alert('b1', { message: 'Single alert' });
 		const onSelectAlert = vi.fn();
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] })
-			},
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:single', alerts: [single] })
-			}
+			picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] }),
+			picture({ id: 'store-stock:single', alerts: [single] })
 		]);
 		render(AlertColumn, baseProps({ model, onSelectAlert }));
 
@@ -391,13 +334,12 @@ describe('AlertColumn', () => {
 				children: eventsBody
 			});
 		});
-		const model = makeModel([
+		const model = makeModel(
+			[picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] })],
 			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] })
-			},
-			{ type: 'effects', picture: effectsPicture({ activeCount: 1, daysLeft: null }) }
-		]);
+				effects: effectsPicture({ activeCount: 1, daysLeft: null })
+			}
+		);
 		render(AlertColumn, baseProps({ model, onOpenEvents }));
 
 		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
@@ -434,10 +376,7 @@ describe('AlertColumn', () => {
 			id: 'store-stock:bread',
 			alerts: [hiddenFirst, hiddenSecond]
 		});
-		const model = makeModel([
-			{ type: 'picture', picture: visiblePicture },
-			{ type: 'more', hiddenCount: 1, pictures: [hiddenPicture] }
-		]);
+		const model = makeModel([visiblePicture], { hiddenPictures: [hiddenPicture] });
 		render(AlertColumn, baseProps({ model }));
 
 		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
@@ -458,13 +397,10 @@ describe('AlertColumn', () => {
 		const second = alert('a2', { message: 'Store 2 low on water' });
 		const onSelectAlert = vi.fn();
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'store-stock:snacks',
-					alerts: [first, second]
-				})
-			}
+			picture({
+				id: 'store-stock:snacks',
+				alerts: [first, second]
+			})
 		]);
 		render(AlertColumn, baseProps({ model, onSelectAlert }));
 
@@ -502,13 +438,7 @@ describe('AlertColumn', () => {
 			})
 		];
 		const onSelectAlert = vi.fn();
-		const model = makeModel(
-			[
-				{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
-				{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
-			],
-			{ hiddenPictures }
-		);
+		const model = makeModel([picture({ id: 'visible', alerts: [visible] })], { hiddenPictures });
 		render(AlertColumn, baseProps({ model, onSelectAlert }));
 
 		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
@@ -534,6 +464,10 @@ describe('AlertColumn', () => {
 		await expect.element(groupList).toBeVisible();
 		const back = groupList.getByRole('button', { name: 'Back' });
 		await expect.element(back).toBeVisible();
+		back.element().focus();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(hiddenGroup).toHaveFocus();
+		await hiddenGroup.click();
 		await back.click();
 		await expect.element(hiddenList).toBeVisible();
 		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
@@ -547,9 +481,7 @@ describe('AlertColumn', () => {
 		const hiddenPictures = [
 			picture({ id: 'hidden:group', alerts: [hiddenGroupFirst, hiddenGroupSecond] })
 		];
-		const model = makeModel([
-			{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
-		]);
+		const model = makeModel([], { hiddenPictures });
 		render(AlertColumn, baseProps({ model }));
 
 		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
@@ -571,10 +503,7 @@ describe('AlertColumn', () => {
 				alerts: [alert('h1', { message: 'Hidden group first' }), alert('h2')]
 			})
 		];
-		render(
-			AlertColumn,
-			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
-		);
+		render(AlertColumn, baseProps({ model: makeModel([], { hiddenPictures }) }));
 		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
 		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
 		const rowElement = row.element() as HTMLButtonElement;
@@ -597,13 +526,10 @@ describe('AlertColumn', () => {
 		const pageKeydown = vi.fn();
 		window.addEventListener('keydown', pageKeydown);
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'stock',
-					alerts: [alert('a1', { message: 'Store 1 low on water' }), alert('a2')]
-				})
-			}
+			picture({
+				id: 'stock',
+				alerts: [alert('a1', { message: 'Store 1 low on water' }), alert('a2')]
+			})
 		]);
 		render(AlertColumn, baseProps({ model }));
 		const trigger = page.getByRole('button', { name: 'Store 1 low on water (2)' });
@@ -629,10 +555,7 @@ describe('AlertColumn', () => {
 				alerts: [alert('h1', { message: 'Hidden group first' }), alert('h2')]
 			})
 		];
-		render(
-			AlertColumn,
-			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
-		);
+		render(AlertColumn, baseProps({ model: makeModel([], { hiddenPictures }) }));
 		const more = page.getByRole('button', { name: 'Show 1 hidden alert pictures' });
 		await more.click();
 		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
@@ -652,21 +575,18 @@ describe('AlertColumn', () => {
 		const onSelectAlert = vi.fn(() => {
 			focused.push(document.activeElement?.getAttribute('aria-label') ?? null);
 		});
-		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
+		const model = makeModel(
+			[
+				picture({
 					id: 'stock',
 					alerts: [
 						alert('a1', { message: 'Store 1 low on water' }),
 						alert('a2', { message: 'Store 2 low on water' })
 					]
 				})
-			},
+			],
 			{
-				type: 'more',
-				hiddenCount: 2,
-				pictures: [
+				hiddenPictures: [
 					picture({ id: 'single', alerts: [alert('h1', { message: 'Hidden single' })] }),
 					picture({
 						id: 'group',
@@ -677,7 +597,7 @@ describe('AlertColumn', () => {
 					})
 				]
 			}
-		]);
+		);
 		render(AlertColumn, baseProps({ model, onSelectAlert }));
 
 		await page.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
@@ -700,10 +620,7 @@ describe('AlertColumn', () => {
 		const first = alert('a1', { message: 'Store 1 low on water' });
 		const second = alert('a2', { message: 'Store 2 low on water' });
 		const pictureModel = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
-			}
+			picture({ id: 'store-stock:snacks', alerts: [first, second] })
 		]);
 		const view = render(AlertColumn, baseProps({ model: pictureModel }));
 
@@ -715,19 +632,25 @@ describe('AlertColumn', () => {
 		await view.rerender(
 			baseProps({
 				model: makeModel([
-					{
-						type: 'picture',
-						picture: picture({
-							id: 'store-stock:snacks',
-							alerts: [
-								alert('a1', { message: 'Store 1 low on water' }),
-								alert('a2', { message: 'Store 2 low on water' })
-							]
-						})
-					}
+					picture({
+						id: 'store-stock:snacks',
+						alerts: [
+							alert('a1', { message: 'Store 1 low on water' }),
+							alert('a2', { message: 'Store 2 low on water' })
+						]
+					})
 				])
 			})
 		);
+		await expect.element(list).toBeVisible();
+
+		// A group can shrink to a single alert while the simulation runs.
+		const single = makeModel([picture({ id: 'store-stock:snacks', alerts: [first] })]);
+		await view.rerender(baseProps({ model: single }));
+		await expect.element(list).not.toBeInTheDocument();
+		await view.rerender(baseProps({ model: pictureModel }));
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
+		await groupButton.click();
 		await expect.element(list).toBeVisible();
 
 		await view.rerender(baseProps({ model: makeModel([]) }));
@@ -742,17 +665,9 @@ describe('AlertColumn', () => {
 		const first = alert('a1', { message: 'Store 1 low on water' });
 		const second = alert('a2', { message: 'Store 2 low on water' });
 		const groupedModel = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
-			}
+			picture({ id: 'store-stock:snacks', alerts: [first, second] })
 		]);
-		const singleModel = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:snacks', alerts: [first] })
-			}
-		]);
+		const singleModel = makeModel([picture({ id: 'store-stock:snacks', alerts: [first] })]);
 		const view = render(AlertColumn, baseProps({ model: groupedModel }));
 
 		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
@@ -783,13 +698,7 @@ describe('AlertColumn', () => {
 			picture({ id: 'hidden:single', alerts: [hiddenSingle] }),
 			picture({ id: 'hidden:group', alerts: [hiddenGroupFirst, hiddenGroupSecond] })
 		];
-		const withMore = makeModel(
-			[
-				{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
-				{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
-			],
-			{ hiddenPictures }
-		);
+		const withMore = makeModel([picture({ id: 'visible', alerts: [visible] })], { hiddenPictures });
 		const view = render(AlertColumn, baseProps({ model: withMore }));
 
 		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
@@ -803,13 +712,9 @@ describe('AlertColumn', () => {
 		const remainingHidden = [picture({ id: 'hidden:single', alerts: [hiddenSingle] })];
 		await view.rerender(
 			baseProps({
-				model: makeModel(
-					[
-						{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) },
-						{ type: 'more', hiddenCount: remainingHidden.length, pictures: remainingHidden }
-					],
-					{ hiddenPictures: remainingHidden }
-				)
+				model: makeModel([picture({ id: 'visible', alerts: [visible] })], {
+					hiddenPictures: remainingHidden
+				})
 			})
 		);
 		await expect.element(groupList).not.toBeInTheDocument();
@@ -825,9 +730,7 @@ describe('AlertColumn', () => {
 			.element(hiddenList.getByRole('button', { name: 'Hidden group first (2)' }))
 			.toBeVisible();
 
-		const noHidden = makeModel([
-			{ type: 'picture', picture: picture({ id: 'visible', alerts: [visible] }) }
-		]);
+		const noHidden = makeModel([picture({ id: 'visible', alerts: [visible] })]);
 		await view.rerender(baseProps({ model: noHidden }));
 		await expect.element(hiddenList).not.toBeInTheDocument();
 		expect(document.querySelector('.alert-more')).toBeNull();
@@ -845,23 +748,14 @@ describe('AlertColumn', () => {
 		const targetPicture = picture({ id: 'store-stock:snacks', alerts: [first, second] });
 		const fillerPicture = picture({ id: 'store-stock:filler', alerts: [filler] });
 		const extraPicture = picture({ id: 'store-stock:extra', alerts: [extra] });
-		const visibleModel = makeModel([
-			{ type: 'picture', picture: targetPicture },
-			{ type: 'picture', picture: fillerPicture }
-		]);
-		const movedHiddenModel = makeModel([
-			{ type: 'picture', picture: fillerPicture },
-			{ type: 'more', hiddenCount: 1, pictures: [targetPicture] }
-		]);
-		const hiddenWithOtherModel = makeModel([
-			{ type: 'picture', picture: fillerPicture },
-			{ type: 'more', hiddenCount: 2, pictures: [targetPicture, extraPicture] }
-		]);
-		const movedVisibleWithOtherModel = makeModel([
-			{ type: 'picture', picture: targetPicture },
-			{ type: 'picture', picture: fillerPicture },
-			{ type: 'more', hiddenCount: 1, pictures: [extraPicture] }
-		]);
+		const visibleModel = makeModel([targetPicture, fillerPicture]);
+		const movedHiddenModel = makeModel([fillerPicture], { hiddenPictures: [targetPicture] });
+		const hiddenWithOtherModel = makeModel([fillerPicture], {
+			hiddenPictures: [targetPicture, extraPicture]
+		});
+		const movedVisibleWithOtherModel = makeModel([targetPicture, fillerPicture], {
+			hiddenPictures: [extraPicture]
+		});
 		const view = render(AlertColumn, baseProps({ model: visibleModel }));
 
 		const visibleGroupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
@@ -919,10 +813,10 @@ describe('AlertColumn', () => {
 	it('opens Events from the effects picture even without an alert', async () => {
 		const onOpenEvents = vi.fn();
 		const onSelectAlert = vi.fn();
-		const model = makeModel(
-			[{ type: 'effects', picture: effectsPicture({ activeCount: 1, daysLeft: null }) }],
-			{ alertCount: 0 }
-		);
+		const model = makeModel([], {
+			effects: effectsPicture({ activeCount: 1, daysLeft: null }),
+			alertCount: 0
+		});
 		render(AlertColumn, baseProps({ model, onOpenEvents, onSelectAlert }));
 
 		const effects = page.getByRole('button', { name: 'Active effects: 1' });
@@ -947,16 +841,11 @@ describe('AlertColumn', () => {
 			loanId: 'loan-1'
 		});
 		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({
-					id: 'missedLoanPayment:loan-1',
-					kind: 'missedLoanPayment',
-					urgency: 1,
-					alerts: [missed],
-					badge: 'money'
-				})
-			}
+			picture({
+				id: 'missedLoanPayment:loan-1',
+				kind: 'missedLoanPayment',
+				alerts: [missed]
+			})
 		]);
 		render(AlertColumn, baseProps({ model }));
 
@@ -968,12 +857,7 @@ describe('AlertColumn', () => {
 	it('closes the open list on Escape without leaking the key and restores trigger focus', async () => {
 		const first = alert('a1', { message: 'Store 1 low on water' });
 		const second = alert('a2', { message: 'Store 2 low on water' });
-		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
-			}
-		]);
+		const model = makeModel([picture({ id: 'store-stock:snacks', alerts: [first, second] })]);
 		render(AlertColumn, baseProps({ model }));
 
 		const trigger = page.getByRole('button', { name: 'Store 1 low on water (2)' });
@@ -1002,12 +886,7 @@ describe('AlertColumn', () => {
 		await page.viewport(390, 844);
 		const first = alert('a1', { message: 'Store 1 low on water' });
 		const second = alert('a2', { message: 'Store 2 low on water' });
-		const model = makeModel([
-			{
-				type: 'picture',
-				picture: picture({ id: 'stock', alerts: [first, second] })
-			}
-		]);
+		const model = makeModel([picture({ id: 'stock', alerts: [first, second] })]);
 		render(AlertColumn, baseProps({ model }));
 
 		const column = document.querySelector('.alert-column')!.getBoundingClientRect();

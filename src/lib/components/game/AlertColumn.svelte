@@ -2,13 +2,12 @@
 	import { asset } from '$app/paths';
 	import { tick } from 'svelte';
 	import type {
-		AlertColumnEntry,
 		AlertEffectsPicture,
 		AlertPicture,
 		AlertPictureArt,
 		AlertReadModel
 	} from '$lib/game/alertReadModel';
-	import type { GameAlert, GameAlertKind } from '$lib/game/alerts';
+	import { ALERT_KIND_TABLE, type GameAlert } from '$lib/game/alerts';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { Attachment } from 'svelte/attachments';
 	import { on } from 'svelte/events';
@@ -148,8 +147,9 @@
 
 	// A live update can turn an open group into a single alert; close it and keep focus reachable.
 	$effect.pre(() => {
-		const entries = model.entries;
-		if (entries.length === 0 && !primaryDisclosures.active && !hiddenDisclosures.active) return;
+		const entryCount =
+			model.pictures.length + (model.hiddenPictures.length > 0 ? 1 : 0) + (model.effects ? 1 : 0);
+		if (entryCount === 0 && !primaryDisclosures.active && !hiddenDisclosures.active) return;
 		for (const group of [primaryDisclosures, hiddenDisclosures]) {
 			const active = group.active;
 			if (!active?.node?.isConnected) continue;
@@ -163,32 +163,6 @@
 			if (hadFocus) active.focusAfterRender(':scope > button');
 		}
 	});
-
-	function entryKey(entry: AlertColumnEntry): string {
-		switch (entry.type) {
-			case 'picture':
-				return `picture:${entry.picture.id}`;
-			case 'more':
-				return 'more';
-			case 'effects':
-				return 'effects';
-		}
-	}
-
-	function alertTone(kind: GameAlertKind): 'danger' | 'warning' | 'info' {
-		switch (kind) {
-			case 'lowCashRunway':
-				return 'danger';
-			case 'upcomingLoanPayment':
-			case 'covenantRisk':
-				return 'info';
-			case 'decision':
-			case 'event-modifier':
-				return 'warning';
-			default:
-				return 'danger';
-		}
-	}
 
 	function formatAlertCount(count: number): string {
 		return i18n.t(count === 1 ? 'topBar.alertCount.one' : 'topBar.alertCount.other', {
@@ -329,122 +303,122 @@
 	</p>
 
 	<div class="alert-column-items">
-		{#each model.entries as entry (entryKey(entry))}
-			{#if entry.type === 'picture'}
-				{@const picture = entry.picture}
-				{@const badge = pictureBadge(picture)}
-				{@const disclosure = new ListDisclosure(primaryDisclosures, () => picture.alerts.length)}
-				<div class="alert-disclosure" {@attach disclosure.dismissible}>
-					<button
-						type="button"
-						class={['alert-picture', { selected: disclosure.open }]}
-						data-tone={alertTone(picture.kind)}
-						data-picture-id={picture.id}
-						aria-label={pictureLabel(picture)}
-						title={pictureLabel(picture)}
-						aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
-						onclick={(event) => {
-							disclosure.trigger = event.currentTarget;
-							selectPicture(picture, disclosure);
-						}}
-					>
-						<span class="alert-art">{@render pictureArt(picture.art)}</span>
-						{#if badge !== null}
-							<span class="alert-badge" aria-hidden="true">{badge}</span>
-						{/if}
-					</button>
-					{#if disclosure.open}
-						{@render groupList(picture, () => disclosure.closeToTrigger(), null)}
-					{/if}
-				</div>
-			{:else if entry.type === 'more'}
-				{@const moreLabel = i18n.t('frame.alerts.moreLabel', {
-					count: i18n.format.integer(entry.hiddenCount)
-				})}
-				{@const disclosure = new ListDisclosure(primaryDisclosures)}
-				<div class="alert-disclosure" {@attach disclosure.dismissible}>
-					<button
-						type="button"
-						class="alert-more"
-						aria-label={moreLabel}
-						title={moreLabel}
-						aria-expanded={disclosure.open}
-						onclick={(event) => {
-							disclosure.trigger = event.currentTarget;
-							disclosure.toggle();
-						}}
-					>
-						+{i18n.format.integer(entry.hiddenCount)}
-					</button>
-					{#if disclosure.open}
-						<div
-							class="alert-list hidden-list"
-							role="group"
-							aria-label={i18n.t('frame.alerts.hiddenList')}
-						>
-							<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
-							{#each entry.pictures as picture (picture.id)}
-								{@const badge = pictureBadge(picture)}
-								{@const rowDisclosure = new ListDisclosure(
-									hiddenDisclosures,
-									() => picture.alerts.length
-								)}
-								<div class="alert-disclosure" {@attach rowDisclosure.dismissible}>
-									{#if rowDisclosure.open}
-										{@render groupList(
-											picture,
-											() => {
-												rowDisclosure.close();
-												disclosure.closeToTrigger();
-											},
-											() => {
-												rowDisclosure.close();
-												rowDisclosure.focusAfterRender('.alert-list-picture');
-											}
-										)}
-									{:else}
-										<button
-											type="button"
-											class="alert-list-picture"
-											aria-label={pictureLabel(picture)}
-											title={pictureLabel(picture)}
-											aria-expanded={picture.alerts.length > 1 ? rowDisclosure.open : undefined}
-											onclick={() =>
-												selectHiddenPicture(picture, rowDisclosure, () =>
-													disclosure.closeToTrigger()
-												)}
-										>
-											<span class="list-art">{@render pictureArt(picture.art)}</span>
-											<span class="list-text">{pictureLabel(picture)}</span>
-											{#if badge !== null}
-												<span class="list-badge" aria-hidden="true">{badge}</span>
-											{/if}
-										</button>
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			{:else}
-				{@const picture = entry.picture}
-				{@const badge = effectsBadge(picture)}
+		{#each model.pictures as picture (picture.id)}
+			{@const badge = pictureBadge(picture)}
+			{@const disclosure = new ListDisclosure(primaryDisclosures, () => picture.alerts.length)}
+			<div class="alert-disclosure" {@attach disclosure.dismissible}>
 				<button
 					type="button"
-					class="alert-picture effects"
-					data-tone="warning"
-					data-picture-id="effects"
-					aria-label={effectsLabel(picture)}
-					title={effectsLabel(picture)}
-					onclick={openEffects}
+					class={['alert-picture', { selected: disclosure.open }]}
+					data-tone={ALERT_KIND_TABLE[picture.kind].tone}
+					data-picture-id={picture.id}
+					aria-label={pictureLabel(picture)}
+					title={pictureLabel(picture)}
+					aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
+					onclick={(event) => {
+						disclosure.trigger = event.currentTarget;
+						selectPicture(picture, disclosure);
+					}}
 				>
 					<span class="alert-art">{@render pictureArt(picture.art)}</span>
 					{#if badge !== null}
 						<span class="alert-badge" aria-hidden="true">{badge}</span>
 					{/if}
 				</button>
-			{/if}
+				{#if disclosure.open}
+					{@render groupList(picture, () => disclosure.closeToTrigger(), null)}
+				{/if}
+			</div>
 		{/each}
+		{#if model.hiddenPictures.length > 0}
+			{@const hiddenCount = model.hiddenPictures.length}
+			{@const moreLabel = i18n.t('frame.alerts.moreLabel', {
+				count: i18n.format.integer(hiddenCount)
+			})}
+			{@const disclosure = new ListDisclosure(primaryDisclosures)}
+			<div class="alert-disclosure" {@attach disclosure.dismissible}>
+				<button
+					type="button"
+					class="alert-more"
+					aria-label={moreLabel}
+					title={moreLabel}
+					aria-expanded={disclosure.open}
+					onclick={(event) => {
+						disclosure.trigger = event.currentTarget;
+						disclosure.toggle();
+					}}
+				>
+					+{i18n.format.integer(hiddenCount)}
+				</button>
+				{#if disclosure.open}
+					<div
+						class="alert-list hidden-list"
+						role="group"
+						aria-label={i18n.t('frame.alerts.hiddenList')}
+					>
+						<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
+						{#each model.hiddenPictures as picture (picture.id)}
+							{@const badge = pictureBadge(picture)}
+							{@const rowDisclosure = new ListDisclosure(
+								hiddenDisclosures,
+								() => picture.alerts.length
+							)}
+							<div class="alert-disclosure" {@attach rowDisclosure.dismissible}>
+								{#if rowDisclosure.open}
+									{@render groupList(
+										picture,
+										() => {
+											rowDisclosure.close();
+											disclosure.closeToTrigger();
+										},
+										() => {
+											rowDisclosure.close();
+											rowDisclosure.focusAfterRender('.alert-list-picture');
+										}
+									)}
+								{:else}
+									<button
+										type="button"
+										class="alert-list-picture"
+										aria-label={pictureLabel(picture)}
+										title={pictureLabel(picture)}
+										aria-expanded={picture.alerts.length > 1 ? rowDisclosure.open : undefined}
+										onclick={() =>
+											selectHiddenPicture(picture, rowDisclosure, () =>
+												disclosure.closeToTrigger()
+											)}
+									>
+										<span class="list-art">{@render pictureArt(picture.art)}</span>
+										<span class="list-text">{pictureLabel(picture)}</span>
+										{#if badge !== null}
+											<span class="list-badge" aria-hidden="true">{badge}</span>
+										{/if}
+									</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+		{#if model.effects}
+			{@const picture = model.effects}
+			{@const badge = effectsBadge(picture)}
+			<button
+				type="button"
+				class="alert-picture effects"
+				data-tone="warning"
+				data-picture-id="effects"
+				aria-label={effectsLabel(picture)}
+				title={effectsLabel(picture)}
+				onclick={openEffects}
+			>
+				<span class="alert-art">{@render pictureArt(picture.art)}</span>
+				{#if badge !== null}
+					<span class="alert-badge" aria-hidden="true">{badge}</span>
+				{/if}
+			</button>
+		{/if}
 	</div>
 </aside>
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createNewGame } from '$lib/game/state';
 import { createI18n } from '$lib/i18n';
-import type { GameAlert } from '$lib/game/alerts';
+import { ALERT_KIND_TABLE, type GameAlert, type GameAlertKind } from '$lib/game/alerts';
 import type { WorldCityId } from '$lib/game/types';
 import {
 	selectMapViewSelections,
@@ -186,6 +186,23 @@ describe('map-specific alert destinations', () => {
 			focusedFinanceLoanId: 'loan1'
 		});
 	});
+	it.each(Object.keys(ALERT_KIND_TABLE) as GameAlertKind[])(
+		'follows the alert table lead for %s',
+		(kind) => {
+			const { lead } = ALERT_KIND_TABLE[kind];
+			expect(resolveMapAlertDestination({ id: kind, kind }, null, [], false)).toEqual(
+				lead.kind === 'destination' ? { ...lead, focusedFinanceLoanId: null } : null
+			);
+		}
+	);
+	it.each(['logistics-origin-stock', 'logistics-route-capacity'] as const)(
+		'resolves %s to its world route',
+		(kind) => {
+			expect(
+				resolveMapAlertDestination({ id: kind, kind, routeId: 'route-1' }, null, [], false)
+			).toEqual({ kind: 'world-route', routeId: 'route-1' });
+		}
+	);
 	it('reads every destination lead from the alert table', () => {
 		expect.assertions(4);
 		expect(

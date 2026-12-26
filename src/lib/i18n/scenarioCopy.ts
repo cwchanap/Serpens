@@ -3,7 +3,7 @@ import type { GameState } from '$lib/game/types';
 import { getStoreOrdinal } from '$lib/game/state';
 import { localizeDecisionContextValue, storeDisplayName } from '$lib/i18n/gameCopy';
 import type { ScenarioCatalogEntry } from '$lib/scenarios/catalog';
-import { METRIC_REGISTRY } from '$lib/scenarios/metrics';
+import { evaluateMetric, METRIC_REGISTRY } from '$lib/scenarios/metrics';
 import { encodeScenarioShareCode } from '$lib/scenarios/shareCode';
 import type {
 	ObjectiveEvidence,
@@ -198,7 +198,27 @@ export function buildScenarioCatalogCards(
 	});
 }
 
-function formatEvidenceValue(evidence: ObjectiveEvidence, value: number, i18n: I18nBundle): string {
+/** Summary lines of a completed sandbox ladder: claim day, peak book value and store cap. */
+export function completedProgressionLabels(game: GameState, i18n: I18nBundle): string[] {
+	const peakBookValue = evaluateMetric(
+		game,
+		{ metric: 'peak-company-book-value' },
+		{ kind: 'run-to-date' }
+	).actual;
+	return [
+		i18n.t('progression.panel.claimedOnDay', {
+			day: i18n.format.integer(game.progression.claims.at(-1)?.claimedOnDay ?? game.day)
+		}),
+		i18n.t('progression.panel.peakBookValue', { value: i18n.format.currency(peakBookValue) }),
+		i18n.t('progression.panel.storeCap', { cap: i18n.format.integer(game.storeCap) })
+	];
+}
+
+export function formatEvidenceValue(
+	evidence: ObjectiveEvidence,
+	value: number,
+	i18n: I18nBundle
+): string {
 	switch (METRIC_REGISTRY[evidence.metric].format) {
 		case 'currency':
 			return i18n.format.currency(value);
