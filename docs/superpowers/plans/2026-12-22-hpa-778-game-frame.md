@@ -97,4 +97,4 @@ An agent runs all of these with Playwright or the browser MCP tools against the 
 
 **Suites**
 
-- [ ] `bun run check`, `bun run lint`, `bun run test:unit -- --run` and `bun run test:e2e` pass. CI skips draft PRs, so run them in the working container while the PR is a draft; GitHub CI repeats them once the PR is marked ready.
+- [ ] `bun run check`, `bun run lint`, `bun run test:unit -- --run` and `bun run test:e2e` pass. CI skips draft PRs, so run them in the working container while each PR is a draft; after each PR is marked ready, confirm GitHub CI repeats them for that revision and use the container results as the evidence if it does not.
