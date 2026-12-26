@@ -766,7 +766,6 @@ export const zhHant = {
 	},
 	storeDetail: {
 		staffTitle: '{storeName}員工',
-		close: '關閉',
 		closeLabel: '關閉店鋪詳情',
 		sections: '{storeName}區段',
 		pressureSummary: {

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	ALERT_KIND_TABLE,
-	getAlertKindRow,
-	getAlertUrgency,
 	resolveAlertBadge,
 	resolveAlertLead,
 	type AlertBadgeId,
@@ -13,6 +11,7 @@ import {
 
 interface ExpectedRow {
 	urgency: number;
+	tone: 'danger' | 'warning' | 'info';
 	lead: AlertLead;
 	badge: AlertBadgeId | null;
 	routeOverride?: { lead: AlertLead; badge: AlertBadgeId };
@@ -27,34 +26,48 @@ const staffTab: AlertLead = { kind: 'destination', destination: 'staff', tab: 's
 const events: AlertLead = { kind: 'destination', destination: 'events', tab: null };
 
 const expectedTable: Record<GameAlertKind, ExpectedRow> = {
-	missedLoanPayment: { urgency: 1, lead: moneyFinance, badge: 'money' },
-	lowCashRunway: { urgency: 2, lead: moneyFinance, badge: 'money' },
-	decision: { urgency: 3, lead: events, badge: null },
-	'store-stock': { urgency: 4, lead: { kind: 'store' }, badge: 'stores' },
+	missedLoanPayment: { urgency: 1, tone: 'danger', lead: moneyFinance, badge: 'money' },
+	lowCashRunway: { urgency: 2, tone: 'info', lead: moneyFinance, badge: 'money' },
+	decision: { urgency: 3, tone: 'warning', lead: events, badge: null },
+	'store-stock': { urgency: 4, tone: 'danger', lead: { kind: 'store' }, badge: 'stores' },
 	'factory-blocked': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: null },
 		badge: 'supply'
 	},
 	'industry-warehouse-missing': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: 'warehouse' },
 		badge: 'supply'
 	},
 	'industry-rail-disconnected': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: 'rail' },
 		badge: 'supply'
 	},
-	'store-understaffed': { urgency: 6, lead: staffTab, badge: 'staff' },
-	upcomingLoanPayment: { urgency: 7, lead: moneyFinance, badge: 'money' },
-	covenantRisk: { urgency: 7, lead: moneyFinance, badge: 'money' },
-	'logistics-origin-stock': { urgency: 8, lead: { kind: 'route' }, badge: 'supply' },
-	'logistics-route-capacity': { urgency: 8, lead: { kind: 'route' }, badge: 'supply' },
-	'store-stock-risk': { urgency: 9, lead: { kind: 'store' }, badge: 'stores' },
-	'manager-exception': { urgency: 10, lead: staffTab, badge: 'staff' },
+	'store-understaffed': { urgency: 6, tone: 'danger', lead: staffTab, badge: 'staff' },
+	upcomingLoanPayment: { urgency: 7, tone: 'info', lead: moneyFinance, badge: 'money' },
+	covenantRisk: { urgency: 7, tone: 'info', lead: moneyFinance, badge: 'money' },
+	'logistics-origin-stock': {
+		urgency: 8,
+		tone: 'danger',
+		lead: { kind: 'route' },
+		badge: 'supply'
+	},
+	'logistics-route-capacity': {
+		urgency: 8,
+		tone: 'danger',
+		lead: { kind: 'route' },
+		badge: 'supply'
+	},
+	'store-stock-risk': { urgency: 9, tone: 'danger', lead: { kind: 'store' }, badge: 'stores' },
+	'manager-exception': { urgency: 10, tone: 'danger', lead: staffTab, badge: 'staff' },
 	'event-modifier': {
 		urgency: 11,
+		tone: 'warning',
 		lead: events,
 		badge: null,
 		routeOverride: { lead: { kind: 'route' }, badge: 'supply' }
@@ -70,13 +83,6 @@ describe('alert kind table', () => {
 		expect.assertions(2);
 		expect(Object.keys(ALERT_KIND_TABLE).sort()).toEqual(Object.keys(expectedTable).sort());
 		expect(ALERT_KIND_TABLE).toEqual(expectedTable);
-	});
-
-	it('exposes urgency and row through the lookup helpers', () => {
-		expect.assertions(3);
-		expect(getAlertKindRow('missedLoanPayment')).toEqual(expectedTable.missedLoanPayment);
-		expect(getAlertUrgency('missedLoanPayment')).toBe(1);
-		expect(getAlertUrgency('event-modifier')).toBe(11);
 	});
 
 	it('reads destination and preferred fix from the rows', () => {

@@ -43,17 +43,21 @@
 	--shadow-paper: 0 16px 36px rgba(15, 10, 3, 0.45);
 
 	/* HPA-778 frame look: wood, brass, cream, ink */
-	--frame-wood: #4a2e18;
 	--frame-wood-deep: #341f10;
 	--frame-wood-light: #6b4424;
 	--frame-brass: #d9a441;
 	--frame-brass-light: #f3cf7a;
 	--frame-cream: #fff6df;
 	--frame-cream-2: #f6e4bd;
-	--frame-cream-3: #e8cf9a;
 	--frame-ink: #3a2413;
-	--frame-ink-2: #6b4e33;
 	--frame-outline: #23140a;
+	--frame-plate-bg: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
+	--frame-plate-shadow:
+		inset 0 0 0 2px var(--frame-brass), 0 5px 0 var(--frame-outline), 0 12px 22px rgb(0 0 0 / 0.35);
+	--frame-plate-shadow-raised:
+		inset 0 0 0 2px var(--frame-brass), 0 5px 0 var(--frame-outline), 0 12px 22px rgb(0 0 0 / 0.45);
+	--frame-plate-shadow-small:
+		inset 0 0 0 2px var(--frame-brass), 0 4px 0 var(--frame-outline), 0 8px 14px rgb(0 0 0 / 0.35);
 
 	/* HPA-778 action colors */
 	--action-green: #4d9a57;
@@ -86,6 +90,7 @@
 	--frame-edge-right: 20px;
 	--frame-gap: 20px;
 	--frame-drawer-width: 392px;
+	--frame-drawer-wide-width: min(60vw, 60rem);
 
 	/*
 	 * Frame clearance for floating parts over the bottom-right time controls.
@@ -99,15 +104,14 @@
 }
 
 /*
- * Intermediate widths (601–1140px): the time cluster collapses to a compact
- * row floating 6px above the bar, clearing the centred bottom bar. The
- * derived clearance tokens keep floating parts above that row.
+ * Phones and intermediate widths (up to 1140px): the time cluster collapses to
+ * a compact 48px row floating 6px above the bar, clearing the centred bottom
+ * bar. The derived clearance tokens keep floating parts above that row.
  */
-@media (min-width: 601px) and (max-width: 1140px) {
+@media (max-width: 1140px) {
 	:root {
 		--frame-time-bottom: calc(var(--frame-edge-bottom) + 6px);
 		--frame-time-clearance: calc(var(--frame-time-bottom) + 48px);
-		--frame-float-bottom: calc(var(--frame-time-clearance) + var(--frame-gap));
 	}
 }
 
@@ -123,9 +127,5 @@
 		--frame-alert-column-gap: 12px;
 		--frame-edge-right: 10px;
 		--frame-gap: 8px;
-		/* The compact time row floats 6px above the bar and is 48px tall. */
-		--frame-time-bottom: calc(var(--frame-edge-bottom) + 6px);
-		--frame-time-clearance: calc(var(--frame-time-bottom) + 48px);
-		--frame-float-bottom: calc(var(--frame-time-clearance) + var(--frame-gap));
 	}
 }

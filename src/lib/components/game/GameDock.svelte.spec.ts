@@ -3,12 +3,13 @@ import { createRawSnippet } from 'svelte';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import GameDrawer from './GameDrawer.svelte';
+import GameDock from './GameDock.svelte';
 
-const children = createRawSnippet(() => ({ render: () => '<p>Drawer body</p>' }));
+const children = createRawSnippet(() => ({ render: () => '<p>Panel body</p>' }));
 
-function baseProps(overrides: Record<string, unknown> = {}) {
+function baseProps(kind: 'drawer' | 'tray', overrides: Record<string, unknown> = {}) {
 	return {
+		kind,
 		title: 'Stores',
 		closeLabel: 'Close Stores',
 		onClose: vi.fn(),
@@ -21,7 +22,7 @@ async function nextFrame(): Promise<void> {
 	await new Promise((resolve) => window.requestAnimationFrame(resolve));
 }
 
-describe('GameDrawer', () => {
+describe.each(['drawer', 'tray'] as const)('GameDock %s', (kind) => {
 	let outside: HTMLButtonElement;
 
 	beforeEach(() => {
@@ -35,26 +36,26 @@ describe('GameDrawer', () => {
 	});
 
 	it('renders a non-modal dialog with title, body and close button', async () => {
-		const props = baseProps();
-		const { container } = render(GameDrawer, props);
+		const props = baseProps(kind);
+		const { container } = render(GameDock, props);
 
 		const dialog = page.getByRole('dialog', { name: 'Stores' });
 		await expect.element(dialog).toBeVisible();
-		await expect.element(page.getByText('Drawer body')).toBeVisible();
-		expect(dialog.element().getAttribute('aria-modal')).toBeNull();
-		expect(container.textContent).toContain('Drawer body');
+		await expect.element(page.getByText('Panel body')).toBeVisible();
+		await expect.element(dialog).toHaveAttribute('data-shell', kind);
+		expect(container.textContent).toContain('Panel body');
 		await page.getByRole('button', { name: 'Close Stores' }).click();
 		expect(props.onClose).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not inert or trap the page behind it', async () => {
-		render(GameDrawer, baseProps());
+		render(GameDock, baseProps(kind));
 		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
 
 		expect(outside.hasAttribute('inert')).toBe(false);
 		expect(dialog.getAttribute('aria-modal')).toBeNull();
 
-		// Shift+Tab from the first in-drawer control reaches the page control.
+		// Shift+Tab from the first in-panel control reaches the page control.
 		await nextFrame();
 		const close = page.getByRole('button', { name: 'Close Stores' });
 		close.element().focus();
@@ -65,14 +66,13 @@ describe('GameDrawer', () => {
 	it('shows tabs when there is more than one and reports selection', async () => {
 		const onSelectTab = vi.fn();
 		render(
-			GameDrawer,
-			baseProps({
+			GameDock,
+			baseProps(kind, {
 				tabs: [
 					{ id: 'stores', label: 'Stores' },
 					{ id: 'rules', label: 'Rules', icon: 'rule-pricing' }
 				],
 				activeTab: 'stores',
-				tabsLabel: 'Store sections',
 				onSelectTab
 			})
 		);
@@ -88,8 +88,8 @@ describe('GameDrawer', () => {
 
 	it('hides the tab strip when a destination has zero or one tab', async () => {
 		const { unmount } = render(
-			GameDrawer,
-			baseProps({ tabs: [{ id: 'staff', label: 'Staff' }], activeTab: 'staff' })
+			GameDock,
+			baseProps(kind, { tabs: [{ id: 'staff', label: 'Staff' }], activeTab: 'staff' })
 		);
 
 		expect(document.querySelector('[role="navigation"]')).toBeNull();
@@ -98,7 +98,7 @@ describe('GameDrawer', () => {
 
 	it('moves focus in on open and returns it on close', async () => {
 		outside.focus();
-		const { unmount } = render(GameDrawer, baseProps());
+		const { unmount } = render(GameDock, baseProps(kind));
 		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
 
 		await nextFrame();
@@ -106,10 +106,11 @@ describe('GameDrawer', () => {
 		await unmount();
 		expect(document.activeElement).toBe(outside);
 	});
-
+});
+describe('Drawer layout', () => {
 	it('establishes a width-only shell container query and the mockup width', async () => {
 		await page.viewport(1440, 900);
-		const { unmount } = render(GameDrawer, baseProps());
+		const { unmount } = render(GameDock, baseProps('drawer'));
 		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
 		const style = getComputedStyle(dialog);
 		const rect = dialog.getBoundingClientRect();
@@ -123,7 +124,7 @@ describe('GameDrawer', () => {
 
 	it('caps the wide variant at 60% of the desktop screen', async () => {
 		await page.viewport(1440, 900);
-		const { unmount } = render(GameDrawer, baseProps({ variant: 'wide' }));
+		const { unmount } = render(GameDock, baseProps('drawer', { variant: 'wide' }));
 		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
 		const rect = dialog.getBoundingClientRect();
 
@@ -138,8 +139,8 @@ describe('GameDrawer', () => {
 		const tallContent = createRawSnippet(() => ({
 			render: () => '<div style="height: 2000px">Tall drawer body</div>'
 		}));
-		const { unmount } = render(GameDrawer, {
-			...baseProps({ children: tallContent }),
+		const { unmount } = render(GameDock, {
+			...baseProps('drawer', { children: tallContent }),
 			variant: 'wide'
 		});
 		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
@@ -155,5 +156,83 @@ describe('GameDrawer', () => {
 		// The grabber is visibly lighter than the sheet top (mockup #8d6a43).
 		expect(getComputedStyle(dialog, '::before').backgroundColor).toBe('rgb(141, 106, 67)');
 		await unmount();
+	});
+});
+
+describe('Tray layout', () => {
+	it('sits above the bottom bar and time cluster and stays capped so the map remains visible', async () => {
+		await page.viewport(1440, 900);
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		const { unmount } = render(GameDock, baseProps('tray', { children: tallContent }));
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const style = getComputedStyle(dialog);
+		const rect = dialog.getBoundingClientRect();
+
+		expect(style.containerName).toBe('shell');
+		expect(style.containerType).toBe('inline-size');
+		// --frame-float-bottom on desktop: time clearance 156 + gap 20.
+		expect(rect.bottom).toBeCloseTo(900 - 176, 0);
+		expect(rect.top).toBeGreaterThan(0);
+		expect(rect.height).toBeLessThanOrEqual(900 * 0.56 + 1);
+		expect(rect.width).toBeLessThan(1440);
+		await unmount();
+	});
+
+	it('clears the compact time row and map at intermediate widths', async () => {
+		await page.viewport(1024, 640);
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		const { unmount } = render(GameDock, {
+			...baseProps('tray', { children: tallContent }),
+			variant: 'wide'
+		});
+		const rect = page.getByRole('dialog', { name: 'Stores' }).element().getBoundingClientRect();
+
+		// Intermediate --frame-float-bottom: 120 + 6 + 48 + 20 = 194; the
+		// compact time row starts 174px above the viewport bottom (y=466).
+		expect(rect.bottom).toBeCloseTo(640 - 194, 0);
+		expect(rect.bottom).toBeLessThanOrEqual(640 - 174);
+		expect(rect.top).toBeGreaterThanOrEqual(104 + 20);
+		await unmount();
+	});
+
+	it('spans wider in the wide variant', async () => {
+		await page.viewport(1440, 900);
+		const { unmount } = render(GameDock, baseProps('tray', { variant: 'wide' }));
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const rect = dialog.getBoundingClientRect();
+
+		expect(dialog.getAttribute('data-variant')).toBe('wide');
+		expect(rect.left).toBeCloseTo(94, 0);
+		expect(rect.right).toBeCloseTo(1440 - 20, 0);
+		await unmount();
+	});
+
+	it('stays above the bar and time cluster on phones without covering the map', async () => {
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		for (const [width, height] of [
+			[390, 844],
+			[320, 568]
+		] as const) {
+			await page.viewport(width, height);
+			const { unmount } = render(GameDock, {
+				...baseProps('tray', { children: tallContent }),
+				variant: 'wide'
+			});
+			const rect = page.getByRole('dialog', { name: 'Stores' }).element().getBoundingClientRect();
+
+			expect(rect.left).toBeCloseTo(0, 0);
+			expect(rect.right).toBeCloseTo(width, 0);
+			// Phone --frame-float-bottom: bar 80+10 + 6 + 48 + gap 8 = 152.
+			expect(rect.bottom).toBeCloseTo(height - 152, 0);
+			// Leave a visible map band below the 70px strip.
+			expect(rect.top - 70).toBeGreaterThanOrEqual(48);
+			await unmount();
+		}
 	});
 });

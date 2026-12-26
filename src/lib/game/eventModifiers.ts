@@ -19,6 +19,16 @@ export interface EventModifierActivationResult {
 	lifecycle: EventModifierLifecycle[];
 }
 
+/** Soonest-expiring modifier first; ids break ties deterministically. */
+export function compareModifiersByExpiry(
+	left: ActiveEventModifier,
+	right: ActiveEventModifier
+): number {
+	return (
+		left.expiresOnDay - right.expiresOnDay || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+	);
+}
+
 export function cloneTimedEffect(effect: EventTimedEffect): EventTimedEffect {
 	switch (effect.kind) {
 		case 'import-cost-multiplier':

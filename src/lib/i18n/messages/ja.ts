@@ -775,7 +775,6 @@ export const ja = {
 	},
 	storeDetail: {
 		staffTitle: '{storeName}のスタッフ',
-		close: '閉じる',
 		closeLabel: '店舗詳細を閉じる',
 		sections: '{storeName}のセクション',
 		pressureSummary: {

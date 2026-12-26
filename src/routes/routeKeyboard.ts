@@ -1,5 +1,5 @@
 import { isTypingElement, resolveShortcutAction } from '$lib/game/keyboardShortcuts';
-import type { DestinationEntry, GameDestinationId } from '$lib/game/navigation';
+import type { DestinationEntry } from '$lib/game/navigation';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import {
 	resolveEscapeTarget,
@@ -14,10 +14,6 @@ export type RouteSelectionKind = 'worldCity' | 'retailTile' | 'industryTile' | '
 interface RouteKeyboardOptions {
 	/** Root-derived read-only overlay snapshot; read at event time, never copied. */
 	getOverlaySnapshot(): OverlaySnapshot;
-	/** Derived root flag: a modal surface blocks shortcuts. */
-	getBlocksShortcuts?(): boolean;
-	/** Open modal destination when it has a toggling letter (goals/events), else null. */
-	getOpenModalDestination(): GameDestinationId | null;
 	getActiveMapView(): MapViewId;
 	getHasGame(): boolean;
 	getMode(): 'sandbox' | 'scenario';
@@ -72,10 +68,7 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 			// surface. It stays suppressed when a *different* modal is open.
 			const snapshot = options.getOverlaySnapshot();
 			const isCheatSheetOpen = snapshot.openOverlays.has('cheat-sheet');
-			const blocksShortcuts =
-				options.getBlocksShortcuts !== undefined
-					? options.getBlocksShortcuts()
-					: selectOverlayGates(snapshot).blocksShortcuts;
+			const { blocksShortcuts } = selectOverlayGates(snapshot);
 			if (!isTypingElement(event.target) && (!blocksShortcuts || isCheatSheetOpen)) {
 				event.preventDefault();
 				options.toggleCheatSheet();
@@ -114,18 +107,18 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 			return;
 		}
 
-		const blocksShortcuts =
-			options.getBlocksShortcuts !== undefined
-				? options.getBlocksShortcuts()
-				: selectOverlayGates(options.getOverlaySnapshot()).blocksShortcuts;
-
+		const snapshot = options.getOverlaySnapshot();
 		const action = resolveShortcutAction({
 			key: event.key,
 			isTypingTarget: isTypingElement(event.target),
 			isInteractiveTarget: isInteractiveControl(event.target),
 			hasModifier,
-			hasBlockingOverlay: blocksShortcuts,
-			openModalDestination: options.getOpenModalDestination(),
+			hasBlockingOverlay: selectOverlayGates(snapshot).blocksShortcuts,
+			openModalDestination: snapshot.openOverlays.has('goals')
+				? 'goals'
+				: snapshot.openOverlays.has('events')
+					? 'events'
+					: null,
 			activeMapView: options.getActiveMapView(),
 			hasGame: options.getHasGame(),
 			mode: options.getMode()

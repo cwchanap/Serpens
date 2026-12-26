@@ -1,12 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getOccupiedIndustryTileIds } from '../lib/game/industryFootprint';
-import {
-	buildIndustrialBuilding,
-	getIndustrialPlacementBlockReason
-} from '../lib/game/industryPlacement';
 import { simulateDay } from '../lib/game/simulateDay';
 import { createNewGame } from '../lib/game/state';
-import type { GameState, IndustrialBuildingTypeId } from '../lib/game/types';
+import type { GameState } from '../lib/game/types';
 import { LANGUAGE_PREFERENCE_STORAGE_KEY } from '../lib/i18n/locales';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
@@ -17,6 +13,7 @@ import {
 } from '../lib/persistence/saveCodec';
 import {
 	activeMapCanvas,
+	buildOnFirstValidTile,
 	followAlert,
 	openBuildMenu,
 	openMenu,
@@ -56,15 +53,6 @@ async function resumeSandboxSave(page: Page, game: GameState): Promise<void> {
 	// Loading a save starts paused, so the state stays put while we look.
 	await resumeAutoSave(page, 'escape');
 	await expect(savesDialog(page)).toHaveCount(0);
-}
-
-function buildOnFirstValidTile(game: GameState, buildingTypeId: IndustrialBuildingTypeId) {
-	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId)!;
-	const tile = city.tiles.find(
-		(candidate) => getIndustrialPlacementBlockReason(game, candidate.id, buildingTypeId) === null
-	);
-	if (!tile) throw new Error(`No valid tile for ${buildingTypeId}`);
-	return buildIndustrialBuilding(game, { tileId: tile.id, buildingTypeId });
 }
 
 test('a rail-less water chain raises a rail alert that starts routing from the stranded building', async ({

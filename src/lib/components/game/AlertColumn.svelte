@@ -1,16 +1,14 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
 	import type {
-		AlertColumnEntry,
 		AlertEffectsPicture,
 		AlertPicture,
 		AlertPictureArt,
 		AlertReadModel
 	} from '$lib/game/alertReadModel';
-	import type { GameAlert, GameAlertKind } from '$lib/game/alerts';
+	import { ALERT_KIND_TABLE, type GameAlert } from '$lib/game/alerts';
 	import type { I18nBundle } from '$lib/i18n';
 	import { tick } from 'svelte';
-	import type { Attachment } from 'svelte/attachments';
 	import { on } from 'svelte/events';
 	import HudIcon from './HudIcon.svelte';
 	import StaffPortrait from './StaffPortrait.svelte';
@@ -24,106 +22,49 @@
 
 	let { i18n, model, onSelectAlert, onOpenEvents }: Props = $props();
 
-	// One registry per list level keeps only one disclosure open at that level
-	// across pointer and keyboard activation. Top-level: visible groups and +N.
-	// Hidden rows: nested groups inside the +N list.
-	class DisclosureGroup {
-		active: ListDisclosure | null = null;
+	let column: HTMLElement;
+	let primary = $state<HTMLButtonElement | null>(null);
+	let nested = $state<HTMLButtonElement | null>(null);
 
-		activate(disclosure: ListDisclosure): void {
-			const previous = this.active;
-			if (previous !== null && previous !== disclosure) previous.close();
-			this.active = disclosure;
-		}
-
-		deactivate(disclosure: ListDisclosure): void {
-			if (this.active === disclosure) this.active = null;
-		}
+	function closeLists() {
+		nested = null;
+		primary = null;
 	}
 
-	// One instance is created per keyed model entry (visible picture, +N entry,
-	// hidden picture row). When that entry leaves its list, the instance and its
-	// open state go with it, so stale lists cannot reopen on a later return.
-	class ListDisclosure {
-		open = $state(false);
-		trigger: HTMLElement | null = null;
-		readonly group: DisclosureGroup;
-
-		constructor(group: DisclosureGroup) {
-			this.group = group;
-		}
-
-		readonly dismissOnOutsidePointer: Attachment<HTMLElement> = (node) => {
-			return on(window, 'pointerdown', (event) => {
-				if (this.open && !node.contains(event.target as Node)) {
-					this.close();
-				}
-			});
+	// Keyed buttons survive live updates. Forget a trigger when its picture
+	// leaves this level, even if the same picture appears again later.
+	function clearOnRemove(button: HTMLButtonElement) {
+		return () => {
+			if (button === primary) closeLists();
+			if (button === nested) nested = null;
 		};
-
-		toggle(): void {
-			if (this.open) this.close();
-			else this.show();
-		}
-
-		show(): void {
-			this.group.activate(this);
-			this.open = true;
-		}
-
-		close(): void {
-			this.open = false;
-			this.group.deactivate(this);
-		}
 	}
 
-	const primaryDisclosures = new DisclosureGroup();
-	const hiddenDisclosures = new DisclosureGroup();
-
-	const closeListOnEscape: Attachment<HTMLElement> = () =>
-		on(
-			window,
-			'keydown',
-			(event) => {
-				if (event.key !== 'Escape' || event.defaultPrevented) return;
-				const active = hiddenDisclosures.active ?? primaryDisclosures.active;
-				if (!active) return;
-				// Consume the key so closing an alert list never falls through to
-				// the page's menu fallback.
-				event.preventDefault();
-				event.stopImmediatePropagation();
-				const trigger = active.trigger;
-				active.close();
-				void tick().then(() => {
-					if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-				});
-			},
-			{ capture: true }
-		);
-
-	function entryKey(entry: AlertColumnEntry): string {
-		switch (entry.type) {
-			case 'picture':
-				return `picture:${entry.picture.id}`;
-			case 'more':
-				return 'more';
-			case 'effects':
-				return 'effects';
-		}
+	function dismissOutside(event: Event) {
+		if (primary && !column.contains(event.target as Node)) closeLists();
 	}
 
-	function alertTone(kind: GameAlertKind): 'danger' | 'warning' | 'info' {
-		switch (kind) {
-			case 'lowCashRunway':
-			case 'upcomingLoanPayment':
-			case 'covenantRisk':
-				return 'info';
-			case 'decision':
-			case 'event-modifier':
-				return 'warning';
-			default:
-				return 'danger';
-		}
+	async function back() {
+		const trigger = nested ?? primary;
+		if (nested) nested = null;
+		else primary = null;
+		await tick();
+		trigger?.focus({ preventScroll: true });
+	}
+
+	function handleEscape(node: HTMLElement) {
+		return on(node, 'keydown', (event) => {
+			if (event.key !== 'Escape' || event.defaultPrevented || !primary) return;
+			event.preventDefault();
+			event.stopPropagation();
+			void back();
+		});
+	}
+
+	function toggle(button: HTMLButtonElement) {
+		nested = null;
+		primary = primary === button ? null : button;
+		button.focus({ preventScroll: true });
 	}
 
 	function formatAlertCount(count: number): string {
@@ -166,40 +107,9 @@
 		return null;
 	}
 
-	function selectPicture(picture: AlertPicture, disclosure: ListDisclosure): void {
-		const first = picture.alerts[0];
-		if (!first) return;
-		if (picture.alerts.length === 1) {
-			disclosure.close();
-			onSelectAlert(first);
-			return;
-		}
-		disclosure.toggle();
-	}
-
-	function chooseAlert(alert: GameAlert, closeList: () => void): void {
-		closeList();
+	function chooseAlert(alert: GameAlert) {
+		closeLists();
 		onSelectAlert(alert);
-	}
-
-	function selectHiddenPicture(
-		picture: AlertPicture,
-		disclosure: ListDisclosure,
-		closeMore: () => void
-	): void {
-		const first = picture.alerts[0];
-		if (!first) return;
-		if (picture.alerts.length === 1) {
-			disclosure.close();
-			closeMore();
-			onSelectAlert(first);
-			return;
-		}
-		disclosure.toggle();
-	}
-
-	function openEffects(): void {
-		onOpenEvents();
 	}
 </script>
 
@@ -213,10 +123,15 @@
 	{/if}
 {/snippet}
 
-{#snippet groupList(picture: AlertPicture, closeList: () => void, back: (() => void) | null)}
+{#snippet groupList(picture: AlertPicture, showBack = false)}
 	<div class="alert-list group-list" role="group" aria-label={i18n.t('topBar.alertsList')}>
-		{#if back}
-			<button type="button" class="alert-back" onclick={back}>
+		{#if showBack}
+			<button
+				type="button"
+				class="alert-back"
+				onclick={back}
+				{@attach (node) => node.focus({ preventScroll: true })}
+			>
 				{i18n.t('frame.alerts.back')}
 			</button>
 		{/if}
@@ -226,7 +141,7 @@
 				class="alert-row"
 				aria-label={alertText(alert)}
 				title={alertText(alert)}
-				onclick={() => chooseAlert(alert, closeList)}
+				onclick={() => chooseAlert(alert)}
 			>
 				{alertText(alert)}
 			</button>
@@ -234,127 +149,115 @@
 	</div>
 {/snippet}
 
+<svelte:window onpointerdown={dismissOutside} onfocusin={dismissOutside} />
+
 <aside
 	class="alert-column"
 	aria-label={i18n.t('topBar.alerts')}
 	data-frame-part="alert-column"
-	{@attach closeListOnEscape}
+	bind:this={column}
+	{@attach handleEscape}
 >
 	<p class="alerts-announce" aria-live="polite" role="status">
 		{#if model.alertCount > 0}{formatAlertCount(model.alertCount)}{/if}
 	</p>
 
 	<div class="alert-column-items">
-		{#each model.entries as entry (entryKey(entry))}
-			{#if entry.type === 'picture'}
-				{@const picture = entry.picture}
-				{@const badge = pictureBadge(picture)}
-				{@const disclosure = new ListDisclosure(primaryDisclosures)}
-				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
-					<button
-						type="button"
-						class={['alert-picture', { selected: disclosure.open }]}
-						data-tone={alertTone(picture.kind)}
-						data-picture-id={picture.id}
-						aria-label={pictureLabel(picture)}
-						title={pictureLabel(picture)}
-						aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
-						onclick={(event) => {
-							disclosure.trigger = event.currentTarget;
-							selectPicture(picture, disclosure);
-						}}
-					>
-						<span class="alert-art">{@render pictureArt(picture.art)}</span>
-						{#if badge !== null}
-							<span class="alert-badge" aria-hidden="true">{badge}</span>
-						{/if}
-					</button>
-					{#if disclosure.open}
-						{@render groupList(picture, () => disclosure.close(), null)}
-					{/if}
-				</div>
-			{:else if entry.type === 'more'}
-				{@const moreLabel = i18n.t('frame.alerts.moreLabel', {
-					count: i18n.format.integer(entry.hiddenCount)
-				})}
-				{@const disclosure = new ListDisclosure(primaryDisclosures)}
-				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
-					<button
-						type="button"
-						class="alert-more"
-						aria-label={moreLabel}
-						title={moreLabel}
-						aria-expanded={disclosure.open}
-						onclick={(event) => {
-							disclosure.trigger = event.currentTarget;
-							disclosure.toggle();
-						}}
-					>
-						+{i18n.format.integer(entry.hiddenCount)}
-					</button>
-					{#if disclosure.open}
-						<div
-							class="alert-list hidden-list"
-							role="group"
-							aria-label={i18n.t('frame.alerts.hiddenList')}
-						>
-							<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
-							{#each entry.pictures as picture (picture.id)}
-								{@const badge = pictureBadge(picture)}
-								{@const rowDisclosure = new ListDisclosure(hiddenDisclosures)}
-								<div class="alert-disclosure" {@attach rowDisclosure.dismissOnOutsidePointer}>
-									{#if rowDisclosure.open}
-										{@render groupList(
-											picture,
-											() => {
-												rowDisclosure.close();
-												disclosure.close();
-											},
-											() => rowDisclosure.close()
-										)}
-									{:else}
-										<button
-											type="button"
-											class="alert-list-picture"
-											aria-label={pictureLabel(picture)}
-											title={pictureLabel(picture)}
-											aria-expanded={picture.alerts.length > 1 ? rowDisclosure.open : undefined}
-											onclick={(event) => {
-												rowDisclosure.trigger = event.currentTarget;
-												selectHiddenPicture(picture, rowDisclosure, () => disclosure.close());
-											}}
-										>
-											<span class="list-art">{@render pictureArt(picture.art)}</span>
-											<span class="list-text">{pictureLabel(picture)}</span>
-											{#if badge !== null}
-												<span class="list-badge" aria-hidden="true">{badge}</span>
-											{/if}
-										</button>
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			{:else}
-				{@const picture = entry.picture}
-				{@const badge = effectsBadge(picture)}
+		{#each model.pictures as picture (picture.id)}
+			{@const open = primary?.dataset.pictureId === picture.id}
+			{@const badge = pictureBadge(picture)}
+			{@const grouped = picture.alerts.length > 1}
+			<div class="alert-disclosure">
 				<button
 					type="button"
-					class="alert-picture effects"
-					data-tone="warning"
-					data-picture-id="effects"
-					aria-label={effectsLabel(picture)}
-					title={effectsLabel(picture)}
-					onclick={openEffects}
+					class={['alert-picture', { selected: open }]}
+					data-tone={ALERT_KIND_TABLE[picture.kind].tone}
+					data-picture-id={picture.id}
+					aria-label={pictureLabel(picture)}
+					title={pictureLabel(picture)}
+					aria-expanded={grouped ? open : undefined}
+					{@attach grouped ? clearOnRemove : undefined}
+					onclick={(event) =>
+						grouped ? toggle(event.currentTarget) : chooseAlert(picture.alerts[0])}
 				>
 					<span class="alert-art">{@render pictureArt(picture.art)}</span>
-					{#if badge !== null}
-						<span class="alert-badge" aria-hidden="true">{badge}</span>
-					{/if}
+					{#if badge !== null}<span class="alert-badge" aria-hidden="true">{badge}</span>{/if}
 				</button>
-			{/if}
+				{#if open}{@render groupList(picture)}{/if}
+			</div>
 		{/each}
+		{#if model.hiddenPictures.length}
+			{@const count = i18n.format.integer(model.hiddenPictures.length)}
+			{@const moreLabel = i18n.t('frame.alerts.moreLabel', { count })}
+			{@const open = primary !== null && !primary.dataset.pictureId}
+			<div class="alert-disclosure">
+				<button
+					type="button"
+					class="alert-more"
+					aria-label={moreLabel}
+					title={moreLabel}
+					aria-expanded={open}
+					{@attach clearOnRemove}
+					onclick={(event) => toggle(event.currentTarget)}>+{count}</button
+				>
+				{#if open}
+					<div
+						class="alert-list hidden-list"
+						role="group"
+						aria-label={i18n.t('frame.alerts.hiddenList')}
+					>
+						<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
+						{#each model.hiddenPictures as picture (picture.id)}
+							{@const badge = pictureBadge(picture)}
+							{@const grouped = picture.alerts.length > 1}
+							{@const expanded = nested?.dataset.pictureId === picture.id}
+							<div class="alert-disclosure">
+								<button
+									type="button"
+									class="alert-list-picture"
+									data-picture-id={picture.id}
+									aria-label={pictureLabel(picture)}
+									title={pictureLabel(picture)}
+									aria-expanded={grouped ? expanded : undefined}
+									{@attach grouped ? clearOnRemove : undefined}
+									onclick={(event) => {
+										if (grouped) nested = event.currentTarget;
+										else chooseAlert(picture.alerts[0]);
+									}}
+								>
+									<span class="list-art">{@render pictureArt(picture.art)}</span>
+									<span class="list-text">{pictureLabel(picture)}</span>
+									{#if badge !== null}<span class="list-badge" aria-hidden="true">{badge}</span
+										>{/if}
+								</button>
+								{#if expanded}{@render groupList(picture, true)}{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+		{#if model.effects}
+			{@const picture = model.effects}
+			{@const badge = effectsBadge(picture)}
+			<button
+				type="button"
+				class="alert-picture effects"
+				data-tone="warning"
+				data-picture-id="effects"
+				aria-label={effectsLabel(picture)}
+				title={effectsLabel(picture)}
+				onclick={() => {
+					closeLists();
+					onOpenEvents();
+				}}
+			>
+				<span class="alert-art">{@render pictureArt(picture.art)}</span>
+				{#if badge !== null}
+					<span class="alert-badge" aria-hidden="true">{badge}</span>
+				{/if}
+			</button>
+		{/if}
 	</div>
 </aside>
 
@@ -508,7 +411,7 @@
 		padding: 0;
 		border: 3px solid var(--frame-outline);
 		border-radius: 50%;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
+		background: var(--frame-plate-bg);
 		box-shadow:
 			inset 0 0 0 3px var(--frame-brass),
 			0 8px 12px rgb(0 0 0 / 0.4);
@@ -532,11 +435,8 @@
 		padding: 10px;
 		border: 2px solid var(--frame-outline);
 		border-radius: 14px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.45);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-raised);
 		color: var(--frame-cream);
 		font-family: var(--font-ui);
 	}
@@ -552,6 +452,7 @@
 		pointer-events: none;
 	}
 
+	.alert-list.hidden-list:has(.group-list) .alert-list-picture,
 	.alert-list.hidden-list:has(.group-list) > .alert-list-title,
 	.alert-list.hidden-list:has(.group-list) > .alert-disclosure:not(:has(.group-list)) {
 		display: none;

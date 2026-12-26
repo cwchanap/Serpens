@@ -208,6 +208,7 @@ function mountInspector(overrides: Partial<Record<string, unknown>> = {}): Mount
 		onBuildWarehouse: undefined,
 		onBuildRailFromBuilding: undefined,
 		onPlayClickSfx: vi.fn(),
+		onOpenStoreDetails: retail.open,
 		...overrides
 	};
 	const result = render(MapInspectorHost, props as never);

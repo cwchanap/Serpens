@@ -215,8 +215,6 @@ function mountKeyboardHarness(
 
 	const keyboard = createRouteKeyboard({
 		getOverlaySnapshot: snapshotSpy,
-		getBlocksShortcuts: () => selectOverlayGates(snapshot()).blocksShortcuts,
-		getOpenModalDestination: () => (owners.goals ? 'goals' : owners.events ? 'events' : null),
 		getActiveMapView: () => activeMapView,
 		getHasGame: () => hasGame,
 		getMode: () => mode,
@@ -662,13 +660,5 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.cancelRailStep).not.toHaveBeenCalled();
 		expect(h.spies.unlockAudio).not.toHaveBeenCalled();
 		expect(h.closeOverlayCalls).toEqual([]);
-	});
-
-	it('uses getBlocksShortcuts to avoid reading the overlay snapshot on normal shortcuts', () => {
-		const h = mountKeyboardHarness();
-		h.snapshotSpy.mockClear();
-		h.press('b');
-		expect(h.spies.openBuildMenu).toHaveBeenCalledTimes(1);
-		expect(h.snapshotSpy).not.toHaveBeenCalled();
 	});
 });

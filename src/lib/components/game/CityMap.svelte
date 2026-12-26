@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { MapActivityBatch } from '$lib/game/mapActivityFeedback';
+	import { getMinimumMapHeight } from '$lib/game/mapViewKeepAlive';
 	import type { CityMapSnapshot } from '$lib/game/mapRender';
 	import type { I18nBundle } from '$lib/i18n';
 
@@ -47,10 +48,7 @@
 	// Last applied pause state, non-reactive bookkeeping for the resume transition.
 	let wasPaused: boolean | undefined;
 
-	// The 520px floor keeps short desktop windows stable; the phone layout
-	// insets the canvas between the strip and bar, so the floor must not push
-	// the canvas back under the bar on short phones.
-	const minimumHeight = $derived(containerWidth > 0 && containerWidth <= 600 ? 1 : 520);
+	const minimumHeight = $derived(getMinimumMapHeight(containerWidth));
 
 	onMount(() => {
 		void startPhaser();
@@ -180,10 +178,7 @@
 				// resize settled. Only the desktop 520px height floor is
 				// load-bearing; phone layout uses the inset container height.
 				width: Math.max(container.clientWidth, 1),
-				height: Math.max(
-					container.clientHeight,
-					container.clientWidth > 0 && container.clientWidth <= 600 ? 1 : 520
-				),
+				height: Math.max(container.clientHeight, getMinimumMapHeight(container.clientWidth)),
 				backgroundColor: '#14100A',
 				scene: nextScene,
 				scale: {
@@ -245,12 +240,5 @@
 		font-family: var(--font-body);
 		font-size: 0.86rem;
 		box-shadow: var(--shadow-paper);
-	}
-
-	@media (max-width: 820px) {
-		.map-shell,
-		.map-canvas {
-			min-height: 0;
-		}
 	}
 </style>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildAlertReadModel, MAX_ALERT_PICTURES } from './alertReadModel';
-import { collectGameAlerts, type GameAlert } from './alerts';
+import { buildStockStatusContextsByStore, collectGameAlerts, type GameAlert } from './alerts';
 import * as financeMetrics from './financeMetrics';
 import { createEmptyFinanceState } from './finance';
 import { decisionContextLocationGeneric } from './decisionContext';
@@ -18,6 +18,10 @@ import type {
 	Store,
 	StoreProduct
 } from './types';
+
+function buildModel(game: GameState, alerts: readonly GameAlert[]) {
+	return buildAlertReadModel(game, alerts, buildStockStatusContextsByStore(game));
+}
 
 function product(overrides: Partial<StoreProduct> = {}): StoreProduct {
 	const { ...productOverrides } = overrides;
@@ -260,17 +264,16 @@ describe('alert read model', () => {
 			]
 		});
 		const alerts = collectGameAlerts(game).filter((alert) => alert.kind === 'store-stock');
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 
 		expect(alerts).toHaveLength(2);
 		expect(model.pictures).toHaveLength(1);
 		const picture = model.pictures[0]!;
 		expect(picture.kind).toBe('store-stock');
 		expect(picture.count).toBe(2);
-		expect(picture.subject).toEqual({ kind: 'product', productId: 'snacks' });
+		expect(picture.id).toBe('store-stock:product:snacks');
 		expect(picture.art).toEqual({ kind: 'image', path: '/assets/game/products/snacks.png' });
 		expect(picture.alerts.map((alert) => alert.storeId)).toEqual(['store-1', 'store-2']);
-		expect(picture.badge).toBe('stores');
 		expect(model.badges).toEqual({ money: 0, stores: 2, staff: 0, supply: 0 });
 		expect(model.alertCount).toBe(2);
 	});
@@ -283,19 +286,19 @@ describe('alert read model', () => {
 			]
 		});
 		const alerts = collectGameAlerts(game).filter((alert) => alert.kind === 'store-stock');
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 
 		expect(model.pictures).toHaveLength(2);
-		expect(model.pictures.map((picture) => picture.subject)).toEqual([
-			{ kind: 'product', productId: 'snacks' },
-			{ kind: 'product', productId: 'bottled-water' }
+		expect(model.pictures.map((picture) => picture.id)).toEqual([
+			'store-stock:product:snacks',
+			'store-stock:product:bottled-water'
 		]);
 		expect(model.badges.stores).toBe(2);
 	});
 
 	it('orders pictures by urgency, reserves a slot for effects, and keeps five visible pictures total', () => {
 		const game = richGame();
-		const model = buildAlertReadModel(game, urgencyOrderedAlerts());
+		const model = buildModel(game, urgencyOrderedAlerts());
 		const orderedKinds = [...model.pictures, ...model.hiddenPictures].map(
 			(picture) => picture.kind
 		);
@@ -316,7 +319,6 @@ describe('alert read model', () => {
 			'event-modifier'
 		]);
 		expect(model.pictures).toHaveLength(MAX_ALERT_PICTURES - 1);
-		expect(model.hiddenCount).toBe(9);
 		expect(model.hiddenPictures.map((picture) => picture.kind)).toEqual([
 			'factory-blocked',
 			'store-understaffed',
@@ -328,7 +330,6 @@ describe('alert read model', () => {
 			'manager-exception',
 			'event-modifier'
 		]);
-		expect(model.entries.at(-1)).toMatchObject({ type: 'effects' });
 		expect(model.badges).toEqual({ money: 4, stores: 2, staff: 2, supply: 3 });
 		expect(model.alertCount).toBe(13);
 	});
@@ -356,65 +357,30 @@ describe('alert read model', () => {
 			{ id: 'store-understaffed:store-1', kind: 'store-understaffed', storeId: 'store-1' },
 			{ id: 'upcomingLoanPayment:loan-1', kind: 'upcomingLoanPayment', loanId: 'loan-1' }
 		];
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 
 		expect(model.alertCount).toBe(8);
 		expect(model.pictures).toHaveLength(5);
 		expect(model.hiddenPictures).toHaveLength(2);
-		expect(model.hiddenCount).toBe(2);
-		const more = model.entries.find((entry) => entry.type === 'more');
-		expect(more).toMatchObject({ type: 'more', hiddenCount: 2 });
-		expect(model.entries.map((entry) => entry.type)).toEqual([
-			'picture',
-			'picture',
-			'picture',
-			'picture',
-			'picture',
-			'more'
-		]);
 	});
 
-	it('shows a separate effects picture last while any effect runs, even with no alert', () => {
+	it('shows a separate effects picture while any effect runs, even with no alert', () => {
 		const minorEffectGame = richGame({
 			events: {
 				...createInitialEventRuntime(1),
 				activeModifiers: [modifier({ importance: 'normal', expiresOnDay: 9 })]
 			}
 		});
-		const model = buildAlertReadModel(minorEffectGame, []);
+		const model = buildModel(minorEffectGame, []);
 
 		expect(model.pictures).toEqual([]);
 		expect(model.effects).toMatchObject({
-			id: 'effects',
 			activeCount: 1,
-			daysLeft: 4,
-			alerts: []
+			daysLeft: 4
 		});
-		expect(model.entries).toEqual([{ type: 'effects', picture: model.effects }]);
 
 		const noEffectGame = richGame({ events: createInitialEventRuntime(1) });
-		expect(buildAlertReadModel(noEffectGame, []).effects).toBeNull();
-	});
-
-	it('keeps the effects picture last after the "+N" entry and counts displaced ordinary pictures', () => {
-		const game = richGame();
-		const model = buildAlertReadModel(game, urgencyOrderedAlerts());
-
-		expect(model.entries.map((entry) => entry.type)).toEqual([
-			'picture',
-			'picture',
-			'picture',
-			'picture',
-			'more',
-			'effects'
-		]);
-		expect(model.hiddenCount).toBe(9);
-		expect(model.hiddenCount).toBe(model.hiddenPictures.length);
-		const more = model.entries.find((entry) => entry.type === 'more');
-		expect(more).toMatchObject({ type: 'more', hiddenCount: 9 });
-		expect(model.effects?.alerts.map((alert) => alert.id)).toEqual([
-			'event-modifier:event-modifier-1'
-		]);
+		expect(buildModel(noEffectGame, []).effects).toBeNull();
 	});
 
 	it('shows four ordinary pictures plus effects when exactly five pictures compete for the column', () => {
@@ -431,7 +397,7 @@ describe('alert read model', () => {
 				tileId: 'itile-1'
 			}
 		];
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 
 		expect(model.pictures.map((picture) => picture.kind)).toEqual([
 			'missedLoanPayment',
@@ -440,19 +406,7 @@ describe('alert read model', () => {
 			'store-stock'
 		]);
 		expect(model.hiddenPictures.map((picture) => picture.kind)).toEqual(['factory-blocked']);
-		expect(model.hiddenCount).toBe(1);
 		expect(model.effects).not.toBeNull();
-		expect(model.effects?.alerts).toEqual([]);
-		expect(model.entries.map((entry) => entry.type)).toEqual([
-			'picture',
-			'picture',
-			'picture',
-			'picture',
-			'more',
-			'effects'
-		]);
-		const more = model.entries.find((entry) => entry.type === 'more');
-		expect(more).toMatchObject({ type: 'more', hiddenCount: 1, pictures: model.hiddenPictures });
 		// Four ordinary pictures plus the effects picture stays within the five-picture column.
 		expect(model.pictures.length + (model.effects ? 1 : 0)).toBe(MAX_ALERT_PICTURES);
 	});
@@ -472,7 +426,7 @@ describe('alert read model', () => {
 			}
 		});
 		const alerts = collectGameAlerts(game);
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 		const allPictures = [...model.pictures, ...model.hiddenPictures];
 		const lowCash = allPictures.find((picture) => picture.kind === 'lowCashRunway');
 		const upcoming = allPictures.find((picture) => picture.kind === 'upcomingLoanPayment');
@@ -480,7 +434,7 @@ describe('alert read model', () => {
 		expect(metricsSpy).not.toHaveBeenCalled();
 		expect(snapshotSpy).toHaveBeenCalled();
 		expect(lowCash?.daysLeft).toBe(0);
-		expect(lowCash?.subject).toEqual({ kind: 'bank' });
+		expect(lowCash?.id).toBe('lowCashRunway:bank');
 		expect(lowCash?.art).toEqual({ kind: 'icon', name: 'bank' });
 		expect(upcoming?.daysLeft).toBe(3);
 	});
@@ -504,56 +458,38 @@ describe('alert read model', () => {
 				modifierId: 'event-modifier-1'
 			}
 		];
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 		const byKind = new Map(
 			[...model.pictures, ...model.hiddenPictures].map((picture) => [picture.kind, picture])
 		);
 
-		expect(byKind.get('factory-blocked')?.subject).toEqual({
-			kind: 'building',
-			buildingTypeId: 'flour-mill'
-		});
+		expect(byKind.get('factory-blocked')?.id).toBe('factory-blocked:building:flour-mill');
 		expect(byKind.get('factory-blocked')?.art).toEqual({
 			kind: 'image',
 			path: '/assets/game/industry/buildings/flour-mill.png'
 		});
-		expect(byKind.get('store-understaffed')?.subject).toEqual({
-			kind: 'store-type',
-			archetypeId: 'convenience'
-		});
+		expect(byKind.get('store-understaffed')?.id).toBe('store-understaffed:store-type:convenience');
 		expect(byKind.get('store-understaffed')?.art).toEqual({
 			kind: 'image',
 			path: '/assets/game/shops/anime-storefront.png'
 		});
-		expect(byKind.get('manager-exception')?.subject).toEqual({
-			kind: 'manager',
-			managerId: 'manager-1'
-		});
+		expect(byKind.get('manager-exception')?.id).toBe('manager-exception:manager:manager-1');
 		expect(byKind.get('manager-exception')?.art).toEqual({
 			kind: 'portrait',
 			personId: 'manager-1'
 		});
-		expect(byKind.get('logistics-origin-stock')?.subject).toEqual({
-			kind: 'material',
-			materialId: 'water'
-		});
+		expect(byKind.get('logistics-origin-stock')?.id).toBe('logistics-origin-stock:material:water');
 		expect(byKind.get('logistics-origin-stock')?.art).toEqual({
 			kind: 'image',
 			path: '/assets/game/industry/materials/water.png'
 		});
-		expect(byKind.get('decision')?.subject).toEqual({
-			kind: 'event',
-			eventKey: 'expansion-opportunity'
-		});
+		expect(byKind.get('decision')?.id).toBe('decision:event:expansion-opportunity');
 		expect(byKind.get('decision')?.art).toEqual({
 			kind: 'portrait',
 			personId: 'expansion-opportunity'
 		});
 		expect(byKind.get('decision')?.daysLeft).toBe(3);
-		expect(byKind.get('event-modifier')?.subject).toEqual({
-			kind: 'event',
-			eventKey: 'supplier-terms'
-		});
+		expect(byKind.get('event-modifier')?.id).toBe('event-modifier:event:supplier-terms');
 		expect(byKind.get('event-modifier')?.daysLeft).toBe(4);
 	});
 
@@ -567,9 +503,8 @@ describe('alert read model', () => {
 				tileId: 'itile-x'
 			}
 		];
-		const model = buildAlertReadModel(game, alerts);
+		const model = buildModel(game, alerts);
 
-		expect(model.pictures[0]?.subject).toEqual({ kind: 'unknown' });
 		expect(model.pictures[0]?.art).toEqual({ kind: 'icon', name: 'alert' });
 		expect(model.pictures[0]?.count).toBe(1);
 	});
@@ -584,11 +519,11 @@ describe('alert read model', () => {
 			options: []
 		};
 		const game = richGame({ decisions: [systemDecision] });
-		const model = buildAlertReadModel(game, [
+		const model = buildModel(game, [
 			{ id: 'decision:decision-1', kind: 'decision', decisionId: 'decision-1' }
 		]);
 
-		expect(model.pictures[0]?.subject).toEqual({ kind: 'event', eventKey: 'decision-1' });
+		expect(model.pictures[0]?.id).toBe('decision:event:decision-1');
 		expect(model.pictures[0]?.daysLeft).toBe(4);
 	});
 });

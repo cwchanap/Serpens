@@ -127,10 +127,6 @@ export const GAME_DESTINATION_SHORTCUTS: Readonly<Record<GameShortcutKey, Destin
 		) as Record<GameShortcutKey, DestinationEntry>
 	);
 
-export function getGameDestination(id: GameDestinationId): GameDestination {
-	return GAME_DESTINATION_TABLE[id];
-}
-
 export function getDefaultGameTab(id: GameDestinationId): GameTabId | null {
 	return GAME_DESTINATION_TABLE[id].tabs[0] ?? null;
 }

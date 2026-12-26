@@ -96,17 +96,10 @@ export function createManagementUi(options: ManagementUiOptions) {
 		activeTab = tab;
 	}
 
-	function openDestination(destination: GameDestinationId, tab?: GameTabId | null): void {
-		if (!MANAGED_DESTINATIONS.has(destination)) return;
-		let entry: DestinationEntry;
-		if (destination === 'goals' && tab === undefined) {
-			entry = resolveDestinationEntry('goals', options.getOpenContext());
-		} else if (destination === 'goals') {
-			entry = { destination, tab: tab ?? null };
-		} else {
-			entry = { destination, tab: tab ?? getDefaultGameTab(destination) };
-		}
-		openEntry(entry);
+	function openDestination(destination: GameDestinationId, tab?: GameTabId): void {
+		openEntry(
+			tab ? { destination, tab } : resolveDestinationEntry(destination, options.getOpenContext())
+		);
 	}
 
 	function openLogistics(

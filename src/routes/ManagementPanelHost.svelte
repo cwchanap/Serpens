@@ -3,9 +3,8 @@
 	import DailyResultSummary from '$lib/components/game/DailyResultSummary.svelte';
 	import DecisionQueue from '$lib/components/game/DecisionQueue.svelte';
 	import FinancePanel from '$lib/components/game/FinancePanel.svelte';
-	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
+	import GameDock from '$lib/components/game/GameDock.svelte';
 	import GameModal from '$lib/components/game/GameModal.svelte';
-	import GameTray from '$lib/components/game/GameTray.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
 	import ManagerDelegationPanel from '$lib/components/game/ManagerDelegationPanel.svelte';
 	import PolicyPanel from '$lib/components/game/PolicyPanel.svelte';
@@ -125,17 +124,9 @@
 	$effect(() => {
 		void destination;
 		void tab;
-		const activeShell = document.querySelector<HTMLElement>(
-			'[data-shell="drawer"], [data-shell="tray"], [data-shell="modal"]'
-		);
+		if (document.activeElement && document.activeElement !== document.body) return;
+		const activeShell = document.querySelector<HTMLElement>('[data-shell]');
 		if (!activeShell) return;
-		const active = document.activeElement;
-		if (active instanceof HTMLElement && active !== document.body && activeShell.contains(active)) {
-			return;
-		}
-		if (active instanceof HTMLElement && active !== document.body && active !== activeShell) {
-			return;
-		}
 		const tabButton = tab
 			? activeShell.querySelector<HTMLElement>(`.game-shell-tab[data-tab-id="${tab}"]`)
 			: null;
@@ -504,36 +495,25 @@
 {/snippet}
 
 {#if destination && shell}
-	{#if shell === 'drawer'}
-		<GameDrawer
-			{title}
-			{closeLabel}
-			onClose={() => ui.close()}
-			tabs={shelfTabs}
-			activeTab={tab ?? undefined}
-			tabsLabel={title}
-			onSelectTab={selectTab}
-			{variant}
-		>
-			{@render panelBody()}
-		</GameDrawer>
-	{:else if shell === 'tray'}
-		<GameTray
-			{title}
-			{closeLabel}
-			onClose={() => ui.close()}
-			tabs={shelfTabs}
-			activeTab={tab ?? undefined}
-			tabsLabel={title}
-			onSelectTab={selectTab}
-			{variant}
-		>
-			{@render panelBody()}
-		</GameTray>
-	{:else}
+	{#if shell === 'modal'}
 		<GameModal {title} {closeLabel} onClose={() => ui.close()} {variant}>
 			{@render panelBody()}
 		</GameModal>
+	{:else}
+		{#key shell}
+			<GameDock
+				kind={shell}
+				{title}
+				{closeLabel}
+				onClose={() => ui.close()}
+				tabs={shelfTabs}
+				activeTab={tab ?? undefined}
+				onSelectTab={selectTab}
+				{variant}
+			>
+				{@render panelBody()}
+			</GameDock>
+		{/key}
 	{/if}
 {/if}
 

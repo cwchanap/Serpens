@@ -1,3 +1,4 @@
+import { compareModifiersByExpiry } from './eventModifiers';
 import { hasLoanArrears, isOutstandingLoan } from './finance';
 import { getAlertFinanceSnapshot } from './financeMetrics';
 import { getIndustrialLinkIssues, type IndustrialLinkIssue } from './industryLinks';
@@ -101,6 +102,8 @@ export type AlertLead =
 
 export interface AlertKindRow {
 	urgency: number;
+	/** Ring and badge color of the alert picture. */
+	tone: 'danger' | 'warning' | 'info';
 	/** Default place this kind leads to. */
 	lead: AlertLead;
 	/** Bar badge this kind counts toward, or null. */
@@ -110,95 +113,102 @@ export interface AlertKindRow {
 }
 
 /**
- * Exhaustive alert kind table (HPA-778): urgency, destination and bar badge.
+ * Exhaustive alert kind table (HPA-778): urgency, tone, destination and bar badge.
  * Adding a `GameAlertKind` without a row fails the type check.
  */
 export const ALERT_KIND_TABLE: Readonly<Record<GameAlertKind, AlertKindRow>> = Object.freeze({
 	missedLoanPayment: {
 		urgency: 1,
+		tone: 'danger',
 		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
 		badge: 'money'
 	},
 	lowCashRunway: {
 		urgency: 2,
+		tone: 'info',
 		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
 		badge: 'money'
 	},
 	decision: {
 		urgency: 3,
+		tone: 'warning',
 		lead: { kind: 'destination', destination: 'events', tab: null },
 		badge: null
 	},
 	'store-stock': {
 		urgency: 4,
+		tone: 'danger',
 		lead: { kind: 'store' },
 		badge: 'stores'
 	},
 	'factory-blocked': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: null },
 		badge: 'supply'
 	},
 	'industry-warehouse-missing': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: 'warehouse' },
 		badge: 'supply'
 	},
 	'industry-rail-disconnected': {
 		urgency: 5,
+		tone: 'danger',
 		lead: { kind: 'building', preferredFix: 'rail' },
 		badge: 'supply'
 	},
 	'store-understaffed': {
 		urgency: 6,
+		tone: 'danger',
 		lead: { kind: 'destination', destination: 'staff', tab: 'staff' },
 		badge: 'staff'
 	},
 	upcomingLoanPayment: {
 		urgency: 7,
+		tone: 'info',
 		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
 		badge: 'money'
 	},
 	covenantRisk: {
 		urgency: 7,
+		tone: 'info',
 		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
 		badge: 'money'
 	},
 	'logistics-origin-stock': {
 		urgency: 8,
+		tone: 'danger',
 		lead: { kind: 'route' },
 		badge: 'supply'
 	},
 	'logistics-route-capacity': {
 		urgency: 8,
+		tone: 'danger',
 		lead: { kind: 'route' },
 		badge: 'supply'
 	},
 	'store-stock-risk': {
 		urgency: 9,
+		tone: 'danger',
 		lead: { kind: 'store' },
 		badge: 'stores'
 	},
 	'manager-exception': {
 		urgency: 10,
+		tone: 'danger',
 		lead: { kind: 'destination', destination: 'staff', tab: 'staff' },
 		badge: 'staff'
 	},
 	'event-modifier': {
 		urgency: 11,
+		tone: 'warning',
 		lead: { kind: 'destination', destination: 'events', tab: null },
 		badge: null,
 		routeOverride: { lead: { kind: 'route' }, badge: 'supply' }
 	}
 });
-
-export function getAlertKindRow(kind: GameAlertKind): AlertKindRow {
-	return ALERT_KIND_TABLE[kind];
-}
-
-export function getAlertUrgency(kind: GameAlertKind): number {
-	return ALERT_KIND_TABLE[kind].urgency;
-}
 
 export function resolveAlertLead(alert: GameAlert): AlertLead {
 	const row = ALERT_KIND_TABLE[alert.kind];
@@ -512,11 +522,7 @@ export function collectGameAlerts(
 
 	const importantModifiers = game.events.activeModifiers
 		.filter((modifier) => modifier.importance === 'important')
-		.sort(
-			(left, right) =>
-				left.expiresOnDay - right.expiresOnDay ||
-				(left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
-		);
+		.sort(compareModifiersByExpiry);
 	for (const modifier of importantModifiers) {
 		if (modifier.target.kind === 'recurring-route') {
 			// Route modifiers surface through the existing event-modifier alert,

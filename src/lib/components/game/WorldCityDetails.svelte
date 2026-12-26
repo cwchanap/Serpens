@@ -6,14 +6,14 @@
 	import { localizeWorldCityStatus } from '$lib/i18n/gameCopy';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { RouteOperationalSummary } from '$lib/game/logisticsReadModels';
-	import type { ProductId, TransferOrder } from '$lib/game/types';
+	import type { ProductId, TransferOrder, WorldCityId } from '$lib/game/types';
 	import type { WorldCityStatus } from '$lib/game/world';
 
 	interface Props {
 		status: WorldCityStatus;
 		i18n: I18nBundle;
-		onOpenCity: (cityId: string) => void;
-		onFinanceCity: (cityId: string) => void;
+		onOpenCity: (cityId: WorldCityId) => void;
+		onFinanceCity: (cityId: WorldCityId) => void;
 		canOpenWorldCity?: boolean;
 		canFinanceWorldCity?: boolean;
 		allowedCityIds?: readonly string[];

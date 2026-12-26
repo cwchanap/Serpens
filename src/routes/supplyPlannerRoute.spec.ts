@@ -226,49 +226,7 @@ describe('deriveSupplyPlannerResult', () => {
 		expect(deriveSupplyPlannerResult(input)).toBeNull();
 	});
 
-	it('delegates to buildSupplyPlan with a snapshot of the game', () => {
-		const game = baseGame();
-		const buildPlan = vi.fn(
-			() => ({ status: 'empty', reason: 'no-supported-products' }) as SupplyPlannerResult
-		);
-		const snapshotGame = vi.fn((g: GameState) => structuredClone(g));
-		const input: SupplyPlannerDerivationInput = {
-			isOpen: true,
-			game,
-			retailCityId: 'harbor-city',
-			productId: 'bottled-water',
-			availability
-		};
-		deriveSupplyPlannerResult({ ...input, snapshotGame }, buildPlan);
-		expect(snapshotGame).toHaveBeenCalledWith(game);
-		expect(buildPlan).toHaveBeenCalledWith(
-			snapshotGame.mock.results[0]!.value,
-			{ retailCityId: 'harbor-city', productId: 'bottled-water' },
-			availability
-		);
-	});
-
-	it('accepts the page snapshot callback in the input before building a plan', () => {
-		const game = baseGame();
-		const snapshot = { ...game, cash: 17_000 };
-		const input: SupplyPlannerDerivationInput = {
-			isOpen: true,
-			game,
-			retailCityId: 'harbor-city',
-			productId: 'bottled-water',
-			availability,
-			snapshotGame: () => snapshot
-		};
-		const buildPlan = vi.fn(() => readyResult());
-		deriveSupplyPlannerResult(input, buildPlan);
-		expect(buildPlan).toHaveBeenCalledWith(
-			snapshot,
-			{ retailCityId: 'harbor-city', productId: 'bottled-water' },
-			availability
-		);
-	});
-
-	it('does not read planner inputs or snapshot/build when the overlay is closed', () => {
+	it('does not read planner inputs or build when the overlay is closed', () => {
 		const forbiddenRead = () => {
 			throw new Error('closed planner read');
 		};
@@ -285,13 +243,12 @@ describe('deriveSupplyPlannerResult', () => {
 			},
 			get availability() {
 				return forbiddenRead();
-			},
-			snapshotGame: forbiddenRead
+			}
 		};
 		expect(deriveSupplyPlannerResult(input, forbiddenRead)).toBeNull();
 	});
 
-	it('uses the identity snapshot when no snapshot function is supplied', () => {
+	it('delegates to buildSupplyPlan with the live game', () => {
 		const game = baseGame();
 		const buildPlan = vi.fn(
 			() => ({ status: 'empty', reason: 'no-supported-products' }) as SupplyPlannerResult

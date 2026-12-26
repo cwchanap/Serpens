@@ -32,7 +32,7 @@ export interface ShortcutContext {
 	/** A modal surface is open — blocks every shortcut except its own letter. */
 	hasBlockingOverlay: boolean;
 	/** The open modal destination when it toggles with its own letter (goals/events). */
-	openModalDestination: GameDestinationId | null;
+	openModalDestination: 'goals' | 'events' | null;
 	activeMapView: MapViewId;
 	hasGame: boolean;
 	mode: DestinationOpenContext['mode'];
@@ -60,10 +60,8 @@ export function resolveShortcutAction(context: ShortcutContext): ShortcutAction 
 	// A modal blocks every shortcut except its own letter, which closes it
 	// again outside text fields (O then O, C then C, as ? does for shortcuts).
 	if (context.hasBlockingOverlay) {
-		const modal = context.openModalDestination;
-		if (modal !== 'goals' && modal !== 'events') return null;
 		const entry = resolveDestinationShortcut(context.key, openContext);
-		if (!entry || entry.destination !== modal || entry.tab !== null) return null;
+		if (!entry || entry.destination !== context.openModalDestination) return null;
 		return { type: 'toggle-destination', destination: entry.destination, tab: entry.tab };
 	}
 

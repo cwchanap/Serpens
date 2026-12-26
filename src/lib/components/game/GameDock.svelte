@@ -1,27 +1,28 @@
 <script lang="ts">
+	import type { GameShellKind } from '$lib/game/navigation';
 	import type { Snippet } from 'svelte';
 	import GameShellTabs from './GameShellTabs.svelte';
 	import { focusNonModalShell, type GameShellTab, type GameShellVariant } from './gameShell';
 
 	interface Props {
+		kind: Exclude<GameShellKind, 'modal'>;
 		title: string;
 		closeLabel: string;
 		onClose: () => void;
 		tabs?: readonly GameShellTab[];
 		activeTab?: string;
-		tabsLabel?: string;
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
 		children: Snippet;
 	}
 
 	let {
+		kind,
 		title,
 		closeLabel,
 		onClose,
 		tabs = [],
 		activeTab,
-		tabsLabel,
 		onSelectTab = () => {},
 		variant = 'normal',
 		children
@@ -31,15 +32,15 @@
 </script>
 
 <div
-	class={['game-drawer', { wide: variant === 'wide' }]}
+	class={['game-dock', kind, { wide: variant === 'wide' }]}
 	role="dialog"
 	aria-labelledby={`${titleId}-title`}
-	data-shell="drawer"
+	data-shell={kind}
 	data-variant={variant}
 	tabindex="-1"
 	{@attach focusNonModalShell}
 >
-	<header class="game-drawer-header">
+	<header class="game-dock-header">
 		<h2 id={`${titleId}-title`}>{title}</h2>
 		<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
 			<svg aria-hidden="true" viewBox="0 0 24 24">
@@ -47,46 +48,66 @@
 			</svg>
 		</button>
 	</header>
-	{#if tabs.length > 1}
-		<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
-	{/if}
-	<div class="game-drawer-body">
+	<GameShellTabs {tabs} {activeTab} label={title} onSelect={onSelectTab} />
+	<div class="game-dock-body">
 		{@render children()}
 	</div>
 </div>
 
 <style>
-	.game-drawer {
+	.game-dock {
 		position: fixed;
-		top: var(--frame-edge-top);
-		right: var(--frame-edge-right);
 		bottom: var(--frame-float-bottom);
 		z-index: 40;
 		display: flex;
 		flex-direction: column;
 		gap: 0.7rem;
-		width: var(--frame-drawer-width);
-		max-width: calc(100vw - var(--frame-edge-left) - var(--frame-edge-right));
-		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 		padding: 1rem 1.1rem 1.1rem;
 		border: 2px solid var(--frame-outline);
 		border-radius: 16px;
-		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
-		box-shadow:
-			inset 0 0 0 2px var(--frame-brass),
-			0 5px 0 var(--frame-outline),
-			0 12px 22px rgb(0 0 0 / 0.45);
+		background: var(--frame-plate-bg);
+		box-shadow: var(--frame-plate-shadow-raised);
 		color: var(--frame-cream);
 		box-sizing: border-box;
 		font-family: var(--font-ui);
 		container: shell / inline-size;
 	}
 
-	.game-drawer.wide {
-		width: min(60vw, 60rem);
+	@media (width > 600px) {
+		.drawer {
+			top: var(--frame-edge-top);
+			right: var(--frame-edge-right);
+			width: var(--frame-drawer-width);
+			max-width: calc(100vw - var(--frame-edge-left) - var(--frame-edge-right));
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+		}
+		.drawer.wide {
+			width: var(--frame-drawer-wide-width);
+		}
+		.tray {
+			left: 50%;
+			transform: translateX(-50%);
+			width: min(56rem, calc(100vw - 2 * var(--frame-edge-left)));
+			max-width: calc(100vw - 2 * var(--frame-edge-right));
+			max-height: min(
+				56dvh,
+				calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 2 * var(--frame-gap))
+			);
+		}
+		.tray.wide {
+			left: var(--frame-edge-left);
+			right: var(--frame-edge-right);
+			width: auto;
+			max-width: none;
+			transform: none;
+		}
 	}
 
-	.game-drawer-header {
+	.tray .game-dock-header h2 {
+		font-size: 1.5rem;
+	}
+
+	.game-dock-header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -94,7 +115,7 @@
 		padding-right: 0.9rem;
 	}
 
-	.game-drawer-header h2 {
+	.game-dock-header h2 {
 		margin: 0;
 		font-family: var(--font-display);
 		font-size: 1.6rem;
@@ -128,7 +149,7 @@
 		stroke-linecap: round;
 	}
 
-	.game-drawer-body {
+	.game-dock-body {
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
@@ -136,22 +157,30 @@
 	}
 
 	@media (max-width: 600px) {
-		.game-drawer,
-		.game-drawer.wide {
-			top: auto;
+		.game-dock {
+			/* Keep the recovery row reachable even when the translated hint wraps. */
+			--bottom: calc(var(--frame-float-bottom) + var(--retry-height, 0px));
+			--available: calc(100dvh - var(--frame-edge-top) - var(--bottom) - 4rem);
 			left: 0;
 			right: 0;
-			/* Rise above the bar and time cluster so the frame controls stay
-			   reachable, leaving the top of the map visible below the strip. */
-			bottom: var(--frame-float-bottom);
-			width: auto;
-			max-width: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 4rem);
+			bottom: var(--bottom);
+			max-height: var(--available);
+			border-radius: 16px 16px 0 0;
+		}
+
+		.tray {
+			max-height: min(56dvh, var(--available));
+		}
+		.tray .game-shell-close {
+			top: 0.4rem;
+		}
+
+		.drawer {
 			padding-top: 1.35rem;
 			border-radius: 22px 22px 0 0;
 		}
 
-		.game-drawer::before {
+		.drawer::before {
 			content: '';
 			position: absolute;
 			top: 9px;
@@ -164,7 +193,7 @@
 			background: #8d6a43;
 		}
 
-		.game-drawer-header {
+		.game-dock-header {
 			padding-right: 2.6rem;
 		}
 
