@@ -301,6 +301,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	await expectRetailMapReady(page);
 	await expect(resumeButton(page)).toBeEnabled();
 	await expect(dayReadout(page)).toHaveText(String(saved.day));
+	await expect(statusBar(page).getByLabel(`Day ${saved.day}`, { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: /^upgrade —/i })).toBeVisible();
 	for (const view of ['retail', 'industry'] as const) {
 		await switchMap(page, view);
@@ -485,6 +486,7 @@ async function expectRestoredGameUi(
 	// state-changing helper runs keeps a running clock from being hidden.
 	await expect(resumeButton(page)).toBeEnabled();
 	await expect(dayReadout(page)).toHaveText(String(input.day));
+	await expect(statusBar(page).getByLabel(`Day ${input.day}`, { exact: true })).toBeVisible();
 	await expect(cashReadout(page)).toHaveText(`$${input.cash.toLocaleString('en-US')}`);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.storeCount));
 	if (input.stock && input.storeTile) {
