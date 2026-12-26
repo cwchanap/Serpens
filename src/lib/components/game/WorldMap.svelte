@@ -391,6 +391,14 @@
 		line-height: 1.35;
 	}
 
+	/* Inside the page's positioned map surface the world map fills the phone
+	   inset instead of keeping the standalone 34rem floor. */
+	@media (max-width: 600px) {
+		:global(.map-surface) .world-map {
+			min-height: 0;
+		}
+	}
+
 	@media (max-width: 820px) {
 		.world-map {
 			min-height: 34rem;

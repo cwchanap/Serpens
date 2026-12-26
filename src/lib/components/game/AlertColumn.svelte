@@ -50,6 +50,7 @@
 	// open state go with it, so stale lists cannot reopen on a later return.
 	class ListDisclosure {
 		open = $state(false);
+		trigger: HTMLElement | null = null;
 		readonly group: DisclosureGroup;
 		readonly alertCount: (() => number) | null;
 		node: HTMLElement | null = null;
@@ -176,7 +177,6 @@
 
 	function alertTone(kind: GameAlertKind): 'danger' | 'warning' | 'info' {
 		switch (kind) {
-			case 'missedLoanPayment':
 			case 'lowCashRunway':
 				return 'danger';
 			case 'upcomingLoanPayment':
@@ -343,7 +343,10 @@
 						aria-label={pictureLabel(picture)}
 						title={pictureLabel(picture)}
 						aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
-						onclick={() => selectPicture(picture, disclosure)}
+						onclick={(event) => {
+							disclosure.trigger = event.currentTarget;
+							selectPicture(picture, disclosure);
+						}}
 					>
 						<span class="alert-art">{@render pictureArt(picture.art)}</span>
 						{#if badge !== null}
@@ -366,7 +369,10 @@
 						aria-label={moreLabel}
 						title={moreLabel}
 						aria-expanded={disclosure.open}
-						onclick={() => disclosure.toggle()}
+						onclick={(event) => {
+							disclosure.trigger = event.currentTarget;
+							disclosure.toggle();
+						}}
 					>
 						+{i18n.format.integer(entry.hiddenCount)}
 					</button>
@@ -742,10 +748,7 @@
 
 	@media (max-width: 600px) {
 		.alert-column {
-			left: 14px;
 			gap: 12px;
-			width: 54px;
-			min-height: 54px;
 		}
 
 		.alert-column-items {

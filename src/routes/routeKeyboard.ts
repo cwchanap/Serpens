@@ -96,12 +96,15 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 					options.closeOverlay(resolution.overlay);
 					break;
 				case 'cancel-placement':
+					event.stopImmediatePropagation();
 					options.cancelConstruction();
 					break;
 				case 'clear-selection':
+					event.stopImmediatePropagation();
 					options.clearSelection(resolution.kind);
 					break;
 				case 'open-game-menu':
+					event.stopImmediatePropagation();
 					options.openGameMenu();
 					break;
 				case 'external-owned':

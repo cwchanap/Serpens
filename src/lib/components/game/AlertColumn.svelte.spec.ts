@@ -440,8 +440,8 @@ describe('AlertColumn', () => {
 		]);
 		render(AlertColumn, baseProps({ model }));
 
-		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
-		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alert pictures' });
 		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
 		await expect.element(page.getByRole('button', { name: 'Hidden group second' })).toBeVisible();
 
@@ -511,10 +511,10 @@ describe('AlertColumn', () => {
 		);
 		render(AlertColumn, baseProps({ model, onSelectAlert }));
 
-		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
 		await expect.element(more).toHaveTextContent('+2');
 		await more.click();
-		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		const hiddenList = page.getByRole('group', { name: 'Hidden alert pictures' });
 		await expect.element(hiddenList).toBeVisible();
 		await expect
 			.element(hiddenList.getByRole('button', { name: 'Hidden single alert' }))
@@ -527,7 +527,9 @@ describe('AlertColumn', () => {
 		await expect.element(hiddenList).not.toBeInTheDocument();
 
 		await more.click();
-		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		const hiddenGroup = hiddenList.getByRole('button', { name: 'Hidden group first (2)' });
+		await expect.element(hiddenGroup).toHaveAttribute('aria-expanded', 'false');
+		await hiddenGroup.click();
 		const groupList = page.getByRole('group', { name: 'Alerts list' });
 		await expect.element(groupList).toBeVisible();
 		const back = groupList.getByRole('button', { name: 'Back' });
@@ -550,8 +552,8 @@ describe('AlertColumn', () => {
 		]);
 		render(AlertColumn, baseProps({ model }));
 
-		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
-		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alert pictures' });
 		const row = hiddenList.getByRole('button', { name: 'Hidden group first (2)' });
 		(await row.element()).focus();
 		await userEvent.keyboard('{Enter}');
@@ -573,7 +575,7 @@ describe('AlertColumn', () => {
 			AlertColumn,
 			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
 		);
-		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
+		await page.getByRole('button', { name: 'Show 1 hidden alert pictures' }).click();
 		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
 		const rowElement = row.element() as HTMLButtonElement;
 		const outside = document.createElement('button');
@@ -631,7 +633,7 @@ describe('AlertColumn', () => {
 			AlertColumn,
 			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
 		);
-		const more = page.getByRole('button', { name: 'Show 1 hidden alerts' });
+		const more = page.getByRole('button', { name: 'Show 1 hidden alert pictures' });
 		await more.click();
 		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
 		await row.click();
@@ -680,7 +682,7 @@ describe('AlertColumn', () => {
 
 		await page.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
 		await page.getByRole('button', { name: 'Store 2 low on water' }).click();
-		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
 		await more.click();
 		await page.getByRole('button', { name: 'Hidden single' }).click();
 		await more.click();
@@ -689,8 +691,8 @@ describe('AlertColumn', () => {
 
 		expect(focused).toEqual([
 			'Store 1 low on water (2)',
-			'Show 2 hidden alerts',
-			'Show 2 hidden alerts'
+			'Show 2 hidden alert pictures',
+			'Show 2 hidden alert pictures'
 		]);
 	});
 
@@ -790,9 +792,9 @@ describe('AlertColumn', () => {
 		);
 		const view = render(AlertColumn, baseProps({ model: withMore }));
 
-		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
 		await more.click();
-		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		const hiddenList = page.getByRole('group', { name: 'Hidden alert pictures' });
 		await expect.element(hiddenList).toBeVisible();
 		await hiddenList.getByRole('button', { name: 'Hidden group first (2)' }).click();
 		const groupList = page.getByRole('group', { name: 'Alerts list' });
@@ -813,7 +815,7 @@ describe('AlertColumn', () => {
 		await expect.element(groupList).not.toBeInTheDocument();
 		await expect.element(hiddenList).toBeVisible();
 		await expect
-			.element(page.getByRole('button', { name: 'Show 1 hidden alerts' }))
+			.element(page.getByRole('button', { name: 'Show 1 hidden alert pictures' }))
 			.toHaveAttribute('aria-expanded', 'true');
 
 		await view.rerender(baseProps({ model: withMore }));
@@ -872,7 +874,7 @@ describe('AlertColumn', () => {
 		await expect.element(groupList).not.toBeInTheDocument();
 		expect(document.querySelector('.alert-back')).toBeNull();
 		await expect
-			.element(page.getByRole('button', { name: 'Show 1 hidden alerts' }))
+			.element(page.getByRole('button', { name: 'Show 1 hidden alert pictures' }))
 			.toHaveAttribute('aria-expanded', 'false');
 
 		// Returning to the visible list does not reopen the stale group list.
@@ -882,9 +884,9 @@ describe('AlertColumn', () => {
 
 		// Hidden -> visible while open also invalidates the hidden group list.
 		await view.rerender(baseProps({ model: hiddenWithOtherModel }));
-		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		const more = page.getByRole('button', { name: 'Show 2 hidden alert pictures' });
 		await more.click();
-		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		const hiddenList = page.getByRole('group', { name: 'Hidden alert pictures' });
 		await expect.element(hiddenList).toBeVisible();
 		await hiddenList.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
 		await expect.element(groupList).toBeVisible();
@@ -903,7 +905,9 @@ describe('AlertColumn', () => {
 		await expect.element(hiddenList).toBeVisible();
 		const movedVisibleButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
 		await expect.element(movedVisibleButton).toHaveAttribute('aria-expanded', 'false');
-		await expect.element(page.getByRole('button', { name: 'Show 1 hidden alerts' })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Show 1 hidden alert pictures' }))
+			.toBeVisible();
 
 		await movedVisibleButton.click();
 		await expect.element(groupList).toBeVisible();
@@ -934,6 +938,64 @@ describe('AlertColumn', () => {
 		await expect.element(page.getByRole('complementary', { name: 'Alerts' })).toBeVisible();
 		expect(document.querySelectorAll('.alert-picture')).toHaveLength(0);
 		expect(document.querySelector('.alerts-announce')?.textContent?.trim()).toBe('');
+	});
+
+	it('marks a missed loan payment as danger urgency', async () => {
+		const missed = alert('missed', {
+			kind: 'missedLoanPayment',
+			message: 'Missed payment',
+			loanId: 'loan-1'
+		});
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'missedLoanPayment:loan-1',
+					kind: 'missedLoanPayment',
+					urgency: 1,
+					alerts: [missed],
+					badge: 'money'
+				})
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		await expect
+			.element(page.getByRole('button', { name: 'Missed payment' }))
+			.toHaveAttribute('data-tone', 'danger');
+	});
+
+	it('closes the open list on Escape without leaking the key and restores trigger focus', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		const trigger = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await trigger.click();
+		const list = page.getByRole('group', { name: 'Alerts list' });
+		await expect.element(list).toBeVisible();
+		(await list.getByRole('button', { name: 'Store 2 low on water' }).element()).focus();
+
+		let leaked = 0;
+		const listener = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') leaked += 1;
+		};
+		window.addEventListener('keydown', listener);
+		try {
+			await userEvent.keyboard('{Escape}');
+		} finally {
+			window.removeEventListener('keydown', listener);
+		}
+
+		await expect.element(list).not.toBeInTheDocument();
+		expect(leaked).toBe(0);
+		expect(document.activeElement).toBe(trigger.element());
 	});
 
 	it('reduces the column and list to the phone form', async () => {

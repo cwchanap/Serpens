@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -149,7 +150,8 @@ function mountInspector(overrides: Partial<Record<string, unknown>> = {}): Mount
 		getFallback: () => fallbackGame,
 		getI18n: () => i18n,
 		getAvailability: () => live.availability,
-		getAllowedWorldCityIds: () => ['harbor-city', 'industry-city'] as readonly WorldCityId[],
+		getAllowedWorldCityIds: () =>
+			['harbor-city', 'industry-city', 'breadbasket-basin'] as readonly WorldCityId[],
 		getWorldSelectionAvailable: () => true,
 		getFocusedLogisticsRouteId: () => null,
 		tryConstructionClick: () => false,
@@ -614,5 +616,58 @@ describe('MapInspectorHost', () => {
 		mounted.holder.game = null;
 		mounted.rerender();
 		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).not.toBeInTheDocument();
+	});
+
+	it('closing the store drawer clears the selection instead of opening the tile card', async () => {
+		const mounted = mountInspector();
+		const store = mounted.holder.game!.stores[0]!;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
+		const detail = page.getByRole('dialog', { name: /Store #\d/i });
+		await expect.element(detail).toBeVisible();
+
+		await page.getByRole('button', { name: /^close store$/i }).click();
+
+		await expect.element(detail).not.toBeInTheDocument();
+		expect(mounted.session.selectedTileId).toBeNull();
+		await expect
+			.element(page.getByRole('dialog', { name: /tile details/i }))
+			.not.toBeInTheDocument();
+	});
+
+	it('renders the selected world city with its latest delivered transfer', async () => {
+		const mounted = mountInspector();
+		mounted.holder.game = {
+			...mounted.holder.game!,
+			logistics: {
+				...mounted.holder.game!.logistics,
+				transferOrders: [
+					{
+						id: 'transfer-7',
+						source: { kind: 'manual' as const },
+						originCityId: 'industry-city' as const,
+						destinationCityId: 'breadbasket-basin' as const,
+						materialId: 'water' as const,
+						quantity: 12,
+						createdOnDay: 5,
+						dispatchedOnDay: 6,
+						arrivalOnDay: 9,
+						transportCost: 24,
+						status: 'delivered' as const
+					}
+				]
+			}
+		};
+		await mounted.rerender();
+		mounted.session.setView('world');
+		await mounted.session.selectWorldCity('breadbasket-basin');
+
+		await expect
+			.element(page.getByRole('region', { name: 'Latest industry-to-industry transfer' }))
+			.toBeVisible();
+		await expect
+			.element(
+				page.getByText('Arrived day 9 · 12 units of Water · Industry City → Breadbasket Basin')
+			)
+			.toBeVisible();
 	});
 });

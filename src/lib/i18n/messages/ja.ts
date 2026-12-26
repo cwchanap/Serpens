@@ -9,7 +9,6 @@ export const ja = {
 		day: '{day}日目',
 		cash: '現金',
 		alerts: '通知',
-		noAlerts: '通知なし',
 		alertCount: {
 			one: '通知 {count} 件',
 			other: '通知 {count} 件'
@@ -34,8 +33,8 @@ export const ja = {
 		},
 		alerts: {
 			groupLabel: '{message}（{count}件）',
-			moreLabel: '非表示の通知 {count} 件を表示',
-			hiddenList: '非表示の通知',
+			moreLabel: '非表示の通知画像 {count} 件を表示',
+			hiddenList: '非表示の通知画像',
 			effectsLabel: '有効な効果：{count}',
 			back: '戻る',
 			daysLeft: {
@@ -52,22 +51,12 @@ export const ja = {
 		menu: 'メニュー',
 		mapView: '地図表示',
 		language: '言語',
-		saves: 'セーブ',
-		views: {
-			retail: '小売',
-			industry: '工業',
-			world: '世界'
-		}
+		saves: 'セーブ'
 	},
 	controlDesk: {
-		group: '操作デスク',
-		build: '建設',
-		management: '管理',
-		shortcuts: 'ショートカット',
 		pause: '一時停止',
 		resume: '再開',
 		simulationSpeed: 'シミュレーション速度',
-		advanceDay: '次の日へ',
 		timeLockedHint: '店舗を開業すると時間が進み始めます。',
 		saveReadPendingHint: '創業前にセーブデータを確認しています…',
 		saveReadFailedHint:
@@ -296,17 +285,12 @@ export const ja = {
 			retail: '小売都市',
 			industry: '工業都市'
 		},
-		selectionPending: '現在のチャレンジ操作が完了するまで都市を変更できません。',
-		selectionUnavailable: 'このチャレンジでは都市を変更できません。',
 		openForCash: '{cash} の資金で開放',
 		latestDeliveryTitle: '最近の工業都市間輸送',
 		latestDeliveryRow: '到着 {day}日目 · {material} {quantity} ユニット · {origin} → {destination}'
 	},
 	savePanel: {
-		dismiss: 'セーブを閉じる',
 		dialog: 'セーブ',
-		eyebrow: 'ゲームデータ',
-		title: 'セーブ',
 		close: '閉じる',
 		autoSection: '自動セーブ',
 		autoSave: '自動セーブ',
@@ -397,7 +381,6 @@ export const ja = {
 			margin: '粗利益率',
 			customers: '来客数',
 			spoilage: '廃棄',
-			latestDailyResult: '直近日次結果',
 			operatingIncome: '営業利益',
 			operatingCashFlow: '営業キャッシュフロー',
 			financingCashFlow: '財務キャッシュフロー',
@@ -417,8 +400,6 @@ export const ja = {
 			productionImports: '生産の外部輸入',
 			warehouseOverflow: '都市在庫の超過',
 			railShipments: '鉄路出荷',
-			sevenDayNet: '7日純益',
-			thirtyDayNet: '30日純益',
 			sevenDayOperatingCashFlow: '7日営業キャッシュフロー',
 			thirtyDayOperatingCashFlow: '30日営業キャッシュフロー'
 		},
@@ -467,7 +448,6 @@ export const ja = {
 		attribution: {
 			title: '都市別の移動',
 			empty: '都市別の移動はありません。',
-			unknownCity: '不明な都市',
 			production: '生産 — {cityName}: {units} 単位',
 			productionUnavailable: '生産の帰属先は不明です: {units} 単位',
 			consumption: '消費 — {cityName}: {units} 単位',
@@ -800,12 +780,9 @@ export const ja = {
 		emptyGraph: '利用できるチェーングラフがありません。'
 	},
 	supplyAdvisor: {
-		dismiss: '供給アドバイザーを閉じる',
 		dialog: '供給アドバイザー',
 		eyebrow: '工業',
 		title: '供給アドバイザー',
-		close: '閉じる',
-		closeLabel: '供給アドバイザーを閉じる',
 		empty: '計画できるものはありません。需要を作るには小売店を建設してください。',
 		category: 'カテゴリ',
 		horizon: '予測期間',
@@ -829,7 +806,6 @@ export const ja = {
 			retailImportPrice: '小売輸入価格',
 			perDay: '{value} / 日',
 			perUnit: '{value} / 個',
-			warehouse: '倉庫使用量 / 容量',
 			logisticsWarehouse: '現在の物流で可視な倉庫在庫',
 			buildings: '建物',
 			installedCapacity: '設置済み能力',
@@ -969,7 +945,6 @@ export const ja = {
 		}
 	},
 	shortcutCheatSheet: {
-		dismiss: 'キーボードショートカットを閉じる',
 		dialog: 'キーボードショートカット',
 		title: 'キーボードショートカット',
 		close: 'ショートカットを閉じる',
@@ -1041,10 +1016,6 @@ export const ja = {
 		mapTitle: {
 			world: '地域ネットワーク'
 		},
-		menu: {
-			management: '管理',
-			managementPanels: '管理パネル'
-		},
 		inspectors: {
 			retailDetails: 'タイル詳細',
 			industryDetails: '工業タイル詳細'
@@ -1054,11 +1025,8 @@ export const ja = {
 			cancel: 'キャンセル'
 		},
 		controlTower: {
-			eyebrow: 'コントロールタワー',
 			close: '閉じる',
-			dismiss: '{panel}を閉じる',
-			closePanel: '{panel}を閉じる',
-			panelStatus: '{panel}の状態'
+			closePanel: '{panel}を閉じる'
 		},
 		save: {
 			errorGeneric: 'セーブに失敗しました',
@@ -1108,7 +1076,6 @@ export const ja = {
 			removeRoute: '航路を削除'
 		},
 		ui: {
-			freight: '運賃',
 			dispatch: '発送',
 			from: '出発',
 			to: '到着',
@@ -1132,16 +1099,12 @@ export const ja = {
 			noRoutes: '定期航路はまだありません。',
 			noInTransit: '現在輸送中の資材はありません。',
 			noTransfers: '輸送履歴はまだありません。',
-			noLatestAttempt: '輸送試行の記録はまだありません。',
-			day: '{day}日目',
 			arrives: '到着 {day}日目',
 			stock: '在庫 {stock}',
 			inTransit: '輸送中 {quantity}',
 			utilization: '稼働率 {value}',
-			latestAttempt: '最新の輸送試行',
 			transferCost: '輸送費',
-			delivered: '納入済み',
-			transported: '輸送量'
+			delivered: '納入済み'
 		},
 		conditions: {
 			'awaiting-dispatch': '輸送待ち',
@@ -1211,7 +1174,7 @@ export const ja = {
 			purchaseCostChanged: '購入価格が変更されました',
 			cashSufficient: '現金で購入可能です — 現金コマンドを使用してください'
 		},
-		decisionAvailability: { available: '利用可能', unavailable: '資金調達を利用できません' },
+		decisionAvailability: { unavailable: '資金調達を利用できません' },
 		financedPurchase: {
 			financeOpening: '開設費を融資する',
 			review: '融資内容を確認',
@@ -1227,10 +1190,7 @@ export const ja = {
 			refinance: '借換え'
 		},
 		activity: {
-			principalBorrowed: '借入元本',
-			principalRepaid: '返済元本',
-			interestPaid: '支払利息',
-			financingCashFlow: '財務キャッシュフロー'
+			principalBorrowed: '借入元本'
 		},
 		ui: {
 			daysShort: '{days}日',
@@ -2081,8 +2041,6 @@ export const ja = {
 		olderVersionConfirmation: '現行版を開始すると、進行中の旧版ランが置き換えられます。',
 		importReplacementConfirmation: '進行中のランを置き換えますか？',
 		startReplacementConfirmation: 'この挑戦を開始すると、進行中のランが置き換えられます。',
-		best: 'ベスト',
-		noBest: 'ランク対象の結果はまだありません',
 		priorVersion: '旧版の結果',
 		dayLimit: '{days}日制限',
 		allowedContent: '都市{cities}、店舗タイプ{stores}、商品{products}',

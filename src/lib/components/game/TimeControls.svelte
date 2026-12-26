@@ -110,7 +110,7 @@
 	.time-controls {
 		position: fixed;
 		right: var(--frame-edge-right);
-		bottom: var(--frame-bar-bottom);
+		bottom: var(--frame-time-bottom);
 		z-index: 30;
 		display: flex;
 		flex-direction: column;
@@ -262,10 +262,10 @@
 		outline-offset: 2px;
 	}
 
-	@media (max-width: 600px) {
+	@media (max-width: 1140px) {
 		.time-controls {
-			right: 10px;
-			bottom: calc(var(--frame-edge-bottom) + 6px);
+			right: var(--frame-edge-right);
+			bottom: var(--frame-time-bottom);
 			flex-direction: row;
 			align-items: center;
 			gap: 0;

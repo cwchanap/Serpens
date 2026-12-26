@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -9,6 +10,17 @@ import { createBrowserSaveRepository } from '$lib/persistence/browserSaveReposit
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import type { SaveSummary } from '$lib/persistence/saveTypes';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('$lib/audio/audioController', () => ({ createGameAudioController: vi.fn() }));

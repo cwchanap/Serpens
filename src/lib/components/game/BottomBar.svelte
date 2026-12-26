@@ -448,10 +448,6 @@
 			gap: 2px;
 		}
 
-		.bar-build {
-			flex: 1.15 1 0;
-		}
-
 		.rail-toggle {
 			flex: 0 0 42px;
 			width: 42px;
@@ -481,6 +477,10 @@
 			height: 20px;
 			padding: 0 4px;
 			font-size: 11px;
+		}
+
+		.bar-build {
+			flex: 1.15 1 0;
 		}
 
 		.bar-notice {

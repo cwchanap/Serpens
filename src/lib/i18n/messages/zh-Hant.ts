@@ -9,7 +9,6 @@ export const zhHant = {
 		day: '第 {day} 天',
 		cash: '現金',
 		alerts: '警示',
-		noAlerts: '沒有警示',
 		alertCount: {
 			one: '{count} 則警示',
 			other: '{count} 則警示'
@@ -34,8 +33,8 @@ export const zhHant = {
 		},
 		alerts: {
 			groupLabel: '{message}（{count}）',
-			moreLabel: '顯示 {count} 則隱藏警示',
-			hiddenList: '隱藏的警示',
+			moreLabel: '顯示 {count} 個隱藏警示圖片',
+			hiddenList: '隱藏的警示圖片',
 			effectsLabel: '生效中的效果：{count}',
 			back: '返回',
 			daysLeft: {
@@ -52,22 +51,12 @@ export const zhHant = {
 		menu: '選單',
 		mapView: '地圖檢視',
 		language: '語言',
-		saves: '存檔',
-		views: {
-			retail: '零售',
-			industry: '工業',
-			world: '世界'
-		}
+		saves: '存檔'
 	},
 	controlDesk: {
-		group: '控制台',
-		build: '建設',
-		management: '管理',
-		shortcuts: '快捷鍵',
 		pause: '暫停',
 		resume: '繼續',
 		simulationSpeed: '模擬速度',
-		advanceDay: '推進一天',
 		timeLockedHint: '開設一家店鋪後時間才會開始流動。',
 		saveReadPendingHint: '創業前正在檢查存檔…',
 		saveReadFailedHint: '創業前必須讀取存檔。請重試，或從「存檔」恢復找到的存檔。',
@@ -294,17 +283,12 @@ export const zhHant = {
 			retail: '零售城市',
 			industry: '工業城市'
 		},
-		selectionPending: '目前的挑戰操作完成前無法切換城市。',
-		selectionUnavailable: '此挑戰無法切換城市。',
 		openForCash: '花費 {cash} 開啟',
 		latestDeliveryTitle: '最近的工業城市間運輸',
 		latestDeliveryRow: '第 {day} 天抵達 · {material} {quantity} 單位 · {origin} → {destination}'
 	},
 	savePanel: {
-		dismiss: '關閉存檔',
 		dialog: '存檔',
-		eyebrow: '遊戲資料',
-		title: '存檔',
 		close: '關閉',
 		autoSection: '自動存檔',
 		autoSave: '自動存檔',
@@ -394,7 +378,6 @@ export const zhHant = {
 			margin: '毛利率',
 			customers: '顧客數',
 			spoilage: '耗損',
-			latestDailyResult: '最新每日結果',
 			operatingIncome: '營業利益',
 			operatingCashFlow: '營業現金流',
 			financingCashFlow: '融資現金流',
@@ -414,8 +397,6 @@ export const zhHant = {
 			productionImports: '生產外部進口',
 			warehouseOverflow: '城市庫存溢出',
 			railShipments: '鐵路出貨',
-			sevenDayNet: '7 日淨利',
-			thirtyDayNet: '30 日淨利',
 			sevenDayOperatingCashFlow: '7 日營業現金流',
 			thirtyDayOperatingCashFlow: '30 日營業現金流'
 		},
@@ -464,7 +445,6 @@ export const zhHant = {
 		attribution: {
 			title: '按城市歸屬的流動',
 			empty: '沒有可用的按城市歸屬流動。',
-			unknownCity: '未知城市',
 			production: '生產 — {cityName}：{units} 單位',
 			productionUnavailable: '生產歸屬無法使用：{units} 單位',
 			consumption: '消耗 — {cityName}：{units} 單位',
@@ -790,12 +770,9 @@ export const zhHant = {
 		emptyGraph: '沒有可用的鏈條圖。'
 	},
 	supplyAdvisor: {
-		dismiss: '關閉供應顧問',
 		dialog: '供應顧問',
 		eyebrow: '工業',
 		title: '供應顧問',
-		close: '關閉',
-		closeLabel: '關閉供應顧問',
 		empty: '沒有可規劃項目。建設零售店以創造需求。',
 		category: '類別',
 		horizon: '預測期間',
@@ -819,7 +796,6 @@ export const zhHant = {
 			retailImportPrice: '零售進口價格',
 			perDay: '{value} / 日',
 			perUnit: '{value} / 單位',
-			warehouse: '倉庫使用量 / 容量',
 			logisticsWarehouse: '目前物流可見的倉庫庫存',
 			buildings: '建築',
 			installedCapacity: '已安裝產能',
@@ -956,7 +932,6 @@ export const zhHant = {
 		}
 	},
 	shortcutCheatSheet: {
-		dismiss: '關閉鍵盤快捷鍵',
 		dialog: '鍵盤快捷鍵',
 		title: '鍵盤快捷鍵',
 		close: '關閉快捷鍵',
@@ -1028,10 +1003,6 @@ export const zhHant = {
 		mapTitle: {
 			world: '區域網絡'
 		},
-		menu: {
-			management: '管理',
-			managementPanels: '管理面板'
-		},
 		inspectors: {
 			retailDetails: '地塊詳情',
 			industryDetails: '工業地塊詳情'
@@ -1041,11 +1012,8 @@ export const zhHant = {
 			cancel: '取消'
 		},
 		controlTower: {
-			eyebrow: '控制中心',
 			close: '關閉',
-			dismiss: '關閉{panel}',
-			closePanel: '關閉{panel}',
-			panelStatus: '{panel}狀態'
+			closePanel: '關閉{panel}'
 		},
 		save: {
 			errorGeneric: '存檔操作失敗',
@@ -1095,7 +1063,6 @@ export const zhHant = {
 			removeRoute: '移除航線'
 		},
 		ui: {
-			freight: '運費',
 			dispatch: '派送',
 			from: '起點',
 			to: '終點',
@@ -1119,16 +1086,12 @@ export const zhHant = {
 			noRoutes: '尚未建立定期航線。',
 			noInTransit: '目前沒有運輸中的材料。',
 			noTransfers: '尚未派出任何運輸。',
-			noLatestAttempt: '尚無運輸嘗試記錄。',
-			day: '第 {day} 天',
 			arrives: '第 {day} 天抵達',
 			stock: '庫存 {stock}',
 			inTransit: '運輸中 {quantity}',
 			utilization: '使用率 {value}',
-			latestAttempt: '最近運輸嘗試',
 			transferCost: '運輸費',
-			delivered: '已交付',
-			transported: '運輸量'
+			delivered: '已交付'
 		},
 		conditions: {
 			'awaiting-dispatch': '等待派出',
@@ -1198,7 +1161,7 @@ export const zhHant = {
 			purchaseCostChanged: '購買成本已變更',
 			cashSufficient: '現金足以支付 — 請使用現金指令'
 		},
-		decisionAvailability: { available: '可用', unavailable: '無法取得融資' },
+		decisionAvailability: { unavailable: '無法取得融資' },
 		financedPurchase: {
 			financeOpening: '融資開設',
 			review: '檢視融資',
@@ -1214,10 +1177,7 @@ export const zhHant = {
 			refinance: '再融資'
 		},
 		activity: {
-			principalBorrowed: '借入本金',
-			principalRepaid: '償還本金',
-			interestPaid: '已付利息',
-			financingCashFlow: '融資現金流'
+			principalBorrowed: '借入本金'
 		},
 		ui: {
 			daysShort: '{days}天',
@@ -2042,8 +2002,6 @@ export const zhHant = {
 		olderVersionConfirmation: '開始目前版本會取代進行中的舊版挑戰。',
 		importReplacementConfirmation: '要取代進行中的挑戰嗎？',
 		startReplacementConfirmation: '開始此挑戰會取代進行中的挑戰。',
-		best: '最佳',
-		noBest: '尚無排名結果',
 		priorVersion: '舊版結果',
 		dayLimit: '{days} 天期限',
 		allowedContent: '{cities} 個城市、{stores} 種商店、{products} 種商品',

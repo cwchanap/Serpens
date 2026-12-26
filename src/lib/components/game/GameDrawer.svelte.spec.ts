@@ -1,7 +1,7 @@
 import '../../../routes/layout.css';
 import '$lib/styles/tokens.css';
 import { createRawSnippet } from 'svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import GameDrawer from './GameDrawer.svelte';
@@ -54,6 +54,13 @@ describe('GameDrawer', () => {
 
 		expect(outside.hasAttribute('inert')).toBe(false);
 		expect(dialog.getAttribute('aria-modal')).toBeNull();
+
+		// Shift+Tab from the first in-drawer control reaches the page control.
+		await nextFrame();
+		const close = page.getByRole('button', { name: 'Close Stores' });
+		close.element().focus();
+		await userEvent.tab({ shift: true });
+		expect(document.activeElement).toBe(outside);
 	});
 
 	it('shows tabs when there is more than one and reports selection', async () => {
@@ -201,6 +208,8 @@ describe('GameDrawer', () => {
 		expect(rect.bottom).toBeCloseTo(844 - 152, 0);
 		expect(rect.top).toBeGreaterThan(0);
 		expect(rect.width).toBeCloseTo(390, 0);
+		// The grabber is visibly lighter than the sheet top (mockup #8d6a43).
+		expect(getComputedStyle(dialog, '::before').backgroundColor).toBe('rgb(141, 106, 67)');
 		await unmount();
 	});
 });

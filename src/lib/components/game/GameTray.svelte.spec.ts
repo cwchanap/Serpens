@@ -1,6 +1,6 @@
 import '$lib/styles/tokens.css';
 import { createRawSnippet } from 'svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import GameTray from './GameTray.svelte';
@@ -46,12 +46,19 @@ describe('GameTray', () => {
 		expect(props.onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it('does not inert or trap the page behind it', () => {
+	it('does not inert or trap the page behind it', async () => {
 		render(GameTray, baseProps());
 		const dialog = page.getByRole('dialog', { name: 'Supply' }).element();
 
 		expect(outside.hasAttribute('inert')).toBe(false);
 		expect(dialog.getAttribute('aria-modal')).toBeNull();
+
+		// Shift+Tab from the first in-tray control reaches the page control.
+		await nextFrame();
+		const close = page.getByRole('button', { name: 'Close Supply' });
+		close.element().focus();
+		await userEvent.tab({ shift: true });
+		expect(document.activeElement).toBe(outside);
 	});
 
 	it('shows tabs when there is more than one and reports selection', async () => {
@@ -109,6 +116,25 @@ describe('GameTray', () => {
 		await unmount();
 	});
 
+	it('clears the compact time row and map at intermediate widths', async () => {
+		await page.viewport(1024, 640);
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		const { unmount } = render(GameTray, {
+			...baseProps({ children: tallContent }),
+			variant: 'wide'
+		});
+		const rect = page.getByRole('dialog', { name: 'Supply' }).element().getBoundingClientRect();
+
+		// bottom = bar-bottom 16 + time-height 140 + gap 20 = 176; the compact
+		// time row starts 174px above the viewport bottom (y=466).
+		expect(rect.bottom).toBeCloseTo(640 - 176, 0);
+		expect(rect.bottom).toBeLessThanOrEqual(640 - 174);
+		expect(rect.top).toBeGreaterThanOrEqual(104 + 20);
+		await unmount();
+	});
+
 	it('spans wider in the wide variant', async () => {
 		await page.viewport(1440, 900);
 		const { unmount } = render(GameTray, baseProps({ variant: 'wide' }));
@@ -121,22 +147,28 @@ describe('GameTray', () => {
 		await unmount();
 	});
 
-	it('stays above the bar on phones without covering the whole map', async () => {
-		await page.viewport(390, 844);
+	it('stays above the bar and time cluster on phones without covering the map', async () => {
 		const tallContent = createRawSnippet(() => ({
 			render: () => '<div style="height: 2000px">Tall tray body</div>'
 		}));
-		const { unmount } = render(GameTray, {
-			...baseProps({ children: tallContent }),
-			variant: 'wide'
-		});
-		const dialog = page.getByRole('dialog', { name: 'Supply' }).element();
-		const rect = dialog.getBoundingClientRect();
+		for (const [width, height] of [
+			[390, 844],
+			[320, 568]
+		] as const) {
+			await page.viewport(width, height);
+			const { unmount } = render(GameTray, {
+				...baseProps({ children: tallContent }),
+				variant: 'wide'
+			});
+			const rect = page.getByRole('dialog', { name: 'Supply' }).element().getBoundingClientRect();
 
-		expect(rect.left).toBeCloseTo(0, 0);
-		expect(rect.right).toBeCloseTo(390, 0);
-		expect(rect.bottom).toBeCloseTo(844 - 152, 0);
-		expect(rect.top).toBeGreaterThan(0);
-		await unmount();
+			expect(rect.left).toBeCloseTo(0, 0);
+			expect(rect.right).toBeCloseTo(width, 0);
+			// Phone bottom: edge 90 + time-height 48 + 14 = 152.
+			expect(rect.bottom).toBeCloseTo(height - 152, 0);
+			// The tray never reaches up over the 70px top strip.
+			expect(rect.top).toBeGreaterThanOrEqual(70);
+			await unmount();
+		}
 	});
 });

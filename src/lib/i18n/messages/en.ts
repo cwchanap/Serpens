@@ -11,7 +11,6 @@ export const en = {
 		day: 'Day {day}',
 		cash: 'Cash',
 		alerts: 'Alerts',
-		noAlerts: 'No alerts',
 		alertCount: {
 			one: '{count} alert',
 			other: '{count} alerts'
@@ -36,8 +35,8 @@ export const en = {
 		},
 		alerts: {
 			groupLabel: '{message} ({count})',
-			moreLabel: 'Show {count} hidden alerts',
-			hiddenList: 'Hidden alerts',
+			moreLabel: 'Show {count} hidden alert pictures',
+			hiddenList: 'Hidden alert pictures',
 			effectsLabel: 'Active effects: {count}',
 			back: 'Back',
 			daysLeft: {
@@ -54,22 +53,12 @@ export const en = {
 		menu: 'Menu',
 		mapView: 'Map view',
 		language: 'Language',
-		saves: 'Saves',
-		views: {
-			retail: 'Retail',
-			industry: 'Industry',
-			world: 'World'
-		}
+		saves: 'Saves'
 	},
 	controlDesk: {
-		group: 'Control desk',
-		build: 'Build',
-		management: 'Management',
-		shortcuts: 'Shortcuts',
 		pause: 'Pause',
 		resume: 'Resume',
 		simulationSpeed: 'Simulation speed',
-		advanceDay: 'Advance day',
 		timeLockedHint: 'Found a store to start time.',
 		saveReadPendingHint: 'Checking saved data before founding…',
 		saveReadFailedHint:
@@ -299,18 +288,13 @@ export const en = {
 			retail: 'Retail city',
 			industry: 'Industrial city'
 		},
-		selectionPending: 'Finishing the current challenge action before changing cities.',
-		selectionUnavailable: 'Changing cities is unavailable in this challenge.',
 		openForCash: 'Open for {cash} cash',
 		latestDeliveryTitle: 'Latest industry-to-industry transfer',
 		latestDeliveryRow:
 			'Arrived day {day} · {quantity} units of {material} · {origin} → {destination}'
 	},
 	savePanel: {
-		dismiss: 'Dismiss saves',
 		dialog: 'Saves',
-		eyebrow: 'Game data',
-		title: 'Saves',
 		close: 'Close',
 		autoSection: 'Auto-save',
 		autoSave: 'Auto-save',
@@ -401,7 +385,6 @@ export const en = {
 			margin: 'Margin',
 			customers: 'Customers',
 			spoilage: 'Spoilage',
-			latestDailyResult: 'Latest daily result',
 			operatingIncome: 'Operating income',
 			operatingCashFlow: 'Operating cash flow',
 			financingCashFlow: 'Financing cash flow',
@@ -421,8 +404,6 @@ export const en = {
 			productionImports: 'Production external imports',
 			warehouseOverflow: 'City inventory overflow',
 			railShipments: 'Rail shipments',
-			sevenDayNet: '7-day net',
-			thirtyDayNet: '30-day net',
 			sevenDayOperatingCashFlow: '7-day operating cash flow',
 			thirtyDayOperatingCashFlow: '30-day operating cash flow'
 		},
@@ -471,7 +452,6 @@ export const en = {
 		attribution: {
 			title: 'City-attributed movements',
 			empty: 'No city-attributed movements are available.',
-			unknownCity: 'Unknown city',
 			production: 'Production — {cityName}: {units} units',
 			productionUnavailable: 'Production attribution unavailable: {units} units',
 			consumption: 'Consumption — {cityName}: {units} units',
@@ -805,12 +785,9 @@ export const en = {
 		emptyGraph: 'No chain graph is available.'
 	},
 	supplyAdvisor: {
-		dismiss: 'Dismiss supply advisor',
 		dialog: 'Supply advisor',
 		eyebrow: 'Industry',
 		title: 'Supply Advisor',
-		close: 'Close',
-		closeLabel: 'Close supply advisor',
 		empty: 'Nothing to plan — build a retail store to create demand.',
 		category: 'Category',
 		horizon: 'Forecast horizon',
@@ -834,7 +811,6 @@ export const en = {
 			retailImportPrice: 'Retail import price',
 			perDay: '{value} / day',
 			perUnit: '{value} / unit',
-			warehouse: 'Warehouse used / capacity',
 			logisticsWarehouse: 'Current logistics-visible warehouse inventory',
 			buildings: 'Buildings',
 			installedCapacity: 'Installed capacity',
@@ -979,7 +955,6 @@ export const en = {
 		}
 	},
 	shortcutCheatSheet: {
-		dismiss: 'Dismiss keyboard shortcuts',
 		dialog: 'Keyboard shortcuts',
 		title: 'Keyboard Shortcuts',
 		close: 'Close shortcuts',
@@ -1051,10 +1026,6 @@ export const en = {
 		mapTitle: {
 			world: 'Regional Network'
 		},
-		menu: {
-			management: 'Management',
-			managementPanels: 'Management panels'
-		},
 		inspectors: {
 			retailDetails: 'Tile details',
 			industryDetails: 'Industry tile details'
@@ -1064,11 +1035,8 @@ export const en = {
 			cancel: 'Cancel'
 		},
 		controlTower: {
-			eyebrow: 'Control tower',
 			close: 'Close',
-			dismiss: 'Dismiss {panel}',
-			closePanel: 'Close {panel}',
-			panelStatus: '{panel} status'
+			closePanel: 'Close {panel}'
 		},
 		save: {
 			errorGeneric: 'Save operation failed',
@@ -1118,7 +1086,6 @@ export const en = {
 			removeRoute: 'Remove route'
 		},
 		ui: {
-			freight: 'Freight',
 			dispatch: 'Dispatch',
 			from: 'From',
 			to: 'To',
@@ -1142,16 +1109,12 @@ export const en = {
 			noRoutes: 'No recurring routes yet.',
 			noInTransit: 'No materials are currently in transit.',
 			noTransfers: 'No transfers have been dispatched yet.',
-			noLatestAttempt: 'No dispatch attempt recorded yet.',
-			day: 'Day {day}',
 			arrives: 'Arrives {day}',
 			stock: 'Stock {stock}',
 			inTransit: 'In transit {quantity}',
 			utilization: 'Utilization {value}',
-			latestAttempt: 'Latest dispatch attempt',
 			transferCost: 'Transport cost',
-			delivered: 'Delivered',
-			transported: 'Transported'
+			delivered: 'Delivered'
 		},
 		conditions: {
 			'awaiting-dispatch': 'Awaiting dispatch',
@@ -1221,7 +1184,7 @@ export const en = {
 			purchaseCostChanged: 'Purchase cost changed',
 			cashSufficient: 'Cash covers this purchase — use the cash command instead'
 		},
-		decisionAvailability: { available: 'Available', unavailable: 'Financing unavailable' },
+		decisionAvailability: { unavailable: 'Financing unavailable' },
 		financedPurchase: {
 			financeOpening: 'Finance opening',
 			review: 'Review financing',
@@ -1237,10 +1200,7 @@ export const en = {
 			refinance: 'Refinance'
 		},
 		activity: {
-			principalBorrowed: 'Principal borrowed',
-			principalRepaid: 'Principal repaid',
-			interestPaid: 'Interest paid',
-			financingCashFlow: 'Financing cash flow'
+			principalBorrowed: 'Principal borrowed'
 		},
 		ui: {
 			daysShort: '{days}d',
@@ -2115,8 +2075,6 @@ export const en = {
 		olderVersionConfirmation: 'Starting the current version replaces the active older run.',
 		importReplacementConfirmation: 'Replace the active run?',
 		startReplacementConfirmation: 'Starting this challenge replaces the active run.',
-		best: 'Best',
-		noBest: 'No ranked result yet',
 		priorVersion: 'Prior version result',
 		dayLimit: '{days} day limit',
 		allowedContent: '{cities} city, {stores} store type, {products} product',

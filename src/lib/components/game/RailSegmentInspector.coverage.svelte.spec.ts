@@ -32,7 +32,6 @@ function props(game: GameState, cityId: string, segments: RailSegment[]) {
 		segments,
 		allSegments: segments,
 		i18n: createI18n('en'),
-		onClose: vi.fn(),
 		onUpgradeSegment: vi.fn(),
 		onDemolishSegment: vi.fn()
 	};
