@@ -21,6 +21,17 @@ import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { createMapSession } from './mapSession.svelte';
 import RetailSimulationPage from './+page.svelte';
 
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
+
 // Production-connected coverage for the page's keyboard dispatch switches.
 // The adapter spec (routeKeyboard.svelte.spec.ts) mirrors the root dispatch in
 // its harness; these tests mount the actual route so the page's own
@@ -49,6 +60,10 @@ vi.mock('$lib/audio/audioController', () => ({
 // owner's real methods (the clear-on-select rules make the UI itself unable
 // to produce that state).
 vi.mock('./mapSession.svelte', { spy: true });
+vi.mock('./MapSurfaceHost.svelte', async (importOriginal) => {
+	const original = await importOriginal<typeof import('./MapSurfaceHost.svelte')>();
+	return { ...original, default: vi.fn(original.default) };
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();

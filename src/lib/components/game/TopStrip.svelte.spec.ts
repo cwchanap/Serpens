@@ -87,12 +87,15 @@ describe('TopStrip', () => {
 		);
 
 		await expect.element(page.getByTestId('cash-readout')).toHaveTextContent('$54,913');
+		const readout = page.getByTestId('cash-readout').element();
+		expect(readout.getAttribute('aria-hidden')).toBe('true');
+		expect(readout.getAttribute('aria-label')).toBeNull();
+		expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash: $54,913');
 		const change = document.querySelector('.cash-change')!;
 		expect(change.textContent).toContain('+$866');
 		expect(change.className).toContain('positive');
 		// Generic elements cannot be named, so both figures are read as text.
 		expect(change.querySelector('.sr-only')?.textContent).toBe('Last report change: +$866');
-		expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash');
 		expect(document.querySelectorAll('.cash-group [aria-label]')).toHaveLength(0);
 
 		const negative = render(
@@ -205,6 +208,30 @@ describe('TopStrip', () => {
 		await phone.unmount();
 	});
 
+	it('keeps the city block and map switch clear of a three-goal strip at 1000px', async () => {
+		await page.viewport(1000, 800);
+		const game = baseGame({
+			progression: { claims: [{ tierId: 'local-shop', claimedOnDay: 10 }] },
+			stores: [
+				{ ...baseGame().stores[0]!, id: 'store-1' },
+				{ ...baseGame().stores[0]!, id: 'store-2', level: 2 }
+			]
+		});
+		render(TopStrip, baseProps({ game }));
+		const goals = page.getByRole('button', { name: 'Next milestone: Neighborhood Chain' });
+		await expect.element(goals).toBeVisible();
+
+		const cityBlock = document.querySelector('.city-block')!.getBoundingClientRect();
+		const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+		const worldButton = document
+			.querySelector<HTMLElement>('.map-view-button:last-child')!
+			.getBoundingClientRect();
+		const resources = document.querySelector('.resources')!.getBoundingClientRect();
+		expect(cityBlock.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+		expect(worldButton.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+		expect(goalsRect.right).toBeLessThanOrEqual(resources.left + 0.5);
+	});
+
 	it('hides the goal strip in a challenge and before founding', async () => {
 		const scenario = render(TopStrip, baseProps({ mode: 'scenario' }));
 		expect(document.querySelector('.goals, .goals-trophy')).toBeNull();
@@ -237,6 +264,50 @@ describe('TopStrip', () => {
 		expect(document.querySelectorAll('.goal-counter')).toHaveLength(0);
 		await trophy.click();
 		expect(onOpenGoals).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps compact cash and three goal counters clear at narrow phone widths', async () => {
+		const game = baseGame({
+			cash: 12_345_678,
+			progression: { claims: [{ tierId: 'local-shop', claimedOnDay: 10 }] },
+			stores: [
+				{ ...baseGame().stores[0]!, id: 'store-1' },
+				{ ...baseGame().stores[0]!, id: 'store-2', level: 2 }
+			]
+		});
+		for (const width of [390, 320]) {
+			await page.viewport(width, 800);
+			const view = render(TopStrip, baseProps({ game }));
+			await expect
+				.element(page.getByRole('button', { name: 'Next milestone: Neighborhood Chain' }))
+				.toBeVisible();
+			const cash = document.querySelector('.cash-value')!;
+			expect(cash.textContent).toBe('$12.3M');
+			expect(cash.getAttribute('aria-hidden')).toBe('true');
+			expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash: $12,345,678');
+			expect(document.querySelectorAll('.goal-counter')).toHaveLength(3);
+
+			const header = document.querySelector('.top-strip')!.getBoundingClientRect();
+			const cashRect = document.querySelector('.cash-group')!.getBoundingClientRect();
+			const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+			const gearRect = document.querySelector('.gear-button')!.getBoundingClientRect();
+			const counters = Array.from(document.querySelectorAll<HTMLElement>('.goal-counter')).map(
+				(node) => node.getBoundingClientRect()
+			);
+			expect(cashRect.left).toBeGreaterThanOrEqual(header.left - 0.5);
+			expect(cashRect.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+			expect(goalsRect.right).toBeLessThanOrEqual(gearRect.left + 0.5);
+			expect(gearRect.right).toBeLessThanOrEqual(header.right + 0.5);
+			expect(goalsRect.left).toBeGreaterThanOrEqual(header.left - 0.5);
+			for (let index = 0; index < counters.length; index += 1) {
+				expect(counters[index]!.left).toBeGreaterThanOrEqual(header.left - 0.5);
+				expect(counters[index]!.right).toBeLessThanOrEqual(header.right + 0.5);
+				if (index > 0) {
+					expect(counters[index]!.left).toBeGreaterThanOrEqual(counters[index - 1]!.right - 0.5);
+				}
+			}
+			await view.unmount();
+		}
 	});
 
 	it('opens the map switch from the medallion on phones', async () => {

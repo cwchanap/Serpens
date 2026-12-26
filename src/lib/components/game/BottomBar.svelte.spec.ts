@@ -2,6 +2,7 @@ import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { GAME_DESTINATION_TABLE } from '$lib/game/navigation';
 import { createI18n } from '$lib/i18n';
 import { getGameDestination, type GameDestinationId } from '$lib/game/navigation';
 import BottomBar from './BottomBar.svelte';
@@ -73,9 +74,30 @@ describe('BottomBar', () => {
 			'supply',
 			'money'
 		]);
+
+		// Shortcut attributes derive from the one navigation table.
+		const build = document.querySelector('.bar-build')!;
+		const buildKey = GAME_DESTINATION_TABLE.build.shortcuts[0]!.key.toUpperCase();
+		expect(build.getAttribute('aria-keyshortcuts')).toBe(buildKey);
+		expect(build.getAttribute('title')).toBe(`Build (${buildKey})`);
+		const labels = {
+			stores: 'Stores',
+			staff: 'Staff',
+			supply: 'Supply',
+			money: 'Money'
+		} as const;
+		for (const [id, label] of Object.entries(labels)) {
+			const table = GAME_DESTINATION_TABLE[id as keyof typeof labels];
+			const keys = table.shortcuts.map(({ key }) => key.toUpperCase());
+			const button = Array.from(document.querySelectorAll('.bottom-bar .bar-button')).find(
+				(node) => node.getAttribute('aria-label') === label
+			)!;
+			expect(button.getAttribute('aria-keyshortcuts')).toBe(keys.join(' '));
+			expect(button.getAttribute('title')).toBe(`${label} (${keys.join(' / ')})`);
+		}
 	});
 
-	it('shows alert badges from the read model badges', async () => {
+	it('shows alert badges from the read model badges and names them accessibly', async () => {
 		render(BottomBar, baseProps({ badges: { stores: 3, staff: 1, supply: 0, money: 2 } }));
 
 		const badgeFor = (label: string) =>

@@ -3,6 +3,7 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
+import BottomBar from './BottomBar.svelte';
 import TimeControls from './TimeControls.svelte';
 
 function baseProps(overrides: Record<string, unknown> = {}) {
@@ -119,5 +120,52 @@ describe('TimeControls', () => {
 		await expect.element(page.getByRole('button', { name: 'Pause' })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: '5×' })).toBeVisible();
 		expect(document.querySelectorAll('.dot')).toHaveLength(6);
+	});
+
+	it('never overlaps the bottom bar at narrow desktop widths or the acceptance sizes', async () => {
+		const i18n = createI18n('en');
+		const timeView = render(TimeControls, baseProps());
+		const barView = render(BottomBar, {
+			i18n,
+			onToggleBuild: vi.fn(),
+			onOpenDestination: vi.fn()
+		});
+		try {
+			for (const [width, height] of [
+				[601, 800],
+				[720, 720],
+				[900, 900],
+				[1140, 900],
+				[1280, 720],
+				[1440, 900],
+				[390, 844],
+				[600, 800]
+			] as const) {
+				await page.viewport(width, height);
+				const time = document.querySelector('.time-controls')!.getBoundingClientRect();
+				const bar = document.querySelector('.bottom-bar')!.getBoundingClientRect();
+				expect(time.left).toBeGreaterThanOrEqual(0);
+				expect(time.right).toBeLessThanOrEqual(width);
+				expect(time.top).toBeGreaterThanOrEqual(0);
+				expect(time.bottom).toBeLessThanOrEqual(height);
+				expect(bar.left).toBeGreaterThanOrEqual(0);
+				expect(bar.right).toBeLessThanOrEqual(width);
+				expect(
+					time.left < bar.right &&
+						bar.left < time.right &&
+						time.top < bar.bottom &&
+						bar.top < time.bottom
+				).toBe(false);
+				if (width <= 1140) {
+					// Intermediate and phone widths stack the compact time row
+					// above the bar instead of letting the desktop column cover
+					// its right-hand buttons.
+					expect(time.bottom).toBeLessThanOrEqual(bar.top + 1);
+				}
+			}
+		} finally {
+			await timeView.unmount();
+			await barView.unmount();
+		}
 	});
 });

@@ -93,28 +93,24 @@
 	/** Days shown by the Money bars and store trends; kept while moving between its tabs. */
 	let moneyWindowDays = $state<CashFlowWindow>(14);
 
+	const TAB_ICONS = {
+		stores: 'stores',
+		staff: 'people',
+		managers: 'crown',
+		chains: 'box',
+		routes: 'truck',
+		advisor: 'globe',
+		ledger: 'bank',
+		details: 'chart'
+	} satisfies Record<GameTabId, NonNullable<GameShellTab['icon']>>;
+
 	const shelfTabs = $derived.by<GameShellTab[]>(() => {
-		const tabEntry = (id: GameTabId, icon: GameShellTab['icon']): GameShellTab => ({
+		if (!destination) return [];
+		return GAME_DESTINATION_TABLE[destination].tabs.map((id) => ({
 			id,
 			label: i18n.labels.tab(id),
-			icon
-		});
-		switch (destination) {
-			case 'stores':
-				return [tabEntry('stores', 'stores')];
-			case 'staff':
-				return [tabEntry('staff', 'people'), tabEntry('managers', 'crown')];
-			case 'supply':
-				return [
-					tabEntry('chains', 'box'),
-					tabEntry('routes', 'truck'),
-					tabEntry('advisor', 'globe')
-				];
-			case 'money':
-				return [tabEntry('ledger', 'bank'), tabEntry('details', 'chart')];
-			default:
-				return [];
-		}
+			icon: TAB_ICONS[id]
+		}));
 	});
 	// Supply, Goals and Events hold old, wide content until their redesign tickets land.
 	const variant = $derived<GameShellVariant>(shell === 'drawer' ? 'normal' : 'wide');

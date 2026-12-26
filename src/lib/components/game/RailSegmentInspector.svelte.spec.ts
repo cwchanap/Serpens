@@ -42,7 +42,6 @@ function baseProps(game: GameState, segments: RailSegment[]) {
 		segments,
 		allSegments,
 		i18n: createI18n('en'),
-		onClose: vi.fn(),
 		onUpgradeSegment: vi.fn(),
 		onDemolishSegment: vi.fn()
 	};

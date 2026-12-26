@@ -90,7 +90,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-		max-width: min(32rem, calc(100vw - 2rem));
+		max-width: min(32rem, calc(100vw - var(--frame-edge-left) - var(--frame-edge-right)));
 		padding: 0.65rem 0.8rem;
 	}
 

@@ -523,6 +523,16 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.openGameMenu).toHaveBeenCalledTimes(1);
 	});
 
+	it('consumes handled Escape events so the Phaser cancel-build key skips them', () => {
+		const h = mountKeyboardHarness({ gameMenu: true, railActive: true });
+		// Closing the modal consumes the press: Phaser's keyboard plugin skips
+		// defaultPrevented events, so the rail stays armed.
+		const consumed = h.press('Escape');
+		expect(h.closeOverlayCalls).toEqual(['game-menu']);
+		expect(consumed.defaultPrevented).toBe(true);
+		expect(h.owners.railActive).toBe(true);
+	});
+
 	it('blocks finance dismissal while its confirmation is pending', () => {
 		const h = mountKeyboardHarness({ finance: true, financePending: true });
 		h.press('Escape');

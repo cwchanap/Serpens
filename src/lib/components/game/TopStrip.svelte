@@ -180,6 +180,14 @@
 				notation: 'compact',
 				maximumFractionDigits: 1
 			}),
+			signedCurrency: new Intl.NumberFormat(locale, {
+				style: 'currency',
+				currency: 'USD',
+				currencyDisplay: 'narrowSymbol',
+				notation: 'compact',
+				signDisplay: 'exceptZero',
+				maximumFractionDigits: 1
+			}),
 			percent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
 		};
 	});
@@ -321,9 +329,12 @@
 		{#if game}
 			<div class="cash-group">
 				<HudIcon name="coin" />
-				<span class="sr-only">{i18n.t('topBar.cash')}</span>
-				<span class="cash-value" title={i18n.format.currency(game.cash)} data-testid="cash-readout"
-					>{formatCash(game.cash)}</span
+				<span class="sr-only">{i18n.t('topBar.cash')}: {i18n.format.currency(game.cash)}</span>
+				<span
+					class="cash-value"
+					aria-hidden="true"
+					title={i18n.format.currency(game.cash)}
+					data-testid="cash-readout">{formatCash(game.cash)}</span
 				>
 				{#if lastReport}
 					<span
@@ -464,6 +475,9 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		color: var(--frame-cream);
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.sr-only {
@@ -480,6 +494,7 @@
 
 	.map-switch {
 		display: flex;
+		flex: none;
 		gap: 6px;
 	}
 
@@ -810,7 +825,8 @@
 		.map-switch {
 			position: absolute;
 			top: calc(100% + 8px);
-			left: 0;
+			/* Right of the alert column so the popover never sits under it. */
+			left: var(--frame-edge-left);
 			z-index: 2;
 			display: none;
 			flex-direction: column;

@@ -1112,6 +1112,7 @@
 	}
 
 	.map-layout {
+		--world-list-reserve: 6.5rem;
 		position: relative;
 		width: 100%;
 		height: 100%;
@@ -1121,16 +1122,11 @@
 		flex-direction: column;
 	}
 
-	/* While the guidance card is shown, the map surfaces end above the card's
-	   strip (see .opening-guidance) so the canvas physically stops short of it
-	   and tile clicks can never land underneath it. The band is measured from
-	   the card itself — its bottom margin plus the bound --og-card-h — instead
-	   of a hardcoded guess, so longer copy can never outgrow the reserved
-	   space. The cap keeps the renderer's 520px minimum canvas height: on
-	   windows too short for band + 520px the cap binds and the card instead
-	   stacks over the canvas (position/z-index on .opening-guidance). When the
-	   card is absent the band is released so the canvas reclaims the full
-	   layout height. */
+	/* On desktop the frame parts float over an edge-to-edge map; on phones the
+	   map area is inset by the strip and bar heights so the camera stops at
+	   the visible edge instead of hiding the last rows behind the bar. The
+	   time cluster still floats over the map corner and is not part of the
+	   inset. */
 	.map-surface-area {
 		position: absolute;
 		top: 0;

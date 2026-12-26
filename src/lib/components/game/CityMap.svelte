@@ -47,6 +47,11 @@
 	// Last applied pause state, non-reactive bookkeeping for the resume transition.
 	let wasPaused: boolean | undefined;
 
+	// The 520px floor keeps short desktop windows stable; the phone layout
+	// insets the canvas between the strip and bar, so the floor must not push
+	// the canvas back under the bar on short phones.
+	const minimumHeight = $derived(containerWidth > 0 && containerWidth <= 600 ? 1 : 520);
+
 	onMount(() => {
 		void startPhaser();
 	});
@@ -120,7 +125,7 @@
 		}
 
 		// RESIZE mode reads parentSize during refresh; resize() alone restores stale dimensions.
-		currentGame.scale?.setParentSize?.(containerWidth, Math.max(containerHeight, 520));
+		currentGame.scale?.setParentSize?.(containerWidth, Math.max(containerHeight, minimumHeight));
 	});
 
 	$effect(() => {
@@ -172,9 +177,13 @@
 				// Match the resize path (below): the real container width from the
 				// first frame — no 640px floor, which pinned the canvas wider than
 				// a phone viewport and left edge tiles untappable until the first
-				// resize settled. Only the 520px height floor is load-bearing.
+				// resize settled. Only the desktop 520px height floor is
+				// load-bearing; phone layout uses the inset container height.
 				width: Math.max(container.clientWidth, 1),
-				height: Math.max(container.clientHeight, 520),
+				height: Math.max(
+					container.clientHeight,
+					container.clientWidth > 0 && container.clientWidth <= 600 ? 1 : 520
+				),
 				backgroundColor: '#14100A',
 				scene: nextScene,
 				scale: {
