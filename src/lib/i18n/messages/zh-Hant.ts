@@ -16,6 +16,33 @@ export const zhHant = {
 		},
 		alertsList: '警示列表'
 	},
+	frame: {
+		bar: {
+			label: '主列',
+			build: '建設',
+			stores: '商店',
+			staff: '員工',
+			supply: '供應',
+			money: '金錢'
+		},
+		goals: {
+			complete: '公司目標全部完成'
+		},
+		cash: {
+			change: '最近日報變動：{change}'
+		},
+		alerts: {
+			groupLabel: '{message}（{count}）',
+			moreLabel: '顯示 {count} 則隱藏警示',
+			hiddenList: '隱藏的警示',
+			effectsLabel: '生效中的效果：{count}',
+			back: '返回'
+		},
+		time: {
+			label: '時間控制',
+			nextDelivery: '下次補貨：第 {day} 天'
+		}
+	},
 	gameMenu: {
 		menu: '選單',
 		mapView: '地圖檢視',

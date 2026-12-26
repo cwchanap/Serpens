@@ -2,7 +2,7 @@ import { INDUSTRIAL_BUILDING_TYPES } from '$lib/game/industry';
 import { getBrandDefinition } from '$lib/game/brands';
 import { PRODUCTION_EVENT_CATALOG } from '$lib/game/eventCatalog';
 import { estimateNextLoanPayment, getLoanArrearsAmount, hasLoanArrears } from '$lib/game/finance';
-import { getFinanceMetrics } from '$lib/game/financeMetrics';
+import { getAlertFinanceSnapshot } from '$lib/game/financeMetrics';
 import { getIndustrialLinkIssues } from '$lib/game/industryLinks';
 import { summarizeStoreStaffing } from '$lib/game/staffing';
 import { PRODUCTS } from '$lib/game/products';
@@ -817,7 +817,7 @@ export function localizeAlert(
 	}
 
 	if (alert.kind === 'covenantRisk') {
-		const coverage = getFinanceMetrics(game).debtServiceCoverage;
+		const coverage = getAlertFinanceSnapshot(game).debtServiceCoverage;
 		if (coverage !== null) {
 			return i18n.t('copy.alerts.covenantRisk', {
 				coverage: coverage.toFixed(2),
@@ -827,7 +827,7 @@ export function localizeAlert(
 	}
 
 	if (alert.kind === 'lowCashRunway') {
-		const runway = getFinanceMetrics(game).cashRunway;
+		const runway = getAlertFinanceSnapshot(game).cashRunway;
 		if (runway.kind === 'days') {
 			return i18n.t('copy.alerts.lowCashRunway', { days: runway.days });
 		}
