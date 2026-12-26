@@ -162,10 +162,11 @@ describe('world opening and financing entry', () => {
 
 describe('map-specific alert destinations', () => {
 	const stockAlert: GameAlert = { id: 'stock', kind: 'store-stock', storeId: game.stores[0]!.id };
-	it('preserves route precedence over a stale panel, and finance focus', () => {
+	it('preserves route precedence over destinations, and finance focus', () => {
+		expect.assertions(2);
 		expect(
 			resolveMapAlertDestination(
-				{ id: 'route', kind: 'event-modifier', routeId: 'r1', managementPanelId: 'decisions' },
+				{ id: 'route', kind: 'event-modifier', routeId: 'r1' },
 				null,
 				[],
 				false
@@ -173,14 +174,65 @@ describe('map-specific alert destinations', () => {
 		).toEqual({ kind: 'world-route', routeId: 'r1' });
 		expect(
 			resolveMapAlertDestination(
-				{ id: 'loan', kind: 'missedLoanPayment', loanId: 'loan1', managementPanelId: 'finance' },
+				{ id: 'loan', kind: 'missedLoanPayment', loanId: 'loan1' },
 				null,
 				[],
 				false
 			)
-		).toEqual({ kind: 'panel', panelId: 'finance', focusedFinanceLoanId: 'loan1' });
+		).toEqual({
+			kind: 'destination',
+			destination: 'money',
+			tab: 'finance',
+			focusedFinanceLoanId: 'loan1'
+		});
+	});
+	it('reads every destination lead from the alert table', () => {
+		expect.assertions(4);
+		expect(
+			resolveMapAlertDestination({ id: 'decision', kind: 'decision' }, null, [], false)
+		).toEqual({
+			kind: 'destination',
+			destination: 'events',
+			tab: null,
+			focusedFinanceLoanId: null
+		});
+		expect(
+			resolveMapAlertDestination(
+				{ id: 'staff', kind: 'store-understaffed', storeId: 's1' },
+				null,
+				[],
+				false
+			)
+		).toEqual({
+			kind: 'destination',
+			destination: 'staff',
+			tab: 'staff',
+			focusedFinanceLoanId: null
+		});
+		expect(
+			resolveMapAlertDestination({ id: 'cash', kind: 'lowCashRunway' }, game, allowed, true)
+		).toEqual({
+			kind: 'destination',
+			destination: 'money',
+			tab: 'finance',
+			focusedFinanceLoanId: null
+		});
+		expect(
+			resolveMapAlertDestination(
+				{ id: 'manager', kind: 'manager-exception', managerId: 'm1' },
+				game,
+				allowed,
+				true
+			)
+		).toEqual({
+			kind: 'destination',
+			destination: 'staff',
+			tab: 'staff',
+			focusedFinanceLoanId: null
+		});
 	});
 	it('uses live stock location and product, allowing a local alert during a pending write', () => {
+		expect.assertions(3);
 		expect(
 			resolveMapAlertDestination(
 				{ ...stockAlert, cityId: 'campus-junction', tileId: 'stale' },
@@ -195,6 +247,7 @@ describe('map-specific alert destinations', () => {
 		).toBeNull();
 	});
 	it('requires permission and a legal city before a cross-city stock handoff', () => {
+		expect.assertions(5);
 		const otherCity = { ...game, activeCityId: 'campus-junction' };
 		expect(resolveMapAlertDestination(stockAlert, otherCity, allowed, true)?.kind).toBe('retail');
 		expect(resolveMapAlertDestination(stockAlert, otherCity, allowed, true)).toMatchObject({
@@ -252,9 +305,14 @@ describe('map-specific alert destinations', () => {
 			cityIdToSelect: null
 		});
 	});
-	it('ignores an alert without a navigation target', () => {
+	it('ignores an alert whose route lead has no route id', () => {
 		expect(
-			resolveMapAlertDestination({ id: 'cash', kind: 'lowCashRunway' }, game, allowed, true)
+			resolveMapAlertDestination(
+				{ id: 'route', kind: 'logistics-origin-stock' },
+				game,
+				allowed,
+				true
+			)
 		).toBeNull();
 	});
 });

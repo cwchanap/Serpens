@@ -1,17 +1,41 @@
+import '$lib/styles/tokens.css';
 import { flushSync } from 'svelte';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { createBrowserSaveRepository } from '$lib/persistence/browserSaveRepository';
+import { createNewGame } from '$lib/game/state';
+import type { GameState } from '$lib/game/types';
+import {
+	createBrowserSaveRepository,
+	BROWSER_SAVE_STORAGE_KEY
+} from '$lib/persistence/browserSaveRepository';
+import {
+	createAutoSaveRecord,
+	createEmptySaveStore,
+	validateSaveStoreSnapshot
+} from '$lib/persistence/saveCodec';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { DEFAULT_AUDIO_PREFERENCES } from '$lib/audio/audioPreferences';
 import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 import MapInspectorHost from './MapInspectorHost.svelte';
 import ManagementPanelHost from './ManagementPanelHost.svelte';
+import { createMapSession } from './mapSession.svelte';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('./saveUi.svelte', { spy: true });
+vi.mock('./mapSession.svelte', { spy: true });
 vi.mock('./MapInspectorHost.svelte', async (importOriginal) => {
 	const original = await importOriginal<typeof import('./MapInspectorHost.svelte')>();
 	return { ...original, default: vi.fn(original.default) };
@@ -30,15 +54,43 @@ vi.mock('$lib/audio/audioController', () => ({
 		destroy: async () => {}
 	})
 }));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	window.history.replaceState(null, '', window.location.pathname);
+});
 
-function repository() {
+function repository(game: GameState | null = null) {
 	const storage = new Map<string, string>();
+	if (game !== null) {
+		storage.set(
+			BROWSER_SAVE_STORAGE_KEY,
+			JSON.stringify(
+				validateSaveStoreSnapshot({
+					...createEmptySaveStore(),
+					autoSave: createAutoSaveRecord(game, new Date('2026-08-01T12:00:00.000Z'))
+				})
+			)
+		);
+	}
 	return createBrowserSaveRepository({
 		getItem: (key) => storage.get(key) ?? null,
 		setItem: (key, value) => void storage.set(key, value),
 		removeItem: (key) => void storage.delete(key)
 	});
+}
+
+function seededGame(): GameState {
+	return { ...createNewGame('convenience', 20260810), cash: 1_000_000 };
+}
+
+function mountSeededPage(game: GameState = seededGame()) {
+	vi.mocked(createSaveRepository).mockResolvedValue(repository(game));
+	window.history.replaceState(null, '', '?ui-comparison=1');
+	return render(RetailSimulationPage);
+}
+
+function mountedSession() {
+	return vi.mocked(createMapSession).mock.results.at(-1)!.value;
 }
 
 function routePreset(): RecurringRouteInput {
@@ -76,42 +128,182 @@ async function hideThroughSaves(): Promise<void> {
 	flushSync(() => ui.close());
 }
 
-it('reopens logistics fresh from the hamburger, ControlDesk, and keyboard after a hide', async () => {
+it('reopens routes fresh from the Supply bar/tabs and from the l shortcut after a hide', async () => {
 	expect.assertions(9);
 	vi.mocked(createSaveRepository).mockResolvedValue(repository());
 	await page.viewport(1280, 800);
 	const view = render(RetailSimulationPage);
 	try {
-		// Hamburger: a planner preset must not survive the saves hide.
+		// Supply bar button: a planner preset must not survive the saves hide.
 		seedInspectorHandoff(routePreset());
 		expect(managementUi().logisticsRoutePreset).toEqual(routePreset());
 		await hideThroughSaves();
 		expect(managementUi().logisticsRoutePreset).toEqual(routePreset());
-		await page.getByRole('button', { name: /^menu$/i }).click();
 		await page
-			.getByRole('dialog', { name: 'Menu' })
-			.getByRole('button', { name: /logistics/i })
+			.getByRole('navigation', { name: /main bar/i })
+			.getByRole('button', { name: /^supply$/i })
 			.click();
-		expect(managementUi().activePanelId).toBe('logistics');
+		await page
+			.getByRole('dialog', { name: 'Supply' })
+			.getByRole('button', { name: 'Routes', exact: true })
+			.click();
+		expect(managementUi().activeDestination).toBe('supply');
+		expect(managementUi().activeTab).toBe('routes');
 		expect(managementUi().logisticsRoutePreset).toBeNull();
 
-		// ControlDesk: a focused-route handoff must not survive the hide either.
+		// A focused-route handoff must not survive the hide either.
 		seedInspectorHandoff({ routeId: 'stale-route' });
 		expect(managementUi().focusedLogisticsRouteId).toBe('stale-route');
 		await hideThroughSaves();
-		await page
-			.getByRole('group', { name: /management/i })
-			.getByRole('button', { name: /logistics/i })
-			.click();
-		expect(managementUi().focusedLogisticsRouteId).toBeNull();
-
-		// Keyboard 'l': same fresh-open contract.
-		seedInspectorHandoff({ routeId: 'stale-route' });
-		await hideThroughSaves();
 		await userEvent.keyboard('l');
-		expect(managementUi().activePanelId).toBe('logistics');
+		expect(managementUi().activeDestination).toBe('supply');
+		expect(managementUi().activeTab).toBe('routes');
 		expect(managementUi().focusedLogisticsRouteId).toBeNull();
-		expect(managementUi().logisticsRoutePreset).toBeNull();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('keeps destination, retail placement and rail placement mutually exclusive', async () => {
+	await page.viewport(1280, 800);
+	const view = mountSeededPage();
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		const mainBar = page.getByRole('navigation', { name: /main bar/i });
+
+		// Opening a destination clears the map selection left from bootstrap.
+		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		expect(managementUi().activeDestination).toBe('money');
+		expect(session.selectedTileId).toBeNull();
+
+		// The build tray replaces the destination; choosing an option starts placement.
+		await mainBar.getByRole('button', { name: /^build$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: /build menu/i })).toBeVisible();
+		expect(managementUi().activeDestination).toBeNull();
+		await page
+			.getByRole('dialog', { name: /build menu/i })
+			.getByRole('button', { name: /build convenience store/i })
+			.click();
+		await expect.element(page.getByRole('status', { name: /placement status/i })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: /build menu/i })).not.toBeInTheDocument();
+
+		// Opening a destination cancels the armed placement.
+		await mainBar.getByRole('button', { name: /^stores$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Stores' })).toBeVisible();
+		await expect
+			.element(page.getByRole('status', { name: /placement status/i }))
+			.not.toBeInTheDocument();
+		expect(managementUi().activeDestination).toBe('stores');
+
+		// Rail construction is a construction start too: starting it closes the
+		// destination, and opening a destination cancels it.
+		await userEvent.keyboard('2');
+		await expect.element(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
+		await mainBar.getByRole('button', { name: /^supply$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Supply' })).toBeVisible();
+		await mainBar.getByRole('button', { name: 'Build rail', exact: true }).click();
+		await expect.element(page.getByRole('status', { name: /placement status/i })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: 'Supply' })).not.toBeInTheDocument();
+		expect(managementUi().activeDestination).toBeNull();
+		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		await expect
+			.element(page.getByRole('status', { name: /placement status/i }))
+			.not.toBeInTheDocument();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('closes a destination on map selection and clears a store selection on destination open', async () => {
+	await page.viewport(1280, 800);
+	const game = seededGame();
+	const store = game.stores[0]!;
+	const view = mountSeededPage(game);
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		const tileDialog = page.getByRole('dialog', { name: /tile details/i });
+		await expect.element(tileDialog).toBeVisible();
+		const mainBar = page.getByRole('navigation', { name: /main bar/i });
+
+		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		await expect.element(tileDialog).not.toBeInTheDocument();
+		expect(session.selectedTileId).toBeNull();
+
+		// Selecting a map tile closes the open destination and opens its card.
+		session.selectRetailTile(store.tileId);
+		await expect.element(tileDialog).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).not.toBeInTheDocument();
+		expect(managementUi().activeDestination).toBeNull();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('closes store detail when switching maps so the next store click shows its tile card', async () => {
+	await page.viewport(1280, 800);
+	const game = seededGame();
+	const store = game.stores[0]!;
+	const view = mountSeededPage(game);
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		await page.getByRole('button', { name: /open details/i }).click();
+		const storeDetail = page.getByRole('dialog').filter({
+			has: page.getByRole('tab', { name: /^stock$/i })
+		});
+		await expect.element(storeDetail).toBeVisible();
+
+		await page.getByRole('button', { name: /industry city map/i }).click();
+		await expect.element(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
+		await expect.element(storeDetail).not.toBeInTheDocument();
+
+		await page.getByRole('button', { name: /retail city map/i }).click();
+		await expect.element(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
+		session.selectRetailTile(store.tileId);
+		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+		await expect.element(storeDetail).not.toBeInTheDocument();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('inerts the frame behind the page-level finance review modal', async () => {
+	await page.viewport(1280, 800);
+	const base = createNewGame('convenience', 20260810);
+	const game: GameState = {
+		...base,
+		cash: 10_000,
+		world: {
+			...base.world,
+			revealedCityIds: [...base.world.revealedCityIds, 'breadbasket-basin']
+		}
+	};
+	const view = mountSeededPage(game);
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		await page.getByRole('button', { name: /world map/i }).click();
+		await expect.element(page.getByRole('region', { name: /world map/i })).toBeVisible();
+		await page
+			.getByRole('group', { name: 'Cities', exact: true })
+			.getByRole('button', { name: /breadbasket basin/i })
+			.click();
+		await expect.element(page.getByRole('dialog', { name: 'City details' })).toBeVisible();
+		await page.getByRole('button', { name: 'Finance opening', exact: true }).click();
+		await expect.element(page.getByRole('dialog', { name: 'Review financing' })).toBeVisible();
+
+		await vi.waitFor(() => {
+			for (const part of ['top-strip', 'alert-column', 'time-controls', 'bottom-bar']) {
+				expect(document.querySelector(`[data-frame-part="${part}"]`)?.hasAttribute('inert')).toBe(
+					true
+				);
+			}
+		});
 	} finally {
 		await view.unmount();
 	}

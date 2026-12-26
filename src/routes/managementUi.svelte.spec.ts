@@ -1,7 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createI18n } from '$lib/i18n';
-import type { SupportedLocale } from '$lib/i18n/locales';
-import { MANAGEMENT_PANEL_SHORTCUT_KEY } from '$lib/game/keyboardShortcuts';
 import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 import { createManagementUi } from './managementUi.svelte';
 
@@ -16,57 +13,76 @@ const routePreset: RecurringRouteInput = {
 	priority: 0
 };
 
-const panelOrder = [
-	'dashboard',
-	'policies',
-	'staff',
-	'stores',
-	'decisions',
-	'reports',
-	'productChains',
-	'finance',
-	'logistics'
-] as const;
-
-function createUi() {
+function createUi(
+	context: { hasGame: boolean; mode: 'sandbox' | 'scenario' } = { hasGame: true, mode: 'sandbox' }
+) {
 	const onOpen = vi.fn();
-	// Raw reactive i18n mirrors the page's $derived locale chain: assigning a
-	// new bundle must re-derive the owner's menu.
-	let i18n = $state.raw(createI18n('en'));
-	const ui = createManagementUi({ getI18n: () => i18n, onOpen });
-	return {
-		ui,
-		onOpen,
-		setLocale: (locale: SupportedLocale) => {
-			i18n = createI18n(locale);
-		}
-	};
+	const ui = createManagementUi({ getOpenContext: () => context, onOpen });
+	return { ui, onOpen };
 }
 
 describe('createManagementUi navigation', () => {
-	it('drops the other panels scoped focus when opening through the generic open', () => {
+	it('opens every destination with its default or requested tab through onOpen', () => {
+		expect.assertions(8);
+		const { ui, onOpen } = createUi();
+		ui.openDestination('stores');
+		expect(ui.activeDestination).toBe('stores');
+		expect(ui.activeTab).toBe('stores');
+		ui.openDestination('stores', 'rules');
+		expect(ui.activeTab).toBe('rules');
+		ui.openDestination('money');
+		expect(ui.activeDestination).toBe('money');
+		expect(ui.activeTab).toBe('daily');
+		ui.openDestination('supply', 'advisor');
+		expect(ui.isAdvisorTabActive()).toBe(true);
+		expect(onOpen).toHaveBeenCalledTimes(4);
+		expect(ui.isEntryActive({ destination: 'supply', tab: 'advisor' })).toBe(true);
+	});
+
+	it('resolves Goals to daily before founding and in a challenge', () => {
+		expect.assertions(4);
+		const beforeFounding = createUi({ hasGame: false, mode: 'sandbox' });
+		beforeFounding.ui.openDestination('goals');
+		expect(beforeFounding.ui.activeDestination).toBe('money');
+		expect(beforeFounding.ui.activeTab).toBe('daily');
+
+		const challenge = createUi({ hasGame: true, mode: 'scenario' });
+		challenge.ui.openDestination('goals');
+		expect(challenge.ui.activeDestination).toBe('money');
+		expect(challenge.ui.activeTab).toBe('daily');
+	});
+
+	it('opens goals in a founded sandbox game', () => {
+		expect.assertions(2);
+		const { ui } = createUi();
+		ui.openDestination('goals');
+		expect(ui.activeDestination).toBe('goals');
+		expect(ui.activeTab).toBeNull();
+	});
+
+	it('drops the other destinations scoped focus when opening a destination', () => {
 		expect.assertions(5);
 		const { ui } = createUi();
 
 		ui.openLogistics('route-7', routePreset);
-		ui.open('stores');
-		expect(ui.activePanelId).toBe('stores');
+		ui.openDestination('stores');
+		expect(ui.activeDestination).toBe('stores');
 		expect(ui.focusedLogisticsRouteId).toBeNull();
 		expect(ui.logisticsRoutePreset).toBeNull();
 
 		ui.openStores('harbor-city');
-		ui.open('staff');
-		expect(ui.activePanelId).toBe('staff');
+		ui.openDestination('staff');
+		expect(ui.activeDestination).toBe('staff');
 		expect(ui.focusedRetailSupplyCityId).toBeNull();
 	});
 
-	it('keeps focus and preset when open targets the logistics panel again', () => {
+	it('keeps focus and preset when opening supply routes again through the generic open', () => {
 		expect.assertions(3);
 		const { ui } = createUi();
 
 		ui.openLogistics('route-7', routePreset);
-		ui.open('logistics');
-		expect(ui.activePanelId).toBe('logistics');
+		ui.openEntry({ destination: 'supply', tab: 'routes' });
+		expect(ui.activeDestination).toBe('supply');
 		expect(ui.focusedLogisticsRouteId).toBe('route-7');
 		expect(ui.logisticsRoutePreset).toBe(routePreset);
 	});
@@ -77,54 +93,37 @@ describe('createManagementUi navigation', () => {
 
 		ui.openLogistics('route-7', routePreset);
 		ui.openLogistics();
-		expect(ui.activePanelId).toBe('logistics');
+		expect(ui.activeTab).toBe('routes');
 		expect(ui.focusedLogisticsRouteId).toBeNull();
 		expect(ui.logisticsRoutePreset).toBeNull();
 	});
 
-	it('preserves focus atoms while hidden and reopens with them through open', () => {
-		expect.assertions(6);
+	it('preserves focus atoms while hidden and clears them on user close', () => {
+		expect.assertions(7);
 		const { ui } = createUi();
 
 		ui.openLogistics('route-7', routePreset);
 		ui.hide();
-		expect(ui.activePanelId).toBeNull();
-		// Anchor: hiding for another shell must not clear the logistics handoff.
+		expect(ui.activeDestination).toBeNull();
 		expect(ui.focusedLogisticsRouteId).toBe('route-7');
 		expect(ui.logisticsRoutePreset).toBe(routePreset);
 
-		ui.open('logistics');
-		expect(ui.activePanelId).toBe('logistics');
-		expect(ui.focusedLogisticsRouteId).toBe('route-7');
-		expect(ui.logisticsRoutePreset).toBe(routePreset);
-	});
-
-	it('clears the logistics and supply focus on the user close', () => {
-		expect.assertions(5);
-		const { ui } = createUi();
-
-		ui.openLogistics('route-7', routePreset);
+		ui.openEntry({ destination: 'supply', tab: 'routes' });
+		expect(ui.activeDestination).toBe('supply');
 		ui.close();
-		// Anchor: the user's close is a dismissal, not a hide.
-		expect(ui.activePanelId).toBeNull();
+		expect(ui.activeDestination).toBeNull();
 		expect(ui.focusedLogisticsRouteId).toBeNull();
 		expect(ui.logisticsRoutePreset).toBeNull();
-
-		ui.openStores('harbor-city');
-		ui.close();
-		expect(ui.focusedLogisticsRouteId).toBeNull();
-		expect(ui.focusedRetailSupplyCityId).toBeNull();
 	});
 
 	it('keeps the finance focus through a close until it is reset explicitly', () => {
 		expect.assertions(3);
 		const { ui } = createUi();
 
-		ui.open('finance');
+		ui.openDestination('money', 'finance');
 		ui.focusFinance('loan-1');
 		ui.close();
-		expect(ui.activePanelId).toBeNull();
-		// Anchor: closing does not change focusedFinanceLoanId.
+		expect(ui.activeDestination).toBeNull();
 		expect(ui.focusedFinanceLoanId).toBe('loan-1');
 		ui.clearFinanceFocus();
 		expect(ui.focusedFinanceLoanId).toBeNull();
@@ -147,36 +146,17 @@ describe('createManagementUi navigation', () => {
 		expect(ui.focusedLogisticsRouteId).toBeNull();
 	});
 
-	it('closes the current shell only when a panel opens, never on hide or close', () => {
+	it('closes the current shell only when a destination opens, never on hide or close', () => {
 		expect.assertions(3);
 		const { ui, onOpen } = createUi();
 
-		ui.open('dashboard');
+		ui.openDestination('stores');
 		expect(onOpen).toHaveBeenCalledTimes(1);
 		ui.hide();
-		ui.open('stores');
+		ui.openDestination('staff');
 		expect(onOpen).toHaveBeenCalledTimes(2);
 		ui.close();
 		expect(onOpen).toHaveBeenCalledTimes(2);
-	});
-
-	it('exposes the localized panel menu live with the locale', () => {
-		expect.assertions(6);
-		const { ui, setLocale } = createUi();
-
-		expect(ui.menu.map((item) => item.id)).toEqual([...panelOrder]);
-		const dashboard = ui.menu.find((item) => item.id === 'dashboard')!;
-		expect(dashboard.label).toBe(createI18n('en').labels.managementPanel('dashboard'));
-		expect(dashboard.shortcut).toBe(MANAGEMENT_PANEL_SHORTCUT_KEY.dashboard);
-
-		setLocale('ja');
-		expect(ui.menu.find((item) => item.id === 'dashboard')!.label).toBe(
-			createI18n('ja').labels.managementPanel('dashboard')
-		);
-
-		expect(ui.activePanel).toBeNull();
-		ui.open('finance');
-		expect(ui.activePanel?.id).toBe('finance');
 	});
 
 	it('accepts a committed route removal by clearing only the matching focus', () => {

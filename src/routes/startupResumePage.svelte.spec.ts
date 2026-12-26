@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -16,6 +17,17 @@ import type { ScenarioDefinitionRef } from '$lib/scenarios/types';
 import RetailSimulationPage from './+page.svelte';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('$lib/persistence/scenarioRepositoryFactory', () => ({
@@ -242,7 +254,7 @@ describe('startup autosave resume and New Game flow', () => {
 				await expect.element(page.getByText('Avoid negative cash', { exact: true })).toBeVisible();
 
 				const strip = document.querySelector('.scenario-progress');
-				const dock = document.querySelector('.control-desk .dock');
+				const dock = document.querySelector('[data-frame-part="bottom-bar"]');
 				expect(strip).not.toBeNull();
 				expect(dock).not.toBeNull();
 				const stripBox = strip!.getBoundingClientRect();

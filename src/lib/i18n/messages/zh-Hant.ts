@@ -1013,15 +1013,15 @@ export const zhHant = {
 			build: '切換建設選單',
 			cameraPan: '平移鏡頭',
 			mapViews: '零售 / 工業 / 世界檢視',
-			dashboard: '切換儀表板',
-			policies: '切換政策',
-			staff: '切換員工',
+			goals: '切換目標',
 			stores: '切換店鋪',
-			decisions: '切換決策',
+			rules: '切換規則',
+			staff: '切換員工',
+			chains: '切換商品鏈',
+			routes: '切換物流',
 			reports: '切換報表',
-			productChains: '切換商品鏈',
 			finance: '切換財務',
-			logistics: '切換物流',
+			events: '切換決策',
 			pauseResume: '暫停或繼續時間',
 			escape: '開啟選單，或關閉 / 取消',
 			cheatSheet: '切換此快捷鍵表'
@@ -1571,16 +1571,26 @@ export const zhHant = {
 			retail: '零售',
 			industry: '工業'
 		},
-		managementPanels: {
-			dashboard: '儀表板',
-			policies: '政策',
-			staff: '員工',
+		destinations: {
+			build: '建造',
 			stores: '商店',
-			decisions: '決策',
+			staff: '員工',
+			supply: '供應',
+			money: '資金',
+			goals: '目標',
+			events: '事件',
+			menu: '選單'
+		},
+		tabs: {
+			stores: '商店',
+			rules: '規則',
+			staff: '員工',
+			chains: '鏈條',
+			routes: '路線',
+			advisor: '顧問',
+			daily: '每日',
 			reports: '報表',
-			productChains: '產品鏈',
-			finance: '財務',
-			logistics: '物流'
+			finance: '財務'
 		},
 		loanPurposes: {
 			founding: '創業貸款',

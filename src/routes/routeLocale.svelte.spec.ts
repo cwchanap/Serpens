@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -14,6 +15,17 @@ import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFac
 import { createSaveUi } from './saveUi.svelte';
 import RetailSimulationPage from './+page.svelte';
 import type { GameRouteController } from './gameRouteController';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 /** Mounted-route locale contract: guarded storage/navigator initialization, live document language, and cash-recovery dismissal keyed on the primitive crisis kind. */
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
@@ -118,7 +130,7 @@ function missedPaymentGame(base: GameState): GameState {
 }
 
 function dayNumber(): number {
-	const text = document.querySelector('.control-desk .day')?.textContent ?? '';
+	const text = document.querySelector('.time-controls .day')?.textContent ?? '';
 	return Number(text.match(/\d+/)?.[0] ?? 0);
 }
 

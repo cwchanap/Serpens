@@ -1,11 +1,13 @@
 <script lang="ts">
-	import HudIcon from '$lib/components/game/HudIcon.svelte';
-	import { focusTrap } from '$lib/a11y/focusTrap';
 	import ActiveModifiers from '$lib/components/game/ActiveModifiers.svelte';
 	import DailyResultSummary from '$lib/components/game/DailyResultSummary.svelte';
 	import DecisionQueue from '$lib/components/game/DecisionQueue.svelte';
 	import FinancePanel from '$lib/components/game/FinancePanel.svelte';
+	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
+	import GameModal from '$lib/components/game/GameModal.svelte';
+	import GameTray from '$lib/components/game/GameTray.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
+	import ManagerDelegationPanel from '$lib/components/game/ManagerDelegationPanel.svelte';
 	import PolicyPanel from '$lib/components/game/PolicyPanel.svelte';
 	import ProductChainsPanel from '$lib/components/game/ProductChainsPanel.svelte';
 	import ReportsPanel from '$lib/components/game/ReportsPanel.svelte';
@@ -13,12 +15,14 @@
 	import SandboxProgression from '$lib/components/game/SandboxProgression.svelte';
 	import Scorecard from '$lib/components/game/Scorecard.svelte';
 	import StaffPanel from '$lib/components/game/StaffPanel.svelte';
-	import ManagerDelegationPanel from '$lib/components/game/ManagerDelegationPanel.svelte';
 	import StoreOverview from '$lib/components/game/StoreOverview.svelte';
+	import SupplyAdvisor from '$lib/components/game/SupplyAdvisor.svelte';
 	import { buildRetailCitySupplyViews } from '$lib/components/game/retailSupplySources';
 	import { buildLogisticsPanelView } from '$lib/components/game/logisticsPanel';
+	import type { GameShellTab, GameShellVariant } from '$lib/components/game/gameShell';
 	import { getFinanceMetrics } from '$lib/game/financeMetrics';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
+	import { GAME_DESTINATION_TABLE, type GameTabId } from '$lib/game/navigation';
 	import { summarizeReports, buildDailyResultView } from '$lib/game/reports';
 	import type { ManualTransferInput } from '$lib/game/interCityLogistics';
 	import type { FinanceMetrics } from '$lib/game/financeMetrics';
@@ -28,16 +32,18 @@
 		GameState,
 		LoanTermDays,
 		ManagerDelegation,
-		PolicyOverrideScope,
-		ProductId
+		PolicyOverrideScope
 	} from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { MutationAvailability } from './gameRouteController';
 	import type { ManagementUi, ManagementUiCommands } from './managementUi.svelte';
+	import type { SupplyPlannerUi } from './supplyPlannerUi.svelte';
 
 	interface Props {
-		/** Navigation owner: active panel, menu and the panel-scoped focus atoms. */
+		/** Navigation owner: open destination/tab and the panel-scoped focus atoms. */
 		ui: ManagementUi;
+		/** Supply advisor owner (lazy plan context and handoff actions). */
+		planner: SupplyPlannerUi;
 		/** Live game; null before the company is founded. */
 		game: GameState | null;
 		/** Starter preview rendered as the panel surface before a company exists. */
@@ -47,14 +53,13 @@
 		availability: MutationAvailability;
 		disabledReason: string | null;
 		commands: ManagementUiCommands;
-		plannerProductIds?: readonly ProductId[];
-		onPlanProduct?: (productId: ProductId) => void;
 		/** Notified with the removed route id, but only after a committed removal. */
 		onRouteRemoved: (routeId: string) => void;
 	}
 
 	let {
 		ui,
+		planner,
 		game,
 		fallback,
 		mode,
@@ -62,13 +67,14 @@
 		availability,
 		disabledReason,
 		commands,
-		plannerProductIds = [],
-		onPlanProduct = () => {},
 		onRouteRemoved
 	}: Props = $props();
 
-	const panelId = $derived(ui.activePanelId);
-	const panelLabel = $derived(ui.activePanel?.label ?? '');
+	const destination = $derived(ui.activeDestination);
+	const tab = $derived(ui.activeTab);
+	const shell = $derived(destination ? GAME_DESTINATION_TABLE[destination].shell : null);
+	const title = $derived(destination ? i18n.labels.destination(destination) : '');
+	const closeLabel = $derived(i18n.t('route.controlTower.closePanel', { panel: title }));
 	// Panels open even before a store is founded; the starter preview stands in
 	// for the game and the command handlers below no-op until a game exists.
 	const panelGame = $derived(game ?? fallback);
@@ -77,48 +83,87 @@
 	const currentCash = $derived(game !== null ? game.cash : null);
 	const sandboxProgressionGame = $derived(mode === 'sandbox' ? game : null);
 	const retailSupplyDisabled = $derived(game === null || !availability.setRetailSupplySource);
-	// Expensive panel projections are gated on their own panel being active.
-	const financeMetrics = $derived(panelId === 'finance' ? getFinanceMetrics(panelGame) : null);
-	const logisticsView = $derived(
-		panelId === 'logistics' ? buildLogisticsPanelView(panelGame, i18n) : null
+	// Expensive panel projections are gated on their own tab being active.
+	const storesTabActive = $derived(destination === 'stores' && tab === 'stores');
+	const financeMetrics = $derived(
+		destination === 'money' && tab === 'finance' ? getFinanceMetrics(panelGame) : null
 	);
-	const retailSupplyViews = $derived(buildRetailCitySupplyViews(panelGame, i18n));
+	const logisticsView = $derived(
+		destination === 'supply' && tab === 'routes' ? buildLogisticsPanelView(panelGame, i18n) : null
+	);
+	const retailSupplyViews = $derived(
+		storesTabActive ? buildRetailCitySupplyViews(panelGame, i18n) : null
+	);
 
 	let reportDays = $state(14);
-	const reportWindow = $derived(panelGame.reports.slice(-reportDays));
 
-	let dialogEl: HTMLElement | undefined = $state();
-	$effect(() => {
-		// The {#key panelId} block below destroys its contents on every panel
-		// switch — including whatever control initiated it (the dashboard card's
-		// Reports/Finance actions, or a keyboard shortcut pressed from inside a
-		// panel). When that happens focus falls back to <body>. The focusTrap's
-		// keydown listener lives on the document, so a body-level Tab IS caught
-		// and reclaimed — but only on the next keypress; focus would sit dead on
-		// <body> until then. Hand it to the now-current tab right away.
-		// `panelId` must be read unconditionally so this effect re-runs on swap —
-		// build the selector before the optional chain, because `dialogEl?.`
-		// short-circuits and would otherwise skip the read while dialogEl is
-		// still undefined.
-		const panelTabSelector = `.tower-tabs button[data-panel-id="${panelId}"]`;
-		const target = dialogEl?.querySelector<HTMLElement>(panelTabSelector);
-		if (!dialogEl || dialogEl.contains(document.activeElement) || !target) return;
-		target.focus({ preventScroll: true });
-		// `preventScroll` above stops the page from jumping, but the tab strip
-		// itself scrolls (sideways at ≤600px) — bring the focused tab into view.
-		target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	const shelfTabs = $derived.by<GameShellTab[]>(() => {
+		const tabEntry = (id: GameTabId, icon: GameShellTab['icon']): GameShellTab => ({
+			id,
+			label: i18n.labels.tab(id),
+			icon
+		});
+		switch (destination) {
+			case 'stores':
+				return [tabEntry('stores', 'stores'), tabEntry('rules', 'rule-pricing')];
+			case 'staff':
+				return [tabEntry('staff', 'people')];
+			case 'supply':
+				return [
+					tabEntry('chains', 'box'),
+					tabEntry('routes', 'truck'),
+					tabEntry('advisor', 'globe')
+				];
+			case 'money':
+				return [
+					tabEntry('daily', 'sun'),
+					tabEntry('reports', 'chart'),
+					tabEntry('finance', 'bank')
+				];
+			default:
+				return [];
+		}
 	});
+	// Every moved panel body is old content until its redesign ticket lands.
+	const variant: GameShellVariant = 'wide';
+
+	// Removing the keyed tab body can drop focus on <body>; move it to the
+	// active tab button (or the shell itself) when that happens.
+	$effect(() => {
+		void destination;
+		void tab;
+		const activeShell = document.querySelector<HTMLElement>(
+			'[data-shell="drawer"], [data-shell="tray"], [data-shell="modal"]'
+		);
+		if (!activeShell) return;
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && active !== document.body && activeShell.contains(active)) {
+			return;
+		}
+		if (active instanceof HTMLElement && active !== document.body && active !== activeShell) {
+			return;
+		}
+		const tabButton = tab
+			? activeShell.querySelector<HTMLElement>(`.game-shell-tab[data-tab-id="${tab}"]`)
+			: null;
+		(tabButton ?? activeShell).focus({ preventScroll: true });
+	});
+
+	function selectTab(tabId: string): void {
+		if (!destination || ui.activeTab === tabId) return;
+		ui.openEntry({ destination, tab: tabId as GameTabId });
+	}
 
 	function requireFinanceMetrics(): FinanceMetrics {
 		if (financeMetrics === null) {
-			throw new Error('ManagementPanelHost invariant: financeMetrics required for finance panel');
+			throw new Error('ManagementPanelHost invariant: financeMetrics required for finance tab');
 		}
 		return financeMetrics;
 	}
 
 	function requireLogisticsView(): LogisticsPanelView {
 		if (logisticsView === null) {
-			throw new Error('ManagementPanelHost invariant: logisticsView required for logistics panel');
+			throw new Error('ManagementPanelHost invariant: logisticsView required for routes tab');
 		}
 		return logisticsView;
 	}
@@ -269,220 +314,138 @@
 	}
 </script>
 
-<div class="tower-backdrop">
-	<button
-		type="button"
-		class="tower-backdrop-button"
-		aria-label={i18n.t('route.controlTower.dismiss', { panel: panelLabel })}
-		onclick={() => ui.close()}
-	></button>
-	<div
-		class="control-tower-overlay paper"
-		class:chain-panel={panelId === 'productChains'}
-		role="dialog"
-		aria-modal="true"
-		aria-label={panelLabel}
-		data-focused-finance-loan={panelId === 'finance'
-			? (ui.focusedFinanceLoanId ?? undefined)
-			: undefined}
-		bind:this={dialogEl}
-		{@attach focusTrap}
-	>
-		{#if panelId !== 'productChains'}
-			<div class="tower-header">
-				<div>
-					<p class="eyebrow">
-						{panelId === 'reports' && reportWindow.length > 0
-							? i18n.t('reportsPanel.dayRange', {
-									start: i18n.format.integer(reportWindow[0].day),
-									end: i18n.format.integer(reportWindow.at(-1)!.day)
-								})
-							: i18n.t('route.controlTower.eyebrow')}
-					</p>
-					<h2>{panelLabel}</h2>
+{#snippet panelBody()}
+	{#key `${destination}:${tab}`}
+		{#if destination === 'stores'}
+			{#if tab === 'rules'}
+				<PolicyPanel
+					{i18n}
+					game={panelGame}
+					onChange={changePolicy}
+					onSetPolicyOverride={setPolicyOverride}
+					onClearPolicyOverrideField={clearPolicyOverrideField}
+					onResetPolicyOverrideScope={resetPolicyOverrideScope}
+					canUpdate={availability.updatePolicy}
+					canUpdateScoped={availability.scopedPolicy}
+					{disabledReason}
+				/>
+			{:else}
+				<div class="stores-surfaces">
+					<RetailSupplySources
+						retailCities={retailSupplyViews ?? []}
+						disabled={retailSupplyDisabled}
+						focusedRetailCityId={ui.focusedRetailSupplyCityId}
+						onChange={setRetailSupplySource}
+					/>
+					<StoreOverview
+						{i18n}
+						stores={panelGame.stores}
+						staff={panelGame.staff}
+						latestReports={summary.latest?.storeReports ?? []}
+					/>
 				</div>
-				<div
-					class="tower-actions"
-					role="group"
-					aria-label={i18n.t('route.controlTower.panelStatus', { panel: panelLabel })}
-				>
-					{#if panelId === 'logistics' && logisticsView}
-						<span class="ticker"
-							><span class="metric-label">{i18n.t('logisticsPanel.ui.delivered')}</span>
-							<strong>{i18n.format.integer(logisticsView.totals.deliveredUnits)}</strong></span
-						>
-						<span class="ticker"
-							><span class="metric-label">{i18n.t('logisticsPanel.ui.freight')}</span>
-							<strong>{i18n.format.currency(logisticsView.totals.transportCost)}</strong></span
-						>
-					{:else if panelId === 'staff'}
-						<span class="ticker"
-							>{i18n.t('staffPanel.hiredCountShort', {
-								count: i18n.format.integer(panelGame.staff.length)
-							})}</span
-						>
-						<strong class="ticker">{i18n.format.currency(panelGame.cash)}</strong>
-					{:else if panelId === 'reports'}
-						<div
-							class="report-windows"
-							role="group"
-							aria-label={i18n.t('reportsPanel.chart.window')}
-						>
-							{#each [7, 14, 30] as days (days)}
-								<button
-									type="button"
-									aria-pressed={reportDays === days}
-									aria-label={i18n.t('reportsPanel.shortDays', { days })}
-									onclick={() => (reportDays = days)}
-									>{i18n.t('reportsPanel.shortDays', { days })}</button
-								>
-							{/each}
-						</div>
-					{:else}
-						<span class="ticker"
-							>{i18n.t('topBar.day', { day: i18n.format.integer(panelGame.day) })}</span
-						>
-						<strong class="ticker">{i18n.format.currency(panelGame.cash)}</strong>
-					{/if}
-					<button
-						type="button"
-						class="close-tower btn-danger"
-						aria-label={i18n.t('route.controlTower.closePanel', { panel: panelLabel })}
-						onclick={() => ui.close()}
-					>
-						×
-					</button>
-				</div>
-			</div>
-		{/if}
-
-		<nav class="tower-tabs" aria-label={i18n.t('route.menu.managementPanels')}>
-			{#each ui.menu as item (item.id)}
-				<button
-					type="button"
-					aria-label={item.label}
-					title={`${item.label} (${item.shortcut})`}
-					data-panel-id={item.id}
-					aria-current={panelId === item.id ? 'page' : undefined}
-					onclick={() => {
-						if (panelId !== item.id) ui.open(item.id);
-					}}
-				>
-					<HudIcon name={item.id} /><span>{item.label}</span>
-				</button>
-			{/each}
-		</nav>
-		<div class="tower-content">
-			{#key panelId}
-				{#if panelId === 'dashboard'}
-					<div class="dashboard-surfaces">
-						{#if sandboxProgressionGame}
-							<SandboxProgression game={sandboxProgressionGame} {i18n} />
-						{/if}
-						<DailyResultSummary
-							{i18n}
-							view={dailyResultView}
-							{currentCash}
-							onOpenReports={() => ui.open('reports')}
-							onOpenFinance={() => ui.open('finance')}
-						/>
-						<Scorecard
-							{i18n}
-							scorecard={panelGame.scorecard}
-							lastReport={panelGame.reports.at(-1) ?? null}
-						/>
-					</div>
-				{:else if panelId === 'policies'}
-					<PolicyPanel
+			{/if}
+		{:else if destination === 'staff'}
+			<div class="staff-surfaces">
+				<StaffPanel
+					compact
+					{i18n}
+					stores={panelGame.stores}
+					staff={panelGame.staff}
+					hiringCandidates={panelGame.hiringCandidates}
+					cash={panelGame.cash}
+					onHire={hireStaff}
+					onAssign={assignStaff}
+					onUnassign={unassignStaff}
+					onRelease={releaseStaff}
+					onPromote={promoteStaff}
+					canHire={availability.hireStaff}
+					canAssign={availability.assignStaff}
+					canUnassign={availability.unassignStaff}
+					canRelease={availability.releaseStaff}
+					canPromote={availability.promoteStaff}
+					{disabledReason}
+				/>
+				<PolicyPanel
+					compact
+					{i18n}
+					game={panelGame}
+					onChange={changePolicy}
+					onSetPolicyOverride={setPolicyOverride}
+					onClearPolicyOverrideField={clearPolicyOverrideField}
+					onResetPolicyOverrideScope={resetPolicyOverrideScope}
+					canUpdate={availability.updatePolicy}
+					canUpdateScoped={availability.scopedPolicy}
+					{disabledReason}
+				/>
+				<details>
+					<summary>{i18n.t('managerDelegationPanel.title')}</summary>
+					<ManagerDelegationPanel
 						{i18n}
 						game={panelGame}
-						onChange={changePolicy}
-						onSetPolicyOverride={setPolicyOverride}
-						onClearPolicyOverrideField={clearPolicyOverrideField}
-						onResetPolicyOverrideScope={resetPolicyOverrideScope}
-						canUpdate={availability.updatePolicy}
-						canUpdateScoped={availability.scopedPolicy}
+						onChange={setManagerDelegation}
+						onRemove={removeManagerDelegation}
+						canUpdate={availability.delegation}
 						{disabledReason}
 					/>
-				{:else if panelId === 'staff'}
-					<div class="staff-surfaces">
-						<StaffPanel
-							compact
-							{i18n}
-							stores={panelGame.stores}
-							staff={panelGame.staff}
-							hiringCandidates={panelGame.hiringCandidates}
-							cash={panelGame.cash}
-							onHire={hireStaff}
-							onAssign={assignStaff}
-							onUnassign={unassignStaff}
-							onRelease={releaseStaff}
-							onPromote={promoteStaff}
-							canHire={availability.hireStaff}
-							canAssign={availability.assignStaff}
-							canUnassign={availability.unassignStaff}
-							canRelease={availability.releaseStaff}
-							canPromote={availability.promoteStaff}
-							{disabledReason}
-						/>
-						<PolicyPanel
-							compact
-							{i18n}
-							game={panelGame}
-							onChange={changePolicy}
-							onSetPolicyOverride={setPolicyOverride}
-							onClearPolicyOverrideField={clearPolicyOverrideField}
-							onResetPolicyOverrideScope={resetPolicyOverrideScope}
-							canUpdate={availability.updatePolicy}
-							canUpdateScoped={availability.scopedPolicy}
-							{disabledReason}
-						/>
-						<details>
-							<summary>{i18n.t('managerDelegationPanel.title')}</summary>
-							<ManagerDelegationPanel
-								{i18n}
-								game={panelGame}
-								onChange={setManagerDelegation}
-								onRemove={removeManagerDelegation}
-								canUpdate={availability.delegation}
-								{disabledReason}
-							/>
-						</details>
+				</details>
+			</div>
+		{:else if destination === 'supply'}
+			{#if tab === 'routes'}
+				<LogisticsPanel
+					game={panelGame}
+					view={requireLogisticsView()}
+					availability={{
+						sandboxActions: availability.manageLogistics,
+						createRoute: availability.createRecurringRoute,
+						updateRoute: availability.updateRecurringRoute,
+						pauseResumeRoute: availability.pauseRecurringRoute || availability.resumeRecurringRoute
+					}}
+					focusedRouteId={ui.focusedLogisticsRouteId}
+					routePreset={ui.logisticsRoutePreset}
+					{disabledReason}
+					{i18n}
+					onDispatchManualTransfer={dispatchManualTransfer}
+					onCreateRecurringRoute={createRecurringRoute}
+					onUpdateRecurringRoute={updateRecurringRoute}
+					onPauseRecurringRoute={pauseRecurringRoute}
+					onResumeRecurringRoute={resumeRecurringRoute}
+					onReprioritizeRecurringRoute={reprioritizeRecurringRoute}
+					onRemoveRecurringRoute={removeRecurringRoute}
+				/>
+			{:else if tab === 'advisor'}
+				<SupplyAdvisor
+					result={planner.result}
+					productIds={planner.productIds}
+					selectedProductId={planner.effectiveProductId}
+					horizonDays={planner.context.horizonDays}
+					{i18n}
+					onSelectProduct={planner.selectProduct}
+					onSelectHorizon={planner.selectHorizon}
+					onAction={planner.handleAction}
+				/>
+			{:else}
+				<ProductChainsPanel
+					{i18n}
+					game={panelGame}
+					onPlanProduct={planner.planProduct}
+					plannerProductIds={planner.productIds}
+				/>
+			{/if}
+		{:else if destination === 'money'}
+			{#if tab === 'reports'}
+				<div class="reports-tab">
+					<div class="report-windows" role="group" aria-label={i18n.t('reportsPanel.chart.window')}>
+						{#each [7, 14, 30] as days (days)}
+							<button
+								type="button"
+								aria-pressed={reportDays === days}
+								aria-label={i18n.t('reportsPanel.shortDays', { days })}
+								onclick={() => (reportDays = days)}
+								>{i18n.t('reportsPanel.shortDays', { days })}</button
+							>
+						{/each}
 					</div>
-				{:else if panelId === 'stores'}
-					<div class="stores-surfaces">
-						<RetailSupplySources
-							retailCities={retailSupplyViews}
-							disabled={retailSupplyDisabled}
-							focusedRetailCityId={ui.focusedRetailSupplyCityId}
-							onChange={setRetailSupplySource}
-						/>
-						<StoreOverview
-							{i18n}
-							stores={panelGame.stores}
-							staff={panelGame.staff}
-							latestReports={summary.latest?.storeReports ?? []}
-						/>
-					</div>
-				{:else if panelId === 'decisions'}
-					<div class="decisions-surfaces">
-						<DecisionQueue
-							{i18n}
-							game={panelGame}
-							decisions={panelGame.decisions}
-							onResolve={chooseDecision}
-							canResolve={availability.resolveDecision}
-							{disabledReason}
-						/>
-						<ActiveModifiers
-							{i18n}
-							day={panelGame.day}
-							modifiers={panelGame.events.activeModifiers}
-							routes={panelGame.logistics.recurringRoutes}
-							competitors={panelGame.competitors}
-						/>
-					</div>
-				{:else if panelId === 'reports'}
 					<ReportsPanel
 						{i18n}
 						{summary}
@@ -490,38 +453,9 @@
 						stores={panelGame.stores}
 						chartDays={reportDays}
 					/>
-				{:else if panelId === 'productChains'}
-					<ProductChainsPanel
-						{i18n}
-						game={panelGame}
-						{onPlanProduct}
-						{plannerProductIds}
-						onClose={() => ui.close()}
-					/>
-				{:else if panelId === 'logistics'}
-					<LogisticsPanel
-						game={panelGame}
-						view={requireLogisticsView()}
-						availability={{
-							sandboxActions: availability.manageLogistics,
-							createRoute: availability.createRecurringRoute,
-							updateRoute: availability.updateRecurringRoute,
-							pauseResumeRoute:
-								availability.pauseRecurringRoute || availability.resumeRecurringRoute
-						}}
-						focusedRouteId={ui.focusedLogisticsRouteId}
-						routePreset={ui.logisticsRoutePreset}
-						{disabledReason}
-						{i18n}
-						onDispatchManualTransfer={dispatchManualTransfer}
-						onCreateRecurringRoute={createRecurringRoute}
-						onUpdateRecurringRoute={updateRecurringRoute}
-						onPauseRecurringRoute={pauseRecurringRoute}
-						onResumeRecurringRoute={resumeRecurringRoute}
-						onReprioritizeRecurringRoute={reprioritizeRecurringRoute}
-						onRemoveRecurringRoute={removeRecurringRoute}
-					/>
-				{:else if panelId === 'finance'}
+				</div>
+			{:else if tab === 'finance'}
+				<div class="finance-tab" data-focused-finance-loan={ui.focusedFinanceLoanId ?? undefined}>
 					<FinancePanel
 						game={panelGame}
 						metrics={requireFinanceMetrics()}
@@ -533,13 +467,88 @@
 						onPayoff={payoff}
 						onRefinance={refinance}
 					/>
-				{/if}
-			{/key}
-		</div>
-	</div>
-</div>
+				</div>
+			{:else}
+				<div class="dashboard-surfaces">
+					<DailyResultSummary
+						{i18n}
+						view={dailyResultView}
+						{currentCash}
+						onOpenReports={() => ui.openEntry({ destination: 'money', tab: 'reports' })}
+						onOpenFinance={() => ui.openEntry({ destination: 'money', tab: 'finance' })}
+					/>
+					<Scorecard
+						{i18n}
+						scorecard={panelGame.scorecard}
+						lastReport={panelGame.reports.at(-1) ?? null}
+					/>
+				</div>
+			{/if}
+		{:else if destination === 'events'}
+			<div class="decisions-surfaces">
+				<DecisionQueue
+					{i18n}
+					game={panelGame}
+					decisions={panelGame.decisions}
+					onResolve={chooseDecision}
+					canResolve={availability.resolveDecision}
+					{disabledReason}
+				/>
+				<ActiveModifiers
+					{i18n}
+					day={panelGame.day}
+					modifiers={panelGame.events.activeModifiers}
+					routes={panelGame.logistics.recurringRoutes}
+					competitors={panelGame.competitors}
+				/>
+			</div>
+		{:else if destination === 'goals'}
+			{#if sandboxProgressionGame}
+				<SandboxProgression game={sandboxProgressionGame} {i18n} />
+			{/if}
+		{/if}
+	{/key}
+{/snippet}
+
+{#if destination && shell}
+	{#if shell === 'drawer'}
+		<GameDrawer
+			{title}
+			{closeLabel}
+			onClose={() => ui.close()}
+			tabs={shelfTabs}
+			activeTab={tab ?? undefined}
+			tabsLabel={title}
+			onSelectTab={selectTab}
+			{variant}
+		>
+			{@render panelBody()}
+		</GameDrawer>
+	{:else if shell === 'tray'}
+		<GameTray
+			{title}
+			{closeLabel}
+			onClose={() => ui.close()}
+			tabs={shelfTabs}
+			activeTab={tab ?? undefined}
+			tabsLabel={title}
+			onSelectTab={selectTab}
+			{variant}
+		>
+			{@render panelBody()}
+		</GameTray>
+	{:else}
+		<GameModal {title} {closeLabel} onClose={() => ui.close()} {variant}>
+			{@render panelBody()}
+		</GameModal>
+	{/if}
+{/if}
 
 <style>
+	.reports-tab {
+		display: grid;
+		gap: 0.75rem;
+	}
 	.report-windows {
 		display: flex;
 	}
@@ -556,60 +565,6 @@
 	.report-windows button[aria-pressed='true'] {
 		background: var(--paper-300);
 	}
-	.metric-label {
-		font: 700 10px var(--font-mono);
-		color: var(--brass-700);
-		letter-spacing: 1px;
-		text-transform: uppercase;
-	}
-	.control-tower-overlay h2 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-size: 26px;
-		font-weight: 400;
-		line-height: 1.1;
-		color: var(--ink-700);
-	}
-
-	.ticker {
-		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums lining-nums;
-		color: var(--ink-700);
-	}
-
-	.tower-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 40;
-		display: grid;
-		place-items: center;
-		padding: 1rem;
-		background: rgba(20, 16, 10, 0.74);
-		backdrop-filter: blur(4px);
-	}
-
-	.tower-backdrop-button {
-		position: absolute;
-		inset: 0;
-		padding: 0;
-		border: 0;
-		background: transparent;
-	}
-
-	.control-tower-overlay {
-		position: relative;
-		z-index: 1;
-		width: min(1180px, 100%);
-		max-height: calc(100vh - 3rem);
-		overflow: hidden;
-		display: grid;
-		grid-template-columns: 76px minmax(0, 1fr);
-		grid-template-rows: auto minmax(0, 1fr);
-		gap: 1rem;
-		padding: 1.25rem;
-		animation-delay: 160ms;
-	}
-
 	.decisions-surfaces,
 	.stores-surfaces {
 		display: grid;
@@ -617,165 +572,15 @@
 		align-items: start;
 		gap: 1rem;
 	}
-
 	.staff-surfaces,
 	.dashboard-surfaces {
 		display: grid;
 		gap: 1rem;
 	}
-	.tower-header .eyebrow {
-		margin: 0;
-		font-size: 11px;
-		line-height: 14px;
-	}
-	.tower-header {
-		grid-column: 2;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--brass-500);
-	}
-
-	.tower-actions {
-		display: flex;
-		align-items: center;
-		gap: 0.65rem;
-	}
-
-	.tower-actions span,
-	.tower-actions strong {
-		color: var(--ink-700);
-		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums lining-nums;
-		white-space: nowrap;
-	}
-
-	.tower-actions strong {
-		font-weight: 700;
-	}
-
-	.chain-panel .tower-content {
-		grid-row: 1 / -1;
-	}
-	.close-tower {
-		white-space: nowrap;
-	}
-
-	@media (max-width: 980px) {
-		.control-tower-overlay {
-			max-height: calc(100vh - 1rem);
-			padding: 0.85rem;
-		}
-
+	@container shell (max-width: 980px) {
 		.decisions-surfaces,
-		.stores-surfaces,
-		.staff-surfaces {
+		.stores-surfaces {
 			grid-template-columns: 1fr;
-		}
-
-		.staff-surfaces {
-			display: grid;
-			gap: 1rem;
-		}
-		.tower-header {
-			align-items: stretch;
-			flex-direction: column;
-		}
-
-		.tower-actions {
-			align-items: stretch;
-			flex-direction: column;
-		}
-	}
-	.tower-tabs {
-		grid-column: 1;
-		grid-row: 1 / 3;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		overflow-y: auto;
-		padding: 0 19px 0 0;
-		border-right: 1px solid var(--brass-500);
-	}
-	.tower-tabs button {
-		display: grid;
-		place-items: center;
-		gap: 0.15rem;
-		min-height: 52px;
-		flex-shrink: 0;
-		border: 1px solid var(--paper-edge);
-		background: var(--paper-100);
-		color: var(--ink-500);
-		padding: 0.4rem 0.1rem;
-	}
-	.tower-tabs span {
-		display: none;
-	}
-	.tower-tabs button[aria-current='page'] {
-		background: var(--paper-300);
-		color: var(--ink-900);
-	}
-	.tower-tabs button:focus-visible {
-		outline: 2px solid var(--wax-red);
-		outline-offset: 2px;
-	}
-	.tower-content {
-		grid-column: 2;
-		min-width: 0;
-		overflow: auto;
-		padding: 0 0 0.4rem;
-	}
-	.close-tower {
-		width: 2.5rem;
-		height: 2.5rem;
-		padding: 0;
-		border-radius: 2px;
-		font-size: 1.4rem;
-	}
-	@media (max-width: 600px) {
-		.tower-backdrop {
-			padding: 0.4rem;
-		}
-		.control-tower-overlay {
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto auto minmax(0, 1fr);
-			padding: 0.65rem;
-			gap: 0.65rem;
-			max-height: calc(100dvh - 0.8rem);
-		}
-		.tower-tabs {
-			grid-row: 2;
-			padding: 0;
-			border-right: 0;
-			flex-direction: row;
-			overflow-x: auto;
-		}
-		.tower-tabs button {
-			min-width: 3.2rem;
-		}
-		.tower-header,
-		.tower-actions {
-			flex-direction: row;
-			align-items: center;
-			gap: 0.5rem;
-		}
-		.tower-header,
-		.tower-content {
-			grid-column: 1;
-		}
-		.chain-panel {
-			grid-template-rows: auto minmax(0, 1fr);
-		}
-		.chain-panel .tower-tabs {
-			grid-row: 1;
-		}
-		.chain-panel .tower-content {
-			grid-row: 2;
-		}
-		.tower-actions .ticker {
-			font-size: 0.7rem;
 		}
 	}
 </style>

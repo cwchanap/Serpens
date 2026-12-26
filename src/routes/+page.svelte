@@ -1,36 +1,34 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import ControlDesk from '$lib/components/game/ControlDesk.svelte';
-	import OpeningGuidance from '$lib/components/game/OpeningGuidance.svelte';
+	import AlertColumn from '$lib/components/game/AlertColumn.svelte';
+	import AudioSettings from '$lib/components/game/AudioSettings.svelte';
+	import BottomBar from '$lib/components/game/BottomBar.svelte';
 	import CashRecoveryGuidance from '$lib/components/game/CashRecoveryGuidance.svelte';
-	import SavePanelHost from './SavePanelHost.svelte';
-	import { createSaveUi } from './saveUi.svelte';
-	import { createScenarioUi } from './scenarioUi.svelte';
-	import RouteHeader from './RouteHeader.svelte';
-	import ScenarioCatalogHost from './ScenarioCatalogHost.svelte';
-	import ScenarioProgressHost from './ScenarioProgressHost.svelte';
-	import ScenarioMenuActions from './ScenarioMenuActions.svelte';
-	import ScenarioResultsHost from './ScenarioResultsHost.svelte';
+	import GameMenu from '$lib/components/game/GameMenu.svelte';
+	import GameModal from '$lib/components/game/GameModal.svelte';
+	import OpeningGuidance from '$lib/components/game/OpeningGuidance.svelte';
 	import ShortcutCheatSheet from '$lib/components/game/ShortcutCheatSheet.svelte';
-	import type { SfxCueId } from '$lib/audio/audioCatalog';
+	import TimeControls from '$lib/components/game/TimeControls.svelte';
+	import TopStrip from '$lib/components/game/TopStrip.svelte';
+	import { buildAlertReadModel, EMPTY_ALERT_READ_MODEL } from '$lib/game/alertReadModel';
 	import {
 		buildStockStatusContextsByStore,
 		collectGameAlerts,
 		type GameAlert
 	} from '$lib/game/alerts';
+	import { isTypingElement } from '$lib/game/keyboardShortcuts';
+	import {
+		type DestinationEntry,
+		type DestinationOpenContext,
+		type GameDestinationId
+	} from '$lib/game/navigation';
 	import { localizeGameAlert } from '$lib/i18n/gameCopy';
 	import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
-	import { resolveMapAlertDestination } from './mapNavigationRoute';
-	import { createRoutePreviewGame } from './routePreviewGame';
-	import { createRouteAudio } from './routeAudio.svelte';
-	import { createRouteLocale } from './routeLocale.svelte';
-	import { createSimulationClock } from './simulationClock.svelte';
-	import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 	import { encodeIndustrialPlacementKey } from '$lib/game/supplyPlannerActions';
-	import { isFinanceReviewEscapeOwned } from './financePurchaseReview';
 	import { WORLD_CITY_CATALOG } from '$lib/game/world';
-	import type { GameState, WorldCityId } from '$lib/game/types';
+	import type { GameState, ProductId, WorldCityId } from '$lib/game/types';
+	import type { SfxCueId } from '$lib/audio/audioCatalog';
 	import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 	import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
 	import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
@@ -51,13 +49,13 @@
 	import { createManagementUi } from './managementUi.svelte';
 	import ConstructionControls from './ConstructionControls.svelte';
 	import { createSupplyPlannerUi } from './supplyPlannerUi.svelte';
-	import SupplyAdvisorHost from './SupplyAdvisorHost.svelte';
 	import ManagementPanelHost from './ManagementPanelHost.svelte';
 	import MapInspectorHost from './MapInspectorHost.svelte';
 	import { selectIndustryInspector, selectInspectorOverlayOpen } from './mapInspectorRoute';
 	import MapSurfaceHost from './MapSurfaceHost.svelte';
 	import { createMapSession } from './mapSession.svelte';
 	import { createRetailInspection } from './retailInspection.svelte';
+	import { resolveMapAlertDestination } from './mapNavigationRoute';
 	import type { SupplyPlannerHandoffHost } from './supplyPlannerRoute';
 	import { nextMapActivityBatch, type MapActivityBatch } from '$lib/game/mapActivityFeedback';
 	import {
@@ -65,6 +63,19 @@
 		resolveGuidanceHandoff,
 		type RouteGuidanceAction
 	} from './routeGuidance';
+	import { createRoutePreviewGame } from './routePreviewGame';
+	import { createRouteAudio } from './routeAudio.svelte';
+	import { createRouteLocale } from './routeLocale.svelte';
+	import { createSimulationClock } from './simulationClock.svelte';
+	import FinancePurchaseReviewHost from './FinancePurchaseReviewHost.svelte';
+	import { isFinanceReviewEscapeOwned } from './financePurchaseReview';
+	import { createSaveUi } from './saveUi.svelte';
+	import { createScenarioUi } from './scenarioUi.svelte';
+	import SavePanelHost from './SavePanelHost.svelte';
+	import ScenarioCatalogHost from './ScenarioCatalogHost.svelte';
+	import ScenarioMenuActions from './ScenarioMenuActions.svelte';
+	import ScenarioProgressHost from './ScenarioProgressHost.svelte';
+	import ScenarioResultsHost from './ScenarioResultsHost.svelte';
 
 	const starterMapState = createRoutePreviewGame();
 
@@ -108,13 +119,11 @@
 	// Boolean projection of `game` existence. The auto-tick `$effect` reads this
 	// instead of `game` so a new game snapshot (policy edit, build, hire, stock
 	// change, etc.) does not re-trigger the timer lifecycle and reset the
-	// pending day delay. `game` is a new object reference on every mutation, so
-	// subscribing the timer to it would postpone the current day each time; a
-	// primitive boolean only propagates when existence flips.
+	// pending day delay.
 	let hasGame = $derived(game !== null);
 	let isCheatSheetOpen = $state(false);
 	let isGameMenuOpen = $state(false);
-	let isAlertsMenuOpen = $state(false);
+	let typingFieldFocused = $state(false);
 	// Locale owner: active locale, live i18n bundle and document language.
 	const locale = createRouteLocale();
 	let i18n = $derived(locale.i18n);
@@ -161,16 +170,16 @@
 			)
 		);
 	});
-	// Management navigation owner: the active panel, its localized menu and
-	// the panel-scoped focus atoms. Panels own no game state; the host drives
-	// the controller command port.
+	const destinationContext = $derived<DestinationOpenContext>({
+		hasGame: game !== null,
+		mode: playMode
+	});
+	// Management navigation owner: the open destination/tab and the
+	// panel-scoped focus atoms. Panels own no game state; the host drives the
+	// controller command port.
 	const management = createManagementUi({
-		getI18n: () => i18n,
-		onOpen: () => {
-			isGameMenuOpen = false;
-			saves.close();
-			construction.hideMenu();
-		}
+		getOpenContext: () => destinationContext,
+		onOpen: () => closeOtherPanels()
 	});
 	// Map session owner: the active/visited views, the four selection ids,
 	// the active cities with their headings and the world map read models.
@@ -187,6 +196,11 @@
 		onCancelConstruction: () => construction.cancel(),
 		onClearLogisticsFocus: () => management.clearLogisticsFocus(),
 		onReviewPurchase: (purchase) => construction.review(purchase),
+		onSelection: () => closeOtherPanels({ keepSelection: true, clearManagementFocus: true }),
+		onViewChanged: () => {
+			retail.close();
+			clearTypingFocus();
+		},
 		commands: gameRouteController
 	});
 	// Construction owner: build menu, armed placements, rail build session and
@@ -210,11 +224,8 @@
 		onFoundingPause: () => {
 			clock.pause();
 		},
-		onMenuOpen: () => {
-			isGameMenuOpen = false;
-			saves.close();
-			management.hide();
-		}
+		onMenuOpen: () => closeOtherPanels(),
+		onStartPlacement: () => closeOtherPanels({ clearManagementFocus: true })
 	});
 	let allowedProductIds = $derived.by(() => {
 		const productIds = [
@@ -230,8 +241,8 @@
 		);
 	});
 	// Supply advisor owner: durable category/horizon context plus the lazy
-	// plan calculation and live handoff revalidation. The root bridge below
-	// composes the handoff protocol from the named owner operations.
+	// plan calculation and live handoff revalidation. The advisor is an
+	// ordinary Supply tab; this owner reads whether its tab is active.
 	const planner = createSupplyPlannerUi({
 		getGame: () => game,
 		getRetailCityId: () => session.activeRetailCity.id as WorldCityId,
@@ -240,13 +251,11 @@
 		getAllowedIndustrialPlacements: () => allowedIndustrialPlacements,
 		getAvailability: () => mutationAvailability,
 		createHost: plannerHandoffHost,
-		onOpen: () => construction.hideMenu(),
-		onPlanProduct: () => {
-			management.close();
-		}
+		isAdvisorTabActive: () => management.isAdvisorTabActive(),
+		onOpenAdvisor: () => management.openDestination('supply', 'advisor')
 	});
 	// Retail inspection owner: selected tile/store/report, the focused
-	// store-detail overlay and the guarded store-product mutations.
+	// store-detail selection card and the guarded store-product mutations.
 	const retail = createRetailInspection({
 		getGame: () => game,
 		getCity: () => session.activeRetailCity,
@@ -281,10 +290,7 @@
 		getPlayMode: () => playMode,
 		commands: gameRouteController,
 		playSfx,
-		onOpen: () => {
-			isGameMenuOpen = false;
-			management.hide();
-		},
+		onOpen: () => closeOtherPanels({ keepPlacement: true }),
 		onLoaded: resetViewStateAfterLoad,
 		// New Game's reset also leaves the world map: the founding view is the
 		// retail map, and the dialog must not close onto a view where the Build
@@ -307,17 +313,17 @@
 		getGame: () => game,
 		getI18n: () => i18n,
 		resolveDefinition: resolveScenarioDefinition,
-		onOpenCatalog: () => {
-			isGameMenuOpen = false;
-			saves.close();
-			management.hide();
-		},
+		onOpenCatalog: () => closeOtherPanels({ keepPlacement: true }),
 		onResultsClosed: () => {
 			management.hide();
+			clearTypingFocus();
 		}
 	});
 	// Audio owner: controller lifecycle, preference mirror and view-pinned BGM.
 	const audio = createRouteAudio({ getView: () => session.activeMapView });
+	let stockContextsByStore = $derived.by(() =>
+		game ? buildStockStatusContextsByStore(game) : null
+	);
 	let alerts = $derived.by((): LocalizedGameAlert[] => {
 		const currentGame: GameState | null = game;
 		if (!currentGame) {
@@ -325,11 +331,16 @@
 		}
 		// Caller-owned contexts: alert selection and localization share one
 		// per-store resolution so the two paths cannot drift (HPA-1199 UAT #1).
-		const stockContexts = buildStockStatusContextsByStore(currentGame);
+		const stockContexts = stockContextsByStore ?? buildStockStatusContextsByStore(currentGame);
 		return collectGameAlerts(currentGame, stockContexts).map((alert) =>
 			localizeGameAlert(currentGame, alert, i18n, stockContexts)
 		);
 	});
+	let alertReadModel = $derived.by(() =>
+		game
+			? buildAlertReadModel<LocalizedGameAlert>(game, alerts, stockContextsByStore ?? undefined)
+			: EMPTY_ALERT_READ_MODEL
+	);
 	let { openingGuidanceHint, showOpeningGuidance, cashRecoveryPlan } = $derived(
 		selectRouteGuidance({
 			game,
@@ -356,12 +367,12 @@
 		if (scenarios.isCatalogOpen) openOverlays.add('scenario-catalog');
 		if (scenarios.isResultsOpen) openOverlays.add('scenario-results');
 		if (isCheatSheetOpen) openOverlays.add('cheat-sheet');
-		if (planner.isOpen) openOverlays.add('supply-advisor');
-		if (retail.focus.isOpen) openOverlays.add('store-detail');
-		if (construction.isMenuOpen) openOverlays.add('build-menu');
 		if (isGameMenuOpen) openOverlays.add('game-menu');
-		if (isAlertsMenuOpen) openOverlays.add('alerts-menu');
-		if (management.activePanelId !== null) openOverlays.add('management-panel');
+		if (management.activeDestination === 'goals') openOverlays.add('goals');
+		else if (management.activeDestination === 'events') openOverlays.add('events');
+		else if (management.activeDestination !== null) openOverlays.add('management-panel');
+		if (construction.isMenuOpen) openOverlays.add('build-menu');
+		if (retail.focus.isOpen) openOverlays.add('store-detail');
 		return {
 			openOverlays,
 			isPlacementActive: construction.isPlacementModeActive,
@@ -376,16 +387,13 @@
 			allowMenuFallback: false // Set from the current keyboard event, never stored.
 		};
 	});
-	let { isMapPaused, railKeyboardEnabled, hasBlockingOverlay } = $derived(
+	let { isMapPaused, stopsTime, blocksShortcuts, railKeyboardEnabled } = $derived(
 		selectOverlayGates(overlaySnapshot)
 	);
-	// The world map is a navigation/overview surface with no time controls —
-	// the ControlDesk (pause/resume + speed) is hidden there. Block the
-	// auto-tick while it owns the screen so a running simulation can't advance
-	// uncontrollably. Not folded into hasBlockingOverlay because that flag also
-	// swallows every keyboard shortcut (panel mnemonics, 1/2/3 view navigation),
-	// which must stay available on the world view.
-	let simulationBlocked = $derived(hasBlockingOverlay || session.activeMapView === 'world');
+	// Drawers, trays and selections keep time running; only modals and
+	// placements stop it. The world map also lets time run.
+	let simulationBlocked = $derived(stopsTime);
+	let mapKeyboardEnabled = $derived(railKeyboardEnabled && !typingFieldFocused);
 	// Simulation clock owner: pause/speed/tick atoms and the auto-tick timer.
 	// Inputs stay primitive (existence/blocked); permission is fire-time only.
 	const clock = createSimulationClock({
@@ -406,9 +414,6 @@
 			// synchronously in synchronizeControllerState when the adopted game
 			// first appears, so any explicit user action after adoption (Resume,
 			// a selection, an open panel) survives a stalled metadata read.
-			// What remains at initialization completion is metadata-only work plus
-			// the `ui-comparison` fixture's explicit sandbox choice and read-only
-			// founding-tile highlight.
 			const uiComparison = new URLSearchParams(window.location.search).get('ui-comparison') === '1';
 			if (uiComparison) {
 				// UI comparison fixtures inspect the sandbox autosave even when a
@@ -427,29 +432,149 @@
 		return audio.mount();
 	});
 
-	/** Shell view switch: the world view hides the build menu (root policy);
-	 * the navigation itself belongs to the map session owner. */
+	function clearTypingFocus(): void {
+		typingFieldFocused = false;
+	}
+
+	function handleFocusIn(event: FocusEvent): void {
+		typingFieldFocused = isTypingElement(event.target);
+	}
+
+	function handleFocusOut(event: FocusEvent): void {
+		typingFieldFocused = isTypingElement(event.relatedTarget);
+	}
+
+	function clearMapSelections(): void {
+		session.clearSelection('retailTile');
+		session.clearSelection('industryTile');
+		session.clearSelection('worldCity');
+		session.clearSelection('logisticsRoute');
+	}
+
+	interface CloseOtherPanelsOptions {
+		/** Keep an in-progress placement/rail route (modals can open over it and return). */
+		keepPlacement?: boolean;
+		/** Keep the current map selection (selection handoffs and store-detail replacement). */
+		keepSelection?: boolean;
+		/** Dismiss the open destination with its user-close focus clearing. */
+		clearManagementFocus?: boolean;
+	}
+
+	/**
+	 * The page's one close-the-others helper: every panel open, map selection
+	 * and construction start routes through it so at most one competing
+	 * surface stays open. Options preserve only what the next surface owns.
+	 */
+	function closeOtherPanels(options: CloseOtherPanelsOptions = {}): void {
+		isGameMenuOpen = false;
+		isCheatSheetOpen = false;
+		saves.close();
+		scenarios.closeCatalog();
+		construction.hideMenu();
+		if (options.clearManagementFocus) management.close();
+		else management.hide();
+		retail.close();
+		if (!(options.keepPlacement && construction.isPlacementModeActive)) {
+			construction.cancel();
+			if (!options.keepSelection) clearMapSelections();
+		}
+		clearTypingFocus();
+	}
+
+	/** Shell view switch: the navigation itself belongs to the map session owner. */
 	function showMap(view: MapViewId): void {
 		if (view === 'world') construction.hideMenu();
 		session.setView(view);
+	}
+
+	function openDestination(destination: GameDestinationId): void {
+		if (destination === 'build') {
+			construction.openMenu();
+			return;
+		}
+		if (destination === 'menu') {
+			openGameMenu();
+			return;
+		}
+		management.openDestination(destination);
+	}
+
+	function openDestinationEntry(entry: DestinationEntry): void {
+		if (entry.destination === 'build') {
+			construction.openMenu();
+			return;
+		}
+		if (entry.destination === 'menu') {
+			openGameMenu();
+			return;
+		}
+		management.openEntry(entry);
+	}
+
+	function toggleDestination(entry: DestinationEntry): void {
+		if (entry.destination === 'build') {
+			toggleBuild();
+			return;
+		}
+		if (entry.destination === 'menu') return;
+		if (management.isEntryActive(entry)) {
+			management.close();
+			clearTypingFocus();
+			return;
+		}
+		// Shortcut entry into Supply/routes keeps the legacy fresh-open contract.
+		if (entry.destination === 'supply' && entry.tab === 'routes') {
+			management.openLogistics();
+			return;
+		}
+		management.openEntry(entry);
+	}
+
+	function toggleBuild(): void {
+		if (construction.isMenuOpen) construction.closeMenu();
+		else construction.openMenu();
+	}
+
+	function openGameMenu(): void {
+		if (isGameMenuOpen) return;
+		closeOtherPanels({ keepPlacement: true });
+		isGameMenuOpen = true;
+	}
+
+	function closeGameMenu(): void {
+		isGameMenuOpen = false;
+		clearTypingFocus();
+	}
+
+	function setCheatSheet(open: boolean): void {
+		if (open) {
+			if (isCheatSheetOpen) return;
+			closeOtherPanels({ keepPlacement: true });
+			isCheatSheetOpen = true;
+		} else {
+			isCheatSheetOpen = false;
+			clearTypingFocus();
+		}
+	}
+
+	function toggleCheatSheet(): void {
+		setCheatSheet(!isCheatSheetOpen);
+	}
+
+	function openStoreDetail(productId: ProductId | null): void {
+		closeOtherPanels({ keepSelection: true, keepPlacement: true });
+		retail.open(productId);
 	}
 
 	function handleGuidanceAction(action: RouteGuidanceAction): void {
 		const handoff = resolveGuidanceHandoff(action);
 		if (handoff.kind === 'alert') {
 			void handleSelectAlert(handoff.alert);
-		} else if (handoff.panelId === 'logistics') {
+		} else if (handoff.destination === 'supply' && handoff.tab === 'routes') {
 			management.openLogistics();
 		} else {
-			management.open(handoff.panelId);
+			management.openEntry({ destination: handoff.destination, tab: handoff.tab });
 		}
-	}
-
-	/** Shell entry opens (keyboard/hamburger/ControlDesk) keep the legacy
-	 * fresh-open logistics semantics; only explicit handoffs prefill focus. */
-	function openManagementEntry(id: ManagementPanelId): void {
-		if (id === 'logistics') management.openLogistics();
-		else management.open(id);
 	}
 
 	function playSfx(cueId: SfxCueId): void {
@@ -476,16 +601,16 @@
 		session.clearSelection('logisticsRoute');
 		retail.close();
 		construction.hideMenu();
-		planner.close();
 		// Pause the auto-tick whenever the active play mode or scenario run
 		// changes (start/restart/import a challenge, return to sandbox, etc.)
 		// so the player can review the new state before time resumes.
 		clock.pause();
 		isGameMenuOpen = false;
-		isAlertsMenuOpen = false;
+		isCheatSheetOpen = false;
 		management.close();
 		management.clearFinanceFocus();
 		construction.cancel();
+		clearTypingFocus();
 	}
 
 	function synchronizeControllerState(state: Readonly<GameRouteControllerState>): void {
@@ -507,9 +632,6 @@
 		if (state.playMode === 'sandbox') {
 			scenarios.clearEvidence();
 		}
-		// The identity tracks the VIEW's scenario context: a run staged for the
-		// catalog while an explicit sandbox selection owns the view (sandbox
-		// playMode) is not part of it, so its staging publish cannot differ.
 		const identity: ScenarioRouteIdentity = {
 			playMode: state.playMode,
 			runId: state.playMode === 'scenario' ? (state.activeScenarioRun?.runId ?? null) : null,
@@ -519,19 +641,6 @@
 		if (shouldResetScenarioView(previousScenarioIdentity, identity)) {
 			resetTransientViewState();
 		}
-		// A game arriving from STARTUP ADOPTION (the initialize paths' auto-resume
-		// of the persisted autosave or scenario run, i.e. before any explicit user
-		// selection) adopts the LOADED-STATE view at publish time: paused (never
-		// an after-effect of a later save read, so a stalled storage read cannot
-		// let the simulation advance the restored snapshot) plus the full load
-		// reset — selections, armed placement, guidance re-arm. Running the reset
-		// at this first-appearance point keeps every explicit user action after
-		// adoption safe from the late initialization callback (metadata-only).
-		// A scenario adoption additionally resets through the identity change
-		// above; when it lands as the route's FIRST publish the identity reset is
-		// skipped (no previous identity), so this block provides the reset
-		// exactly once instead. Later adoptions with a game already active keep
-		// their own identity reset and do not double-reset here.
 		if (!hadActiveGame && state.startupAdoptedGame && incomingHasActiveGame) {
 			resetViewStateAfterLoad();
 		}
@@ -547,29 +656,18 @@
 		session.clearSelection('worldCity');
 		session.clearSelection('logisticsRoute');
 		construction.cancel();
+		retail.close();
 		// Only a successful load re-arms the sandbox opening and cash guidance.
 		sandboxOpeningGuidanceDismissed = false;
 		cashRecoveryDismissed = false;
 		// Pause the auto-tick so the player can review the loaded state
 		// before time resumes.
 		clock.pause();
+		clearTypingFocus();
 	}
 
 	function closePlannerOverlays(): void {
-		planner.close();
-		construction.hideMenu();
-		isGameMenuOpen = false;
-		retail.close();
-		isCheatSheetOpen = false;
-		isAlertsMenuOpen = false;
-		saves.close();
-		scenarios.closeCatalog();
-		management.close();
-		session.clearSelection('retailTile');
-		session.clearSelection('industryTile');
-		session.clearSelection('worldCity');
-		session.clearSelection('logisticsRoute');
-		construction.cancel();
+		closeOtherPanels({ clearManagementFocus: true });
 	}
 
 	function plannerHandoffHost(): SupplyPlannerHandoffHost {
@@ -581,10 +679,7 @@
 			selectIndustryTile: session.selectIndustryTile,
 			openLogistics: management.openLogistics,
 			openStores: management.openStores,
-			enterRailBuildMode: (mode) => {
-				planner.close();
-				construction.enterRailRouting(mode);
-			},
+			enterRailBuildMode: (mode) => construction.enterRailRouting(mode),
 			get canBuildRail() {
 				return mutationAvailability.buildRail;
 			},
@@ -609,10 +704,10 @@
 			session.selectLogisticsRoute(destination.routeId);
 			return;
 		}
-		if (destination.kind === 'panel') {
+		if (destination.kind === 'destination') {
 			if (destination.focusedFinanceLoanId === null) management.clearFinanceFocus();
 			else management.focusFinance(destination.focusedFinanceLoanId);
-			management.open(destination.panelId);
+			management.openEntry({ destination: destination.destination, tab: destination.tab });
 			return;
 		}
 		if (destination.cityIdToSelect) {
@@ -621,6 +716,7 @@
 		}
 		if (destination.kind === 'retail') {
 			showMap('retail');
+			closeOtherPanels({ keepSelection: true, clearManagementFocus: true });
 			session.acceptReadOnlySelection('retail', destination.tileId);
 			retail.openDirect(destination.productId);
 			return;
@@ -637,13 +733,13 @@
 			startRailFromBuilding(destination.buildingId)
 		)
 			return;
+		closeOtherPanels({ keepSelection: true, clearManagementFocus: true });
 		session.acceptReadOnlySelection('industry', destination.tileId);
 	}
 
 	function startRailFromBuilding(buildingId: string): boolean {
 		if (!game || !mutationAvailability.buildRail) return false;
 		if (!game.industrialBuildings.some((building) => building.id === buildingId)) return false;
-		planner.close();
 		session.clearSelection('industryTile');
 		construction.enterRailRouting({
 			step: 'routing',
@@ -657,6 +753,7 @@
 	 * hides without the close SFX its user-facing toggle plays.
 	 */
 	function closeOverlay(id: OverlayId): void {
+		clearTypingFocus();
 		switch (id) {
 			case 'save-panel':
 				saves.close();
@@ -664,23 +761,28 @@
 			case 'cheat-sheet':
 				isCheatSheetOpen = false;
 				break;
-			case 'supply-advisor':
-				planner.close();
+			case 'game-menu':
+				isGameMenuOpen = false;
+				break;
+			case 'goals':
+			case 'events':
+				if (management.activeDestination === 'goals' || management.activeDestination === 'events') {
+					management.close();
+				}
+				break;
+			case 'management-panel':
+				management.close();
 				break;
 			case 'store-detail':
-				retail.close();
+				retail.closeInspector();
 				break;
 			case 'build-menu':
 				construction.hideMenu();
 				break;
-			case 'game-menu':
-				isGameMenuOpen = false;
-				break;
-			case 'alerts-menu':
-				isAlertsMenuOpen = false;
-				break;
-			case 'management-panel':
-				management.close();
+			case 'finance-review':
+			case 'scenario-catalog':
+			case 'scenario-results':
+				// Externally owned dialogs keep Escape for themselves.
 				break;
 		}
 	}
@@ -693,6 +795,8 @@
 		if (kind !== 'logisticsRoute') {
 			session.clearSelection('logisticsRoute');
 		}
+		if (kind === 'retailTile') retail.close();
+		clearTypingFocus();
 	}
 
 	// Keyboard owner: the page's single window keydown points at this
@@ -700,20 +804,22 @@
 	// root operations above.
 	const keyboard = createRouteKeyboard({
 		getOverlaySnapshot: () => overlaySnapshot,
-		getHasBlockingOverlay: () => hasBlockingOverlay,
-		getIsMenuOpen: () => construction.isMenuOpen || management.activePanelId !== null,
+		getBlocksShortcuts: () => blocksShortcuts,
+		getOpenModalDestination: () =>
+			management.activeDestination === 'goals' || management.activeDestination === 'events'
+				? management.activeDestination
+				: null,
 		getActiveMapView: () => session.activeMapView,
 		getHasGame: () => game !== null,
+		getMode: () => playMode,
 		unlockAudio: audio.unlock,
-		toggleCheatSheet: () => (isCheatSheetOpen = !isCheatSheetOpen),
+		toggleCheatSheet,
 		closeOverlay,
 		cancelConstruction: construction.cancel,
 		clearSelection,
-		openGameMenu: () => (isGameMenuOpen = true),
-		toggleBuild: () =>
-			construction.isMenuOpen ? construction.closeMenu() : construction.openMenu(),
-		togglePanel: (panel) =>
-			management.activePanelId === panel ? management.close() : openManagementEntry(panel),
+		openGameMenu,
+		toggleBuild,
+		toggleDestination,
 		togglePause: clock.togglePause,
 		showView: showMap
 	});
@@ -723,7 +829,11 @@
 	<title>{i18n.t('app.title')} · {session.mapEyebrow}</title>
 </svelte:head>
 
-<svelte:window onkeydown={keyboard.handleKeydown} />
+<svelte:window
+	onkeydown={keyboard.handleKeydown}
+	onfocusin={handleFocusIn}
+	onfocusout={handleFocusOut}
+/>
 
 <main
 	class="app"
@@ -739,6 +849,54 @@
 	data-scenarios-ready={scenariosReady}
 	onpointerdown={audio.unlock}
 >
+	<TopStrip
+		{i18n}
+		activeMapView={session.activeMapView}
+		title={session.mapTitle}
+		{game}
+		mode={playMode}
+		menuOpen={isGameMenuOpen}
+		onSelectView={showMap}
+		onOpenGoals={() => openDestination('goals')}
+		onOpenMenu={openGameMenu}
+	/>
+	<BottomBar
+		{i18n}
+		activeMapView={session.activeMapView}
+		activeDestination={management.activeDestination}
+		buildActive={construction.isMenuOpen}
+		badges={alertReadModel.badges}
+		buildDisabled={session.activeMapView === 'world' ||
+			(session.activeMapView === 'retail'
+				? !construction.canStartRetailExpansion
+				: !construction.canStartIndustryExpansion)}
+		railDisabled={!mutationAvailability.buildRail}
+		railActive={construction.isRailActive}
+		disabledReason={game === null && !foundingSaveReadBlocked
+			? i18n.t('controlDesk.timeLockedHint')
+			: mutationDisabledReason}
+		onRetrySaveRead={foundingSaveReadBlocked && sandboxSaveRead === 'failed' ? retrySaveRead : null}
+		{saveReadRetryPending}
+		onToggleBuild={toggleBuild}
+		onOpenDestination={openDestination}
+		onToggleRailBuild={construction.toggleRail}
+	/>
+	<AlertColumn
+		{i18n}
+		model={alertReadModel}
+		onSelectAlert={handleSelectAlert}
+		onOpenEvents={() => openDestinationEntry({ destination: 'events', tab: null })}
+	/>
+	<TimeControls
+		{i18n}
+		day={game?.day ?? 1}
+		paused={clock.paused}
+		simulationSpeed={clock.speed}
+		pauseDisabled={game === null}
+		advanceDisabled={game === null || !mutationAvailability.advanceDay}
+		onTogglePause={clock.togglePause}
+		onSelectSpeed={clock.setSpeed}
+	/>
 	<section
 		class="map-layout"
 		class:opening-guidance-visible={showOpeningGuidance || showCashRecovery}
@@ -756,35 +914,11 @@
 				railPreviewRender={construction.railPreviewRender}
 				activity={mapActivity}
 				{isMapPaused}
-				{railKeyboardEnabled}
-				availability={mutationAvailability}
+				railKeyboardEnabled={mapKeyboardEnabled}
 				disabledReason={mutationDisabledReason}
 				onCancelRailBuild={construction.cancelRailStep}
 			/>
 		</div>
-		<RouteHeader
-			{game}
-			industryCityId={session.activeIndustryCity.id}
-			eyebrow={session.mapEyebrow}
-			title={session.mapTitle}
-			{i18n}
-			activeLocale={locale.locale}
-			{alerts}
-			activeMapView={session.activeMapView}
-			managementMenu={management.menu}
-			onOpenManagementPanel={openManagementEntry}
-			onSelectAlert={handleSelectAlert}
-			onSelectView={showMap}
-			onSelectLocale={locale.change}
-			audioPreferences={audio.preferences}
-			onUpdateAudioPreferences={audio.updatePreferences}
-			bind:gameMenuOpen={isGameMenuOpen}
-			bind:alertsMenuOpen={isAlertsMenuOpen}
-		>
-			{#snippet menuActions()}
-				<ScenarioMenuActions ui={scenarios} {playMode} {i18n} onOpenSaves={saves.open} />
-			{/snippet}
-		</RouteHeader>
 
 		{#if scenarios.showProgress}
 			<div class="scenario-progress" class:inspector-open={inspectorOverlayOpen}>
@@ -814,45 +948,13 @@
 			</div>
 		{/if}
 
-		<ControlDesk
-			worldView={session.activeMapView === 'world'}
-			day={game?.day ?? 1}
-			managementItems={management.menu}
-			buildDisabled={session.activeMapView === 'world' ||
-				(session.activeMapView === 'retail'
-					? !construction.canStartRetailExpansion
-					: !construction.canStartIndustryExpansion)}
-			advanceDisabled={game === null || !mutationAvailability.advanceDay}
-			pauseDisabled={game === null}
-			railBuildDisabled={!mutationAvailability.buildRail}
-			disabledReason={game === null && !foundingSaveReadBlocked
-				? i18n.t('controlDesk.timeLockedHint')
-				: mutationDisabledReason}
-			onRetrySaveRead={foundingSaveReadBlocked && sandboxSaveRead === 'failed'
-				? retrySaveRead
-				: null}
-			{saveReadRetryPending}
-			{i18n}
-			onBuild={construction.openMenu}
-			onOpenManagement={openManagementEntry}
-			paused={clock.paused}
-			simulationSpeed={clock.speed}
-			onTogglePause={clock.togglePause}
-			onSelectSpeed={clock.setSpeed}
-			onOpenShortcuts={() => (isCheatSheetOpen = true)}
-			showRailBuild={session.activeMapView === 'industry' && game !== null}
-			railBuildActive={construction.isRailActive}
-			onToggleRailBuild={construction.toggleRail}
-		/>
 		<ConstructionControls
 			ui={construction}
 			{i18n}
-			cash={game?.cash ?? 0}
 			view={session.activeMapView}
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
-			onOpenAdvisor={planner.open}
+			onOpenAdvisor={(productId) => planner.open(productId)}
 		/>
-		<SupplyAdvisorHost ui={planner} {i18n} />
 		<MapInspectorHost
 			{session}
 			{retail}
@@ -877,12 +979,14 @@
 				? (id) => void startRailFromBuilding(id)
 				: undefined}
 			onPlayClickSfx={() => playSfx('sfx.ui.click')}
+			onOpenStoreDetails={openStoreDetail}
 		/>
 	</section>
 
-	{#if management.activePanelId}
+	{#if management.activeDestination}
 		<ManagementPanelHost
 			ui={management}
+			{planner}
 			{game}
 			fallback={starterMapState}
 			mode={playMode}
@@ -890,8 +994,6 @@
 			availability={mutationAvailability}
 			disabledReason={mutationDisabledReason}
 			commands={gameRouteController}
-			plannerProductIds={planner.productIds}
-			onPlanProduct={planner.planProduct}
 			onRouteRemoved={session.acceptRouteRemoved}
 		/>
 	{/if}
@@ -901,8 +1003,64 @@
 	<ScenarioCatalogHost ui={scenarios} {i18n} />
 	<ScenarioResultsHost ui={scenarios} {i18n} />
 
+	<FinancePurchaseReviewHost
+		review={construction.purchaseReview}
+		cash={game?.cash ?? 0}
+		{i18n}
+		formatApr={i18n.format.apr}
+		onConfirm={construction.confirmReview}
+		onDismiss={construction.closeReview}
+	/>
+
+	{#if isGameMenuOpen}
+		<GameModal
+			title={i18n.t('gameMenu.menu')}
+			closeLabel={i18n.t('route.controlTower.closePanel', { panel: i18n.t('gameMenu.menu') })}
+			onClose={closeGameMenu}
+			variant="wide"
+		>
+			<GameMenu
+				activeMapView={session.activeMapView}
+				{i18n}
+				activeLocale={locale.locale}
+				onSelectView={(view) => {
+					showMap(view);
+					closeGameMenu();
+				}}
+				onSelectLocale={(next) => {
+					locale.change(next);
+					closeGameMenu();
+				}}
+				onOpenEvents={() => {
+					closeGameMenu();
+					openDestinationEntry({ destination: 'events', tab: null });
+				}}
+				onOpenShortcutHelp={() => {
+					closeGameMenu();
+					setCheatSheet(true);
+				}}
+			>
+				{#snippet menuContent()}
+					<ScenarioMenuActions ui={scenarios} {playMode} {i18n} onOpenSaves={saves.open} />
+					<AudioSettings
+						{i18n}
+						preferences={audio.preferences}
+						onChange={audio.updatePreferences}
+					/>
+				{/snippet}
+			</GameMenu>
+		</GameModal>
+	{/if}
+
 	{#if isCheatSheetOpen}
-		<ShortcutCheatSheet {i18n} onClose={() => (isCheatSheetOpen = false)} />
+		<GameModal
+			title={i18n.t('shortcutCheatSheet.title')}
+			closeLabel={i18n.t('shortcutCheatSheet.close')}
+			onClose={() => setCheatSheet(false)}
+			variant="wide"
+		>
+			<ShortcutCheatSheet {i18n} />
+		</GameModal>
 	{/if}
 </main>
 
@@ -1038,10 +1196,10 @@
 		margin: auto 0.75rem 5.75rem 6.75rem;
 	}
 
-	/* On the world map the dock column is hidden (ControlDesk world-view), so
-	   the card drops its left gap. Horizontal only: the bottom margin must
-	   stay stable across map views or switching views mid-opening would
-	   resize the reserved canvas band. */
+	/* On the world map the dock column is hidden, so the card drops its left
+	   gap. Horizontal only: the bottom margin must stay stable across map
+	   views or switching views mid-opening would resize the reserved canvas
+	   band. */
 	.app[data-active-map-view='world'] .opening-guidance {
 		margin-left: 0.75rem;
 	}
@@ -1063,7 +1221,7 @@
 		/* Without a guidance card the panel still ends above the mobile dock:
 		   the dock's outer top edge is 8.75rem from the bottom (4.5rem offset +
 		   3.65rem content height + padding/border), so top 5rem + this cap leaves
-		   a 0.5rem gutter instead of sliding the panel under the z-25 dock. World
+		   0.5rem gutter instead of sliding the panel under the z-25 dock. World
 		   view hides the dock and keeps the ordinary cap. */
 		.app:not([data-active-map-view='world']) .scenario-progress {
 			max-height: calc(100dvh - 14.25rem);

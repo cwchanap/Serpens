@@ -2,7 +2,6 @@
 	import StoreProductChainPanel from '$lib/components/game/StoreProductChainPanel.svelte';
 	import StoreStaffPanel from '$lib/components/game/StoreStaffPanel.svelte';
 	import StoreStockTable from '$lib/components/game/StoreStockTable.svelte';
-	import { focusTrap } from '$lib/a11y/focusTrap';
 	import type { GameRouteCommitResult } from '$lib/game/commandResult';
 	import { getProductFreshnessPercent } from '$lib/game/products';
 	import { buildStoreStockRecoveryViews } from '$lib/game/stockRecovery';
@@ -38,7 +37,6 @@
 		onHireStaff: (candidateId: string) => void;
 		onAssignStaff: (staffId: string, storeId: string) => void;
 		onUnassignStaff: (staffId: string) => void;
-		onClose: () => void;
 		onClickFeedback?: () => void;
 		canUpdateSellingPrice?: boolean;
 		canUpdateInventoryTargets?: boolean;
@@ -68,7 +66,6 @@
 		onHireStaff,
 		onAssignStaff,
 		onUnassignStaff,
-		onClose,
 		onClickFeedback = () => {},
 		canUpdateSellingPrice = true,
 		canUpdateInventoryTargets = true,
@@ -214,193 +211,119 @@
 	}
 </script>
 
-<div class="detail-backdrop">
-	<button
-		type="button"
-		class="backdrop-button"
-		tabindex="-1"
-		aria-label={i18n.t('storeDetail.dismiss')}
-		onclick={onClose}
-	></button>
-	<div
-		class="detail-modal paper"
-		role="dialog"
-		aria-modal="true"
-		aria-label={displayName}
-		{@attach focusTrap}
+<div class="detail-content paper" role="region" aria-label={displayName}>
+	<section
+		class="pressure-summary"
+		class:neutral={pressureMessages.length === 0}
+		aria-labelledby={`${store.id}-pressure-heading`}
+		data-testid="product-pressure-summary"
+		role="status"
 	>
-		<header>
-			<div>
-				<p class="eyebrow">{i18n.t('storeDetail.eyebrow')}</p>
-				<h2>{displayName}</h2>
-			</div>
+		<h3 id={`${store.id}-pressure-heading`}>{i18n.t('storeDetail.pressureSummary.title')}</h3>
+		{#if pressureMessages.length > 0}
+			<ul>
+				{#each pressureMessages as message (message.id)}
+					<li>{message.text}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p>{i18n.t('storeDetail.pressureSummary.neutral')}</p>
+		{/if}
+	</section>
+
+	<div
+		class="detail-tabs"
+		role="tablist"
+		aria-label={i18n.t('storeDetail.sections', { storeName: displayName })}
+		tabindex="-1"
+		onkeydown={handleTabKeydown}
+	>
+		{#each tabs as tab (tab.id)}
 			<button
 				type="button"
-				class="btn-danger"
-				aria-label={i18n.t('storeDetail.closeLabel')}
-				onclick={onClose}>{i18n.t('storeDetail.close')}</button
+				class="detail-tab"
+				class:active={activeTab === tab.id}
+				role="tab"
+				id={`${store.id}-${tab.id}-tab`}
+				aria-selected={activeTab === tab.id}
+				aria-controls={`${store.id}-${tab.id}-panel`}
+				tabindex={activeTab === tab.id ? 0 : -1}
+				onclick={() => selectTab(tab.id)}
 			>
-		</header>
+				{#if activeTab === tab.id}<span class="bookmark tab-bookmark" aria-hidden="true"
+					></span>{/if}
+				{i18n.t(`storeDetail.tabs.${tab.id}`)}
+			</button>
+		{/each}
+	</div>
 
-		<section
-			class="pressure-summary"
-			class:neutral={pressureMessages.length === 0}
-			aria-labelledby={`${store.id}-pressure-heading`}
-			data-testid="product-pressure-summary"
-			role="status"
-		>
-			<h3 id={`${store.id}-pressure-heading`}>{i18n.t('storeDetail.pressureSummary.title')}</h3>
-			{#if pressureMessages.length > 0}
-				<ul>
-					{#each pressureMessages as message (message.id)}
-						<li>{message.text}</li>
-					{/each}
-				</ul>
-			{:else}
-				<p>{i18n.t('storeDetail.pressureSummary.neutral')}</p>
-			{/if}
-		</section>
-
+	<div class="detail-panels">
 		<div
-			class="detail-tabs"
-			role="tablist"
-			aria-label={i18n.t('storeDetail.sections', { storeName: displayName })}
-			tabindex="-1"
-			onkeydown={handleTabKeydown}
+			class="detail-panel"
+			class:active={activeTab === 'stock'}
+			id={`${store.id}-stock-panel`}
+			role="tabpanel"
+			aria-labelledby={`${store.id}-stock-tab`}
 		>
-			{#each tabs as tab (tab.id)}
-				<button
-					type="button"
-					class="detail-tab"
-					class:active={activeTab === tab.id}
-					role="tab"
-					id={`${store.id}-${tab.id}-tab`}
-					aria-selected={activeTab === tab.id}
-					aria-controls={`${store.id}-${tab.id}-panel`}
-					tabindex={activeTab === tab.id ? 0 : -1}
-					onclick={() => selectTab(tab.id)}
-				>
-					{#if activeTab === tab.id}<span class="bookmark tab-bookmark" aria-hidden="true"
-						></span>{/if}
-					{i18n.t(`storeDetail.tabs.${tab.id}`)}
-				</button>
-			{/each}
+			<StoreStockTable
+				{i18n}
+				{store}
+				ordinal={storeOrdinal}
+				latestReport={latestStoreReport}
+				onUpdate={onUpdateStoreProduct}
+				onUpdateBrand={onUpdateStoreProductBrand}
+				{canUpdateSellingPrice}
+				{canUpdateInventoryTargets}
+				{canUpdateBrand}
+				{allowedProductIds}
+				{disabledReason}
+				{focusedProductId}
+				{recoveryViews}
+				inventoryPolicy={storeInventoryPolicy}
+				{plannerProductIds}
+				{onManageSupplySource}
+				{onPlanSupply}
+			/>
 		</div>
-
-		<div class="detail-panels">
-			<div
-				class="detail-panel"
-				class:active={activeTab === 'stock'}
-				id={`${store.id}-stock-panel`}
-				role="tabpanel"
-				aria-labelledby={`${store.id}-stock-tab`}
-			>
-				<StoreStockTable
-					{i18n}
-					{store}
-					ordinal={storeOrdinal}
-					latestReport={latestStoreReport}
-					onUpdate={onUpdateStoreProduct}
-					onUpdateBrand={onUpdateStoreProductBrand}
-					{canUpdateSellingPrice}
-					{canUpdateInventoryTargets}
-					{canUpdateBrand}
-					{allowedProductIds}
-					{disabledReason}
-					{focusedProductId}
-					{recoveryViews}
-					inventoryPolicy={storeInventoryPolicy}
-					{plannerProductIds}
-					{onManageSupplySource}
-					{onPlanSupply}
-				/>
-			</div>
-			<div
-				class="detail-panel"
-				class:active={activeTab === 'chain'}
-				id={`${store.id}-chain-panel`}
-				role="tabpanel"
-				aria-labelledby={`${store.id}-chain-tab`}
-			>
-				<StoreProductChainPanel {game} {i18n} {store} onInteractionFeedback={onClickFeedback} />
-			</div>
-			<div
-				class="detail-panel"
-				class:active={activeTab === 'staff'}
-				id={`${store.id}-staff-panel`}
-				role="tabpanel"
-				aria-labelledby={`${store.id}-staff-tab`}
-			>
-				<StoreStaffPanel
-					{store}
-					ordinal={storeOrdinal}
-					{i18n}
-					{staff}
-					{hiringCandidates}
-					onHire={onHireStaff}
-					onAssign={onAssignStaff}
-					onUnassign={onUnassignStaff}
-					canHire={canHireStaff}
-					canAssign={canAssignStaff}
-					canUnassign={canUnassignStaff}
-					{disabledReason}
-				/>
-			</div>
+		<div
+			class="detail-panel"
+			class:active={activeTab === 'chain'}
+			id={`${store.id}-chain-panel`}
+			role="tabpanel"
+			aria-labelledby={`${store.id}-chain-tab`}
+		>
+			<StoreProductChainPanel {game} {i18n} {store} onInteractionFeedback={onClickFeedback} />
+		</div>
+		<div
+			class="detail-panel"
+			class:active={activeTab === 'staff'}
+			id={`${store.id}-staff-panel`}
+			role="tabpanel"
+			aria-labelledby={`${store.id}-staff-tab`}
+		>
+			<StoreStaffPanel
+				{store}
+				ordinal={storeOrdinal}
+				{i18n}
+				{staff}
+				{hiringCandidates}
+				onHire={onHireStaff}
+				onAssign={onAssignStaff}
+				onUnassign={onUnassignStaff}
+				canHire={canHireStaff}
+				canAssign={canAssignStaff}
+				canUnassign={canUnassignStaff}
+				{disabledReason}
+			/>
 		</div>
 	</div>
 </div>
 
 <style>
-	.detail-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 42;
+	.detail-content {
 		display: grid;
-		place-items: center;
-		padding: 1rem;
-		background: rgba(20, 16, 10, 0.74);
-		backdrop-filter: blur(4px);
-	}
-
-	.backdrop-button {
-		position: absolute;
-		inset: 0;
-		border: 0;
-		background: transparent;
-		padding: 0;
-	}
-
-	.detail-modal {
-		position: relative;
-		z-index: 1;
-		display: grid;
-		/* Four children (header, pressure summary, tablist, panels): the first
-		   three are fixed chrome sized to content; only the panels body takes
-		   the flexible track, so a max-height deficit shrinks the scrollable
-		   body — not the tab row (which painted over the heading when it
-		   collapsed, task 15 round 1). */
-		grid-template-rows: auto auto auto minmax(0, 1fr);
 		gap: 1rem;
-		width: min(1000px, 100%);
-		max-height: calc(100vh - 2rem);
 		padding: 1.25rem;
-		overflow: hidden;
-	}
-
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--brass-500);
-	}
-
-	h2 {
-		margin: 0;
-		font-family: var(--font-display);
-		font-size: 1.5rem;
-		font-weight: 400;
 		color: var(--ink-700);
 	}
 

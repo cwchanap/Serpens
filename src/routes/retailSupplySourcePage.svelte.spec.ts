@@ -1,5 +1,6 @@
+import '$lib/styles/tokens.css';
 import { page, userEvent } from 'vitest/browser';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
 	AUDIO_PREFERENCES_STORAGE_KEY,
@@ -8,6 +9,17 @@ import {
 import { BROWSER_SAVE_STORAGE_KEY } from '$lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '$lib/persistence/browserScenarioRepository';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 describe('retail supply controls before founding', () => {
 	it('keeps the Stores-panel source selector disabled while only starterMapState is displayed', async () => {
@@ -31,8 +43,8 @@ describe('retail supply controls before founding', () => {
 			await page.viewport(1280, 800);
 			render(RetailSimulationPage);
 
-			const management = page.getByRole('group', { name: /management/i });
-			const stores = management.getByRole('button', { name: /stores/i });
+			const bar = page.getByRole('navigation', { name: /main bar/i });
+			const stores = bar.getByRole('button', { name: /^stores$/i });
 			await expect.element(stores).toBeVisible();
 			await stores.click();
 
@@ -40,15 +52,11 @@ describe('retail supply controls before founding', () => {
 				.element(page.getByLabelText('Local supply source for Harbor City'))
 				.toBeDisabled();
 
-			// The user close dismisses the panel; the generic hamburger open brings
-			// it back on the same starter state.
+			// The user close dismisses the drawer; the bar button brings it back
+			// on the same starter state.
 			await userEvent.keyboard('{Escape}');
 			await expect.element(page.getByRole('dialog', { name: /stores/i })).not.toBeInTheDocument();
-			await page.getByRole('button', { name: /^menu$/i }).click();
-			await page
-				.getByRole('dialog', { name: 'Menu' })
-				.getByRole('button', { name: /stores/i })
-				.click();
+			await stores.click();
 			await expect.element(page.getByRole('dialog', { name: /stores/i })).toBeVisible();
 			await expect
 				.element(page.getByLabelText('Local supply source for Harbor City'))

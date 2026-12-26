@@ -1,22 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
+import type { DestinationEntry } from '$lib/game/navigation';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import { createStoreDetailFocus } from './storeDetailFocus.svelte';
 import { createRouteKeyboard, type RouteSelectionKind } from './routeKeyboard';
 import { selectOverlayGates, type OverlayId, type OverlaySnapshot } from './routeOverlays';
-
-// Mounted harness: a real DOM + window wiring mirroring the route's listener
-// stack — the page adapter on the window bubble phase, the finance dialog's
-// capture-phase boundary (FinancePurchaseReviewHost), and the industry
-// canvas's rail waypoint pop (IndustryMap scene, gated by railKeyboardEnabled).
-// Every test dispatches actual KeyboardEvents; no resolver return values are
-// inspected directly.
-//
-// The root close/selection/panel dispatch switches below are harness mirrors
-// of the page's switches; the page's own production wiring for the silent
-// build-menu Escape close and the paired logistics selection clear is covered
-// by routeKeyboardPage.svelte.spec.ts (real route mount), and the keyboard
-// fresh openManagementEntry("logistics") entry by managementPanelEntry.svelte.spec.ts.
 
 interface OwnerFlags {
 	finance: boolean;
@@ -25,12 +12,12 @@ interface OwnerFlags {
 	catalog: boolean;
 	results: boolean;
 	cheatSheet: boolean;
-	supplyAdvisor: boolean;
-	storeDetail: boolean;
-	buildMenu: boolean;
 	gameMenu: boolean;
-	alerts: boolean;
+	goals: boolean;
+	events: boolean;
+	buildMenu: boolean;
 	management: boolean;
+	storeDetail: boolean;
 	placementActive: boolean;
 	railActive: boolean;
 }
@@ -43,7 +30,7 @@ const ALL_SELECTIONS = {
 };
 
 type VoidSpy = ReturnType<typeof vi.fn<() => void>>;
-type PanelSpy = ReturnType<typeof vi.fn<(panel: ManagementPanelId) => void>>;
+type DestinationSpy = ReturnType<typeof vi.fn<(entry: DestinationEntry) => void>>;
 type ViewSpy = ReturnType<typeof vi.fn<(view: MapViewId) => void>>;
 
 interface KeyboardHarness {
@@ -59,7 +46,7 @@ interface KeyboardHarness {
 		toggleCheatSheet: VoidSpy;
 		openGameMenu: VoidSpy;
 		cancelConstruction: VoidSpy;
-		togglePanel: PanelSpy;
+		toggleDestination: DestinationSpy;
 		togglePause: VoidSpy;
 		showView: ViewSpy;
 		openBuildMenu: VoidSpy;
@@ -74,10 +61,13 @@ interface KeyboardHarness {
 	snapshotSpy: ReturnType<typeof vi.fn<() => OverlaySnapshot>>;
 	canvas: HTMLDivElement;
 	input: HTMLInputElement;
+	select: HTMLSelectElement;
 	button: HTMLButtonElement;
 	focusedLogisticsRouteId(): string | null;
 	setFocusedLogisticsRoute(routeId: string | null): void;
 	setHasGame(hasGame: boolean): void;
+	setMode(mode: 'sandbox' | 'scenario'): void;
+	setActiveMapView(view: MapViewId): void;
 	snapshot(): OverlaySnapshot;
 	press(key: string, target?: HTMLElement, init?: KeyboardEventInit): KeyboardEvent;
 	cleanup(): void;
@@ -101,12 +91,12 @@ function mountKeyboardHarness(
 		catalog: false,
 		results: false,
 		cheatSheet: false,
-		supplyAdvisor: false,
-		storeDetail: false,
-		buildMenu: false,
 		gameMenu: false,
-		alerts: false,
+		goals: false,
+		events: false,
+		buildMenu: false,
 		management: false,
+		storeDetail: false,
 		placementActive: false,
 		railActive: false,
 		...initial
@@ -114,9 +104,9 @@ function mountKeyboardHarness(
 	const selected = { ...initialSelection };
 	let activeMapView: MapViewId = 'retail';
 	let hasGame = true;
+	let mode: 'sandbox' | 'scenario' = 'sandbox';
 	let focusedLogisticsRouteId: string | null = null;
 
-	// Real route owner atom: Escape-close must clear the focused product.
 	const storeDetailFocus = createStoreDetailFocus(() => selected.retailTile);
 
 	const spies: KeyboardHarness['spies'] = {
@@ -124,7 +114,7 @@ function mountKeyboardHarness(
 		toggleCheatSheet: vi.fn<() => void>(),
 		openGameMenu: vi.fn<() => void>(),
 		cancelConstruction: vi.fn<() => void>(),
-		togglePanel: vi.fn<(panel: ManagementPanelId) => void>(),
+		toggleDestination: vi.fn<(entry: DestinationEntry) => void>(),
 		togglePause: vi.fn<() => void>(),
 		showView: vi.fn<(view: MapViewId) => void>(),
 		openBuildMenu: vi.fn<() => void>(),
@@ -136,7 +126,6 @@ function mountKeyboardHarness(
 	const closeOverlayCalls: OverlayId[] = [];
 	const clearSelectionCalls: RouteSelectionKind[] = [];
 
-	// Mirrors the page's $derived overlay snapshot: rebuilt from owners.
 	function snapshot(): OverlaySnapshot {
 		const openOverlays = new Set<OverlayId>();
 		if (owners.finance) openOverlays.add('finance-review');
@@ -144,12 +133,12 @@ function mountKeyboardHarness(
 		if (owners.catalog) openOverlays.add('scenario-catalog');
 		if (owners.results) openOverlays.add('scenario-results');
 		if (owners.cheatSheet) openOverlays.add('cheat-sheet');
-		if (owners.supplyAdvisor) openOverlays.add('supply-advisor');
-		if (owners.storeDetail) openOverlays.add('store-detail');
-		if (owners.buildMenu) openOverlays.add('build-menu');
 		if (owners.gameMenu) openOverlays.add('game-menu');
-		if (owners.alerts) openOverlays.add('alerts-menu');
+		if (owners.goals) openOverlays.add('goals');
+		if (owners.events) openOverlays.add('events');
 		if (owners.management) openOverlays.add('management-panel');
+		if (owners.buildMenu) openOverlays.add('build-menu');
+		if (owners.storeDetail) openOverlays.add('store-detail');
 		return {
 			openOverlays,
 			isPlacementActive: owners.placementActive,
@@ -160,8 +149,6 @@ function mountKeyboardHarness(
 		};
 	}
 
-	// Root close dispatch: mirrors the page's switch. Escape closes are
-	// silent; the build menu hides without the close SFX its user toggle plays.
 	function closeOverlay(id: OverlayId): void {
 		closeOverlayCalls.push(id);
 		switch (id) {
@@ -171,33 +158,33 @@ function mountKeyboardHarness(
 			case 'cheat-sheet':
 				owners.cheatSheet = false;
 				break;
-			case 'supply-advisor':
-				owners.supplyAdvisor = false;
+			case 'game-menu':
+				owners.gameMenu = false;
 				break;
-			case 'store-detail':
-				storeDetailFocus.close();
-				owners.storeDetail = false;
+			case 'goals':
+				owners.goals = false;
+				break;
+			case 'events':
+				owners.events = false;
+				break;
+			case 'management-panel':
+				owners.management = false;
 				break;
 			case 'build-menu':
 				spies.hideBuildMenu();
 				owners.buildMenu = false;
 				break;
-			case 'game-menu':
-				owners.gameMenu = false;
+			case 'store-detail':
+				storeDetailFocus.close();
+				owners.storeDetail = false;
 				break;
-			case 'alerts-menu':
-				owners.alerts = false;
+			case 'finance-review':
+			case 'scenario-catalog':
+			case 'scenario-results':
 				break;
-			case 'management-panel':
-				owners.management = false;
-				break;
-			// finance-review / scenario-catalog / scenario-results are
-			// externally owned; the resolver never emits a close for them.
 		}
 	}
 
-	// Root selection dispatch: mirrors the page — any cleared selection also
-	// drops the logistics selection, which clears the management route focus.
 	function clearSelection(kind: RouteSelectionKind): void {
 		clearSelectionCalls.push(kind);
 		selected[kind] = false;
@@ -205,8 +192,6 @@ function mountKeyboardHarness(
 		focusedLogisticsRouteId = null;
 	}
 
-	// Canvas mirror (IndustryMap): pops one waypoint per Escape only while the
-	// page leaves rail keyboard enabled; a right-click cancels once.
 	const canvas = document.createElement('div');
 	canvas.addEventListener('keydown', (event) => {
 		if (event.key === 'Escape' && selectOverlayGates(snapshot()).railKeyboardEnabled) {
@@ -218,8 +203,6 @@ function mountKeyboardHarness(
 		spies.cancelRailStep();
 	});
 
-	// Finance dialog capture mirror (FinancePurchaseReviewHost): capture-phase
-	// window boundary stops the page keydown before its bubble listener.
 	function financeCapture(event: KeyboardEvent): void {
 		if (event.key !== 'Escape' || !owners.finance) return;
 		event.preventDefault();
@@ -232,10 +215,11 @@ function mountKeyboardHarness(
 
 	const keyboard = createRouteKeyboard({
 		getOverlaySnapshot: snapshotSpy,
-		getHasBlockingOverlay: () => selectOverlayGates(snapshot()).hasBlockingOverlay,
-		getIsMenuOpen: () => owners.buildMenu || owners.management,
+		getBlocksShortcuts: () => selectOverlayGates(snapshot()).blocksShortcuts,
+		getOpenModalDestination: () => (owners.goals ? 'goals' : owners.events ? 'events' : null),
 		getActiveMapView: () => activeMapView,
 		getHasGame: () => hasGame,
+		getMode: () => mode,
 		unlockAudio: spies.unlockAudio,
 		toggleCheatSheet: () => {
 			spies.toggleCheatSheet();
@@ -260,20 +244,22 @@ function mountKeyboardHarness(
 				owners.buildMenu = true;
 			}
 		},
-		togglePanel: (panel: ManagementPanelId) => spies.togglePanel(panel),
+		toggleDestination: (entry) => {
+			spies.toggleDestination(entry);
+		},
 		togglePause: spies.togglePause,
-		showView: (view: MapViewId) => {
+		showView: (view) => {
 			spies.showView(view);
 			activeMapView = view;
 		}
 	});
-	// The page's single svelte:window keydown, as a window bubble listener.
 	window.addEventListener('keydown', keyboard.handleKeydown);
 
 	const input = document.createElement('input');
+	const select = document.createElement('select');
 	const button = document.createElement('button');
 	button.type = 'button';
-	document.body.append(canvas, input, button);
+	document.body.append(canvas, input, select, button);
 
 	function press(
 		key: string,
@@ -290,6 +276,7 @@ function mountKeyboardHarness(
 		window.removeEventListener('keydown', financeCapture, true);
 		canvas.remove();
 		input.remove();
+		select.remove();
 		button.remove();
 	}
 
@@ -303,16 +290,23 @@ function mountKeyboardHarness(
 		snapshotSpy,
 		canvas,
 		input,
+		select,
 		button,
 		focusedLogisticsRouteId: () => focusedLogisticsRouteId,
 		setFocusedLogisticsRoute: (routeId) => (focusedLogisticsRouteId = routeId),
 		setHasGame: (value) => (hasGame = value),
+		setMode: (value) => (mode = value),
+		setActiveMapView: (value) => (activeMapView = value),
 		snapshot,
 		press,
 		cleanup
 	};
 	mounted.push(harness);
 	return harness;
+}
+
+function withOpenModal(h: KeyboardHarness, modal: 'goals' | 'events'): void {
+	h.owners[modal] = true;
 }
 
 describe('route keyboard adapter', () => {
@@ -328,25 +322,20 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(1);
 		expect(h.spies.unlockAudio).toHaveBeenCalledTimes(1);
 
-		// A typing target owns ?.
 		expect(h.press('?', h.input).defaultPrevented).toBe(false);
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(1);
 
-		// ? closes the cheat sheet while it is the open overlay.
 		expect(h.press('?').defaultPrevented).toBe(true);
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(2);
 
-		// A different modal suppresses ? while the cheat sheet is closed.
 		h.owners.save = true;
 		expect(h.press('?').defaultPrevented).toBe(false);
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(2);
 
-		// …and the open cheat sheet still wins over the blocking overlay.
 		h.owners.cheatSheet = true;
 		expect(h.press('?').defaultPrevented).toBe(true);
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(3);
 
-		// Modifier ? (e.g. Cmd+/) is left to the browser.
 		expect(h.press('?', document.body, { metaKey: true }).defaultPrevented).toBe(false);
 		expect(h.spies.toggleCheatSheet).toHaveBeenCalledTimes(3);
 	});
@@ -356,33 +345,89 @@ describe('route keyboard adapter', () => {
 		for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
 			expect(h.press('o', document.body, modifier).defaultPrevented).toBe(false);
 		}
-		expect(h.spies.togglePanel).not.toHaveBeenCalled();
+		expect(h.spies.toggleDestination).not.toHaveBeenCalled();
 
-		// Shift is allowed — Shift+O still toggles the dashboard.
 		expect(h.press('o', document.body, { shiftKey: true }).defaultPrevented).toBe(true);
-		expect(h.spies.togglePanel).toHaveBeenCalledWith('dashboard');
+		expect(h.spies.toggleDestination).toHaveBeenCalledWith({ destination: 'goals', tab: null });
 
-		// Escape with a modifier never falls back to opening the game menu.
 		h.press('Escape', document.body, { ctrlKey: true });
 		expect(h.spies.openGameMenu).not.toHaveBeenCalled();
 	});
 
+	it('maps every shortcut letter and resolves O to daily before founding or in a challenge', () => {
+		const h = mountKeyboardHarness();
+		for (const [key, entry] of [
+			['t', { destination: 'stores', tab: 'stores' }],
+			['p', { destination: 'stores', tab: 'rules' }],
+			['h', { destination: 'staff', tab: 'staff' }],
+			['g', { destination: 'supply', tab: 'chains' }],
+			['l', { destination: 'supply', tab: 'routes' }],
+			['r', { destination: 'money', tab: 'reports' }],
+			['f', { destination: 'money', tab: 'finance' }],
+			['c', { destination: 'events', tab: null }]
+		] as const) {
+			h.spies.toggleDestination.mockClear();
+			expect(h.press(key).defaultPrevented).toBe(true);
+			expect(h.spies.toggleDestination).toHaveBeenLastCalledWith(entry);
+		}
+		h.spies.toggleDestination.mockClear();
+		expect(h.press('o').defaultPrevented).toBe(true);
+		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({ destination: 'goals', tab: null });
+
+		h.setHasGame(false);
+		h.spies.toggleDestination.mockClear();
+		expect(h.press('o').defaultPrevented).toBe(true);
+		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({
+			destination: 'money',
+			tab: 'daily'
+		});
+
+		h.setHasGame(true);
+		h.setMode('scenario');
+		h.spies.toggleDestination.mockClear();
+		expect(h.press('o').defaultPrevented).toBe(true);
+		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({
+			destination: 'money',
+			tab: 'daily'
+		});
+	});
+
+	it('allows only the open modal its own letter to toggle', () => {
+		const h = mountKeyboardHarness();
+		withOpenModal(h, 'goals');
+		expect(h.press('o').defaultPrevented).toBe(true);
+		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({ destination: 'goals', tab: null });
+		h.spies.toggleDestination.mockClear();
+		expect(h.press('c').defaultPrevented).toBe(false);
+		expect(h.spies.toggleDestination).not.toHaveBeenCalled();
+		expect(h.press('b').defaultPrevented).toBe(false);
+		expect(h.press('1').defaultPrevented).toBe(false);
+		expect(h.press(' ').defaultPrevented).toBe(false);
+		expect(h.press('o', h.input).defaultPrevented).toBe(false);
+
+		h.owners.goals = false;
+		withOpenModal(h, 'events');
+		expect(h.press('c').defaultPrevented).toBe(true);
+		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({
+			destination: 'events',
+			tab: null
+		});
+		h.spies.toggleDestination.mockClear();
+		expect(h.press('o').defaultPrevented).toBe(false);
+		expect(h.spies.toggleDestination).not.toHaveBeenCalled();
+	});
+
 	it('ignores mnemonics from typing targets and Space from interactive controls', () => {
 		const h = mountKeyboardHarness();
-		// Typing targets own mnemonic letters.
 		expect(h.press('o', h.input).defaultPrevented).toBe(false);
-		expect(h.spies.togglePanel).not.toHaveBeenCalled();
+		expect(h.spies.toggleDestination).not.toHaveBeenCalled();
 
-		// Interactive controls own their native activation key (Space)…
 		expect(h.press(' ', h.button).defaultPrevented).toBe(false);
 		expect(h.spies.togglePause).not.toHaveBeenCalled();
 
-		// …but mnemonics stay global on interactive controls so focus-trapped
-		// menus remain toggleable.
 		expect(h.press('o', h.button).defaultPrevented).toBe(true);
-		expect(h.spies.togglePanel).toHaveBeenCalledWith('dashboard');
+		expect(h.spies.toggleDestination).toHaveBeenCalledWith({ destination: 'goals', tab: null });
 
-		// Space at the map toggles pause only while a game exists.
 		expect(h.press(' ').defaultPrevented).toBe(true);
 		expect(h.spies.togglePause).toHaveBeenCalledTimes(1);
 		h.setHasGame(false);
@@ -397,42 +442,33 @@ describe('route keyboard adapter', () => {
 		h.press('Escape', document.body, { metaKey: true });
 		expect(h.spies.openGameMenu).not.toHaveBeenCalled();
 
-		// Bare Escape with nothing else open opens the game menu.
 		h.press('Escape');
 		expect(h.spies.openGameMenu).toHaveBeenCalledTimes(1);
 
-		// Overlay close is not gated on typing: Escape at an input still closes.
 		h.owners.cheatSheet = true;
 		h.press('Escape', h.input);
 		expect(h.closeOverlayCalls).toEqual(['cheat-sheet']);
 	});
 
-	it('walks the full Escape priority ladder one owner per dispatched event', () => {
+	it('walks the new Escape order: modal, rail/placement, dock, store detail, selection, menu', () => {
 		const h = mountKeyboardHarness(
 			{
 				save: true,
 				cheatSheet: true,
-				supplyAdvisor: true,
-				storeDetail: true,
-				buildMenu: true,
 				gameMenu: true,
-				alerts: true,
+				goals: true,
+				events: true,
+				buildMenu: true,
 				management: true,
+				storeDetail: true,
 				railActive: true,
 				placementActive: true
 			},
 			{ ...ALL_SELECTIONS }
 		);
-		const ordered: OverlayId[] = [
-			'save-panel',
-			'cheat-sheet',
-			'supply-advisor',
-			'store-detail',
-			'build-menu',
-			'game-menu',
-			'alerts-menu'
-		];
-		for (const overlay of ordered) {
+
+		const modalOrder: OverlayId[] = ['save-panel', 'cheat-sheet', 'game-menu', 'goals', 'events'];
+		for (const overlay of modalOrder) {
 			h.press('Escape');
 			expect(h.closeOverlayCalls).toEqual([overlay]);
 			h.closeOverlayCalls.length = 0;
@@ -447,10 +483,19 @@ describe('route keyboard adapter', () => {
 		h.owners.railActive = false;
 		h.press('Escape');
 		expect(h.spies.cancelConstruction).toHaveBeenCalledTimes(1);
+		h.owners.placementActive = false;
 
-		// Management closes after placement.
+		// Drawer/tray follows placement: build-menu, then management-panel.
+		h.press('Escape');
+		expect(h.closeOverlayCalls).toEqual(['build-menu']);
+		h.closeOverlayCalls.length = 0;
 		h.press('Escape');
 		expect(h.closeOverlayCalls).toEqual(['management-panel']);
+		h.closeOverlayCalls.length = 0;
+
+		// Store detail closes before the selection clear.
+		h.press('Escape');
+		expect(h.closeOverlayCalls).toEqual(['store-detail']);
 		h.closeOverlayCalls.length = 0;
 
 		// Selections clear in order; the paired logistics clear folds in.
@@ -497,70 +542,42 @@ describe('route keyboard adapter', () => {
 		}
 	});
 
-	it('lets alerts own Escape without pausing the map', () => {
-		const h = mountKeyboardHarness({ alerts: true });
-		expect(selectOverlayGates(h.snapshot()).isMapPaused).toBe(false);
-
-		// Alerts still block the other shortcuts.
-		expect(h.press('b').defaultPrevented).toBe(false);
-		expect(h.spies.openBuildMenu).not.toHaveBeenCalled();
-
-		h.press('Escape');
-		expect(h.closeOverlayCalls).toEqual(['alerts-menu']);
-	});
-
-	it('keeps the management shortcut exception: mnemonics stay active, view digits suppressed', () => {
-		const h = mountKeyboardHarness({ management: true });
+	it('keeps Space and view digits working with a drawer or tray open', () => {
+		const h = mountKeyboardHarness({ management: true, buildMenu: true });
 		h.press('h');
-		expect(h.spies.togglePanel).toHaveBeenCalledWith('staff');
-
+		expect(h.spies.toggleDestination).toHaveBeenCalledWith({
+			destination: 'staff',
+			tab: 'staff'
+		});
 		h.press('1');
-		expect(h.spies.showView).not.toHaveBeenCalled();
-
-		// Menu-toggle keys stay active through a soft panel.
-		h.press('b');
-		expect(h.spies.openBuildMenu).toHaveBeenCalledTimes(1);
-
-		// Space remains a simulation control while a soft panel is open.
+		expect(h.spies.showView).toHaveBeenCalledWith('retail');
 		h.press(' ');
 		expect(h.spies.togglePause).toHaveBeenCalledTimes(1);
-
-		// Escape closes the soft build menu first, then the management panel.
-		h.press('Escape');
-		expect(h.closeOverlayCalls).toEqual(['build-menu']);
-		h.press('Escape');
-		expect(h.closeOverlayCalls).toEqual(['build-menu', 'management-panel']);
+		expect(h.press('b').defaultPrevented).toBe(true);
 	});
 
 	it('cancels placement on Escape while the map keeps running', () => {
 		const h = mountKeyboardHarness({ placementActive: true });
 		expect(selectOverlayGates(h.snapshot()).isMapPaused).toBe(false);
-
-		// Placement blocks the other shortcuts.
 		expect(h.press('b').defaultPrevented).toBe(false);
 		expect(h.spies.openBuildMenu).not.toHaveBeenCalled();
-
 		h.press('Escape');
 		expect(h.spies.cancelConstruction).toHaveBeenCalledTimes(1);
 		expect(h.closeOverlayCalls).toEqual([]);
 	});
 
-	it('keeps view shortcuts available on the world map where the clock is blocked', () => {
+	it('keeps view shortcuts available on the world map where Build is disabled', () => {
 		const h = mountKeyboardHarness();
 		h.press('3');
 		expect(h.spies.showView).toHaveBeenCalledWith('world');
-
-		// Build has no meaning on the world map.
 		expect(h.press('b').defaultPrevented).toBe(false);
 		expect(h.spies.openBuildMenu).not.toHaveBeenCalled();
-
 		h.press('1');
 		expect(h.spies.showView).toHaveBeenCalledWith('retail');
 	});
 
 	it('targets post-initialization owner changes at dispatch time', () => {
 		const h = mountKeyboardHarness();
-		// Open the store detail and focus a product AFTER the adapter was created.
 		h.owners.storeDetail = true;
 		h.selected.retailTile = true;
 		h.storeDetailFocus.openDirect('pantry');
@@ -568,7 +585,6 @@ describe('route keyboard adapter', () => {
 
 		h.press('Escape');
 		expect(h.closeOverlayCalls).toEqual(['store-detail']);
-		// Store detail close clears the product focus.
 		expect(h.storeDetailFocus.isOpen).toBe(false);
 		expect(h.storeDetailFocus.focusedProductId).toBeNull();
 
@@ -587,7 +603,7 @@ describe('route keyboard adapter', () => {
 		expect(h.focusedLogisticsRouteId()).toBeNull();
 	});
 
-	it('closes the build menu silently on Escape while the b toggle keeps its close sound', () => {
+	it('closes the build menu silently on Escape while b keeps its close sound', () => {
 		const h = mountKeyboardHarness({ buildMenu: true });
 		h.press('Escape');
 		expect(h.spies.hideBuildMenu).toHaveBeenCalledTimes(1);
@@ -607,7 +623,6 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.cancelConstruction).not.toHaveBeenCalled();
 		expect(h.closeOverlayCalls).toEqual([]);
 		expect(h.clearSelectionCalls).toEqual([]);
-		// The adapter still received the bubbled event (audio unlock) and no-oped.
 		expect(h.spies.unlockAudio).toHaveBeenCalledTimes(1);
 	});
 
@@ -623,12 +638,11 @@ describe('route keyboard adapter', () => {
 		h.press('Escape', h.canvas);
 		expect(h.spies.dismissFinance).toHaveBeenCalledTimes(1);
 		expect(h.spies.cancelRailStep).not.toHaveBeenCalled();
-		// Capture stopped the event before the page adapter ever ran.
 		expect(h.spies.unlockAudio).not.toHaveBeenCalled();
 		expect(h.closeOverlayCalls).toEqual([]);
 	});
 
-	it('uses getHasBlockingOverlay to avoid reading overlay snapshot on normal shortcuts', () => {
+	it('uses getBlocksShortcuts to avoid reading the overlay snapshot on normal shortcuts', () => {
 		const h = mountKeyboardHarness();
 		h.snapshotSpy.mockClear();
 		h.press('b');

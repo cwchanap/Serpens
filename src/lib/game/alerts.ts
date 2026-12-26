@@ -16,7 +16,6 @@ import {
 import { buildStockRiskStatusContexts } from './stockRecovery';
 import { isValidPolicyScope, resolveEffectivePolicy } from './policyInheritance';
 import type { GameDestinationId, GameTabId } from './navigation';
-import type { ManagementPanelId } from './keyboardShortcuts';
 import type {
 	CompanyPolicy,
 	GameState,
@@ -224,7 +223,6 @@ export interface GameAlert {
 	loanId?: string;
 	routeId?: string;
 	managerId?: string;
-	managementPanelId?: ManagementPanelId;
 }
 
 function compareByNumberThenId(
@@ -273,8 +271,7 @@ function collectManagerExceptionAlerts(game: GameState): GameAlert[] {
 	return managerIds.map((managerId) => ({
 		id: `manager-exception:${managerId}`,
 		kind: 'manager-exception' as const,
-		managerId,
-		managementPanelId: 'staff' as const
+		managerId
 	}));
 }
 
@@ -293,8 +290,7 @@ function collectStaffingAlerts(game: GameState): GameAlert[] {
 			id: `store-understaffed:${store.id}`,
 			kind: 'store-understaffed' as const,
 			cityId: store.cityId,
-			storeId: store.id,
-			managementPanelId: 'staff' as const
+			storeId: store.id
 		}));
 }
 
@@ -310,8 +306,7 @@ function collectFinanceAlerts(game: GameState): GameAlert[] {
 		alerts.push({
 			id: `missedLoanPayment:${loan.id}`,
 			kind: 'missedLoanPayment',
-			loanId: loan.id,
-			managementPanelId: 'finance'
+			loanId: loan.id
 		});
 	}
 
@@ -331,8 +326,7 @@ function collectFinanceAlerts(game: GameState): GameAlert[] {
 		alerts.push({
 			id: `upcomingLoanPayment:${loan.id}`,
 			kind: 'upcomingLoanPayment',
-			loanId: loan.id,
-			managementPanelId: 'finance'
+			loanId: loan.id
 		});
 	}
 
@@ -354,16 +348,14 @@ function collectFinanceAlerts(game: GameState): GameAlert[] {
 	if (debtServiceCoverage !== null && debtServiceCoverage < COVENANT_THRESHOLD) {
 		alerts.push({
 			id: 'covenantRisk',
-			kind: 'covenantRisk',
-			managementPanelId: 'finance'
+			kind: 'covenantRisk'
 		});
 	}
 
 	if (cashRunway.kind === 'days' && cashRunway.days <= LOW_CASH_RUNWAY_DAYS) {
 		alerts.push({
 			id: 'lowCashRunway',
-			kind: 'lowCashRunway',
-			managementPanelId: 'finance'
+			kind: 'lowCashRunway'
 		});
 	}
 
@@ -545,8 +537,7 @@ export function collectGameAlerts(
 		alerts.push({
 			id: `event-modifier:${modifier.id}`,
 			kind: 'event-modifier',
-			modifierId: modifier.id,
-			managementPanelId: 'decisions'
+			modifierId: modifier.id
 		});
 	}
 

@@ -116,10 +116,8 @@ function renderInspector(
 		tile: CityTile | null;
 		store: Store | null;
 		latestStoreReport: DailyStoreReport | null;
-		onClose: () => void;
 		onUpgradeStore: (storeId: string) => Promise<GameRouteCommitResult | null>;
 		onOpenDetails: (productId: ProductId | null) => void;
-		onClickFeedback: () => void;
 		i18n: I18nBundle;
 		canUpgradeStore: boolean;
 		disabledReason: string;
@@ -130,7 +128,6 @@ function renderInspector(
 		tile,
 		store: null,
 		latestStoreReport: null,
-		onClose: vi.fn(),
 		onOpenDetails: vi.fn(),
 		i18n: createI18n('en'),
 		...overrides
@@ -339,7 +336,6 @@ describe('TileInspector store operating result', () => {
 			store,
 			latestStoreReport,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, baseProps);
@@ -390,8 +386,7 @@ describe('TileInspector store operating result', () => {
 
 describe('TileInspector store upgrade', () => {
 	it('shows store level and fires upgrade callback', async () => {
-		expect.assertions(3);
-		const onClickFeedback = vi.fn();
+		expect.assertions(2);
 		const onUpgradeStore = vi.fn();
 		const level2Store: Store = { ...store, id: 'store-upgrade-1', level: 2 };
 		const richGame: GameState = {
@@ -403,7 +398,6 @@ describe('TileInspector store upgrade', () => {
 		renderInspector({
 			game: richGame,
 			store: level2Store,
-			onClickFeedback,
 			onUpgradeStore
 		});
 
@@ -413,7 +407,6 @@ describe('TileInspector store upgrade', () => {
 		const button = page.getByRole('button', { name: /Upgrade/i });
 		await button.click();
 		expect(onUpgradeStore).toHaveBeenCalledWith('store-upgrade-1');
-		expect(onClickFeedback).not.toHaveBeenCalled();
 	});
 
 	it('shows Max level button text and hides the cash hint at MAX_STORE_LEVEL', async () => {
@@ -674,7 +667,6 @@ describe('TileInspector upgrade acknowledgement', () => {
 			latestStoreReport: null,
 			onUpgradeStore: async () => ({ status: 'committed' }) as GameRouteCommitResult,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, baseProps);
@@ -764,7 +756,6 @@ describe('TileInspector upgrade acknowledgement', () => {
 			latestStoreReport: null,
 			onUpgradeStore: async () => ({ status: 'committed' }) as GameRouteCommitResult,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, { ...baseProps, store: storeA });
@@ -875,7 +866,6 @@ describe('TileInspector upgrade acknowledgement', () => {
 			latestStoreReport: null,
 			onUpgradeStore,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, { ...baseProps, store: storeA });
@@ -907,7 +897,6 @@ describe('TileInspector upgrade acknowledgement', () => {
 			latestStoreReport: null,
 			onUpgradeStore,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, { ...baseProps, store: selectedStore });
@@ -941,7 +930,6 @@ describe('TileInspector upgrade acknowledgement', () => {
 			latestStoreReport: null,
 			onUpgradeStore,
 			onOpenDetails: vi.fn(),
-			onClose: vi.fn(),
 			i18n: createI18n('en')
 		};
 		const instance = render(TileInspector, { ...baseProps, store: storeA });
@@ -1020,19 +1008,6 @@ describe('TileInspector null tile', () => {
 
 		await expect.element(page.getByRole('heading', { name: 'Select a city tile' })).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: 'Tile 1, 1' })).not.toBeInTheDocument();
-	});
-});
-
-describe('TileInspector close button', () => {
-	it('fires click feedback and close when the × button is pressed', async () => {
-		expect.assertions(2);
-		const onClickFeedback = vi.fn();
-		const onClose = vi.fn();
-		renderInspector({ onClickFeedback, onClose });
-
-		await page.getByRole('button', { name: /close tile inspector/i }).click();
-		expect(onClickFeedback).toHaveBeenCalledTimes(1);
-		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });
 

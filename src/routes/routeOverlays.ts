@@ -1,15 +1,53 @@
-export type OverlayId =
+export type ModalOverlayId =
 	| 'finance-review'
 	| 'save-panel'
 	| 'scenario-catalog'
 	| 'scenario-results'
 	| 'cheat-sheet'
-	| 'supply-advisor'
-	| 'store-detail'
-	| 'build-menu'
 	| 'game-menu'
-	| 'alerts-menu'
-	| 'management-panel';
+	| 'goals'
+	| 'events';
+
+export type DockOverlayId = 'management-panel' | 'build-menu' | 'store-detail';
+
+export type OverlayId = ModalOverlayId | DockOverlayId;
+
+/** Surface kinds from the design's overlay policy table (plus the world map). */
+export type OverlaySurface = 'modal' | 'placement' | 'dock' | 'world';
+
+export interface SurfacePolicy {
+	stopsTime: boolean;
+	pausesMap: boolean;
+	blocksShortcuts: boolean;
+}
+
+/**
+ * HPA-778 surface rules:
+ * - Modal: stops time, pauses the map, blocks shortcuts.
+ * - Placing a store, building or rail: stops time, map keeps rendering, blocks shortcuts.
+ * - Drawer, tray, selection: nothing.
+ * - World map: nothing; Build is disabled there by the shortcut/bar rules.
+ */
+export const SURFACE_POLICY: Readonly<Record<OverlaySurface, SurfacePolicy>> = Object.freeze({
+	modal: { stopsTime: true, pausesMap: true, blocksShortcuts: true },
+	placement: { stopsTime: true, pausesMap: false, blocksShortcuts: true },
+	dock: { stopsTime: false, pausesMap: false, blocksShortcuts: false },
+	world: { stopsTime: false, pausesMap: false, blocksShortcuts: false }
+});
+
+export const OVERLAY_SURFACE: Readonly<Record<OverlayId, OverlaySurface>> = Object.freeze({
+	'finance-review': 'modal',
+	'save-panel': 'modal',
+	'scenario-catalog': 'modal',
+	'scenario-results': 'modal',
+	'cheat-sheet': 'modal',
+	'game-menu': 'modal',
+	goals: 'modal',
+	events: 'modal',
+	'management-panel': 'dock',
+	'build-menu': 'dock',
+	'store-detail': 'dock'
+});
 
 export type OverlaySnapshot = {
 	openOverlays: ReadonlySet<OverlayId>;
@@ -36,55 +74,45 @@ export type EscapeResolution =
 	| { type: 'open-game-menu' }
 	| { type: 'none' };
 
-type OverlayPolicy = {
-	pausesMap: boolean;
-	blocksShortcuts: boolean;
-	disablesRailKeyboard: boolean;
-};
-
-const OVERLAY_POLICY: Record<OverlayId, OverlayPolicy> = {
-	'finance-review': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'save-panel': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'scenario-catalog': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'scenario-results': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'cheat-sheet': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'supply-advisor': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'store-detail': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'build-menu': { pausesMap: true, blocksShortcuts: false, disablesRailKeyboard: true },
-	'game-menu': { pausesMap: true, blocksShortcuts: true, disablesRailKeyboard: true },
-	'alerts-menu': { pausesMap: false, blocksShortcuts: true, disablesRailKeyboard: true },
-	'management-panel': { pausesMap: true, blocksShortcuts: false, disablesRailKeyboard: true }
-};
-
-// Page-owned dismissals before rail/placement; management closes after placement.
-export const ESCAPE_ORDER = [
+// Modal surfaces resolve first (dialogs that keep Escape for themselves are
+// handled before this list); then the rail canvas / placement; then drawer and
+// tray; then store detail and map selections; then the menu fallback.
+export const ESCAPE_MODAL_ORDER = [
 	'save-panel',
 	'cheat-sheet',
-	'supply-advisor',
-	'store-detail',
-	'build-menu',
 	'game-menu',
-	'alerts-menu'
-] as const satisfies readonly OverlayId[];
+	'goals',
+	'events'
+] as const satisfies readonly ModalOverlayId[];
+
+export const ESCAPE_DOCK_ORDER = [
+	'build-menu',
+	'management-panel'
+] as const satisfies readonly DockOverlayId[];
 
 export function selectOverlayGates(snapshot: OverlaySnapshot) {
 	let isMapPaused = false;
-	let hasBlockingOverlay = snapshot.isPlacementActive;
+	let stopsTime = false;
+	let blocksShortcuts = false;
 	let railKeyboardEnabled = true;
 	for (const overlay of snapshot.openOverlays) {
-		const policy = OVERLAY_POLICY[overlay];
+		const surface = OVERLAY_SURFACE[overlay];
+		const policy = SURFACE_POLICY[surface];
 		// A confirming finance commit needs the renderer to consume its activity batch.
 		if (!(overlay === 'finance-review' && snapshot.isFinanceReviewPending)) {
 			isMapPaused ||= policy.pausesMap;
 		}
-		hasBlockingOverlay ||= policy.blocksShortcuts;
-		railKeyboardEnabled &&= !policy.disablesRailKeyboard;
+		stopsTime ||= policy.stopsTime;
+		blocksShortcuts ||= policy.blocksShortcuts;
+		if (surface === 'modal') railKeyboardEnabled = false;
 	}
-	return {
-		isMapPaused: !snapshot.isPlacementActive && isMapPaused,
-		hasBlockingOverlay,
-		railKeyboardEnabled
-	};
+	if (snapshot.isPlacementActive) {
+		const placement = SURFACE_POLICY.placement;
+		stopsTime ||= placement.stopsTime;
+		isMapPaused ||= placement.pausesMap;
+		blocksShortcuts ||= placement.blocksShortcuts;
+	}
+	return { isMapPaused, stopsTime, blocksShortcuts, railKeyboardEnabled };
 }
 
 export function resolveEscapeTarget(snapshot: OverlaySnapshot): EscapeResolution {
@@ -93,13 +121,16 @@ export function resolveEscapeTarget(snapshot: OverlaySnapshot): EscapeResolution
 	if (open.has('finance-review') || open.has('scenario-catalog') || open.has('scenario-results')) {
 		return { type: 'external-owned', owner: 'dialog' };
 	}
-	for (const overlay of ESCAPE_ORDER) {
+	for (const overlay of ESCAPE_MODAL_ORDER) {
 		if (open.has(overlay)) return { type: 'close-overlay', overlay };
 	}
 	// IndustryMap already pops one waypoint (or exits origin mode) for this event.
 	if (snapshot.isRailBuildActive) return { type: 'external-owned', owner: 'canvas' };
 	if (snapshot.isPlacementActive) return { type: 'cancel-placement' };
-	if (open.has('management-panel')) return { type: 'close-overlay', overlay: 'management-panel' };
+	for (const overlay of ESCAPE_DOCK_ORDER) {
+		if (open.has(overlay)) return { type: 'close-overlay', overlay };
+	}
+	if (open.has('store-detail')) return { type: 'close-overlay', overlay: 'store-detail' };
 	if (snapshot.selected.worldCity) return { type: 'clear-selection', kind: 'worldCity' };
 	if (snapshot.selected.retailTile) return { type: 'clear-selection', kind: 'retailTile' };
 	if (snapshot.selected.industryTile) return { type: 'clear-selection', kind: 'industryTile' };

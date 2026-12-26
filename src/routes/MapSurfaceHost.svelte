@@ -13,7 +13,6 @@
 	import { isWorldCityId } from '$lib/game/world';
 	import type { GameState } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
-	import type { MutationAvailability } from './gameRouteController';
 	import type { MapSession } from './mapSession.svelte';
 
 	interface Props {
@@ -29,7 +28,6 @@
 		activity: MapActivityBatch;
 		isMapPaused: boolean;
 		railKeyboardEnabled: boolean;
-		availability: MutationAvailability;
 		disabledReason: string | null;
 		onCancelRailBuild: () => void;
 	}
@@ -45,7 +43,6 @@
 		activity,
 		isMapPaused,
 		railKeyboardEnabled,
-		availability,
 		disabledReason,
 		onCancelRailBuild
 	}: Props = $props();
@@ -77,14 +74,6 @@
 		session.clearSelection('logisticsRoute');
 		if (isWorldCityId(cityId)) void session.selectWorldCity(cityId);
 	}
-
-	function openWorldCityNode(cityId: string): void {
-		if (isWorldCityId(cityId)) void session.openWorldCity(cityId);
-	}
-
-	function financeWorldCityNode(cityId: string): void {
-		if (isWorldCityId(cityId)) session.reviewWorldCityFinancing(cityId);
-	}
 </script>
 
 <div class="map-surfaces" class:world-view={session.activeMapView === 'world'}>
@@ -98,17 +87,11 @@
 				{i18n}
 				selectedCityId={session.selectedWorldCityId}
 				onSelectCity={selectWorldCityNode}
-				onOpenCity={openWorldCityNode}
-				onFinanceCity={financeWorldCityNode}
-				onCloseInspector={() => session.clearSelection('worldCity')}
-				canOpenWorldCity={availability.openWorldCity}
-				canFinanceWorldCity={availability.financeWorldCity}
 				allowedCityIds={session.allowedWorldCityIds}
 				{disabledReason}
 				logisticsRouteSummaries={session.logisticsRouteSummaries}
 				selectedLogisticsRouteId={session.selectedLogisticsRouteId}
 				onSelectLogisticsRoute={session.selectLogisticsRoute}
-				latestDeliveredTransfer={session.latestDeliveredTransfer}
 			/>
 		</div>
 	{/if}
@@ -164,13 +147,5 @@
 	.active-map-surface {
 		pointer-events: auto;
 		visibility: visible;
-	}
-	@media (min-width: 601px) {
-		.map-surfaces {
-			left: 6rem;
-		}
-	}
-	.map-surfaces.world-view {
-		left: 0;
 	}
 </style>

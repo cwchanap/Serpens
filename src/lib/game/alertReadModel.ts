@@ -30,6 +30,17 @@ import type {
 
 export const MAX_ALERT_PICTURES = 5;
 
+/** Empty read model used before a game exists (no pictures, no badges). */
+export const EMPTY_ALERT_READ_MODEL: AlertReadModel = Object.freeze({
+	pictures: [],
+	hiddenPictures: [],
+	hiddenCount: 0,
+	effects: null,
+	entries: [],
+	badges: { money: 0, stores: 0, staff: 0, supply: 0 },
+	alertCount: 0
+});
+
 export type AlertSubject =
 	| { kind: 'product'; productId: ProductId }
 	| { kind: 'building'; buildingTypeId: IndustrialBuildingTypeId | string }

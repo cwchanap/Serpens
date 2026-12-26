@@ -10,6 +10,7 @@ import {
 } from '../lib/persistence/saveCodec';
 import {
 	closePanel,
+	controlDock,
 	dayReadout,
 	openChallengeCatalog,
 	openPanel,
@@ -19,7 +20,8 @@ import {
 	readDisabledReason,
 	resumeAutoSave,
 	resumeSimulation,
-	selectSimulationSpeed
+	selectSimulationSpeed,
+	timeControls
 } from './gameE2eHelpers';
 
 test.beforeEach(async ({ page }) => {
@@ -69,7 +71,7 @@ test('simulation advances automatically at the selected speed and stops while pa
 	await resumeAutoSave(page, 'escape');
 
 	const day = dayReadout(page);
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 
 	// Resume the auto-tick (loading a save starts paused so the player can
 	// review the state before time flows).
@@ -93,7 +95,7 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 	await resumeAutoSave(page, 'escape');
 
 	const day = dayReadout(page);
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 
 	// Freeze virtual time BEFORE resuming the auto-tick, so the day timer is
 	// armed under the fake setTimeout (a real timer armed before installation
@@ -123,9 +125,9 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 	// original 1,000ms deadline it advances — the mid-interval mutation must
 	// not have restarted the day delay.
 	await page.clock.runFor(149); // 850 + 149 = 999ms since arming
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 	await page.clock.runFor(1); // exactly 1,000ms since arming
-	await expect(day).toHaveText('2');
+	await expect(day).toHaveText('Day 2');
 
 	await page.clock.resume();
 });
@@ -150,7 +152,7 @@ test('automatic day clock keeps advancing across a non-day mutation in scenario 
 	await startFirstProfitChallenge(page);
 
 	const day = dayReadout(page);
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 
 	// Freeze virtual time BEFORE resuming the auto-tick, so the day timer is
 	// armed under the fake setTimeout (a real timer armed before installation
@@ -196,16 +198,14 @@ test('automatic day clock keeps advancing across a non-day mutation in scenario 
 	// the scenario command's pending window must not have restarted the day
 	// delay (neither via the game snapshot nor via the permission flag).
 	await page.clock.runFor(149); // 850 + 149 = 999ms since arming
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 	await page.clock.runFor(1); // exactly 1,000ms since arming
-	await expect(day).toHaveText('2');
+	await expect(day).toHaveText('Day 2');
 
 	await page.clock.resume();
 });
 
-test('world view blocks the auto-tick and resumes on return to a playable map', async ({
-	page
-}) => {
+test('world view keeps time running and disables Build', async ({ page }) => {
 	await page.addInitScript(({ key, value }) => window.localStorage.setItem(key, value), {
 		key: BROWSER_SAVE_STORAGE_KEY,
 		value: sandboxSave()
@@ -214,40 +214,31 @@ test('world view blocks the auto-tick and resumes on return to a playable map', 
 	await resumeAutoSave(page, 'escape');
 
 	const day = dayReadout(page);
-	await expect(day).toHaveText('1');
+	await expect(day).toHaveText('Day 1');
 
 	// Freeze virtual time BEFORE resuming the auto-tick so the day timer is
-	// armed under the fake setTimeout. A timer scheduled with the real
-	// setTimeout before clock installation survives the fake clearTimeout
-	// the effect cleanup issues when we switch to the world view, so it would
-	// fire in real time and advance the day uncontrollably. Arming under fake
-	// timers lets that cleanup actually cancel it.
+	// armed under the fake setTimeout.
 	await page.clock.pauseAt(Date.now());
 	await resumeSimulation(page);
 	await selectSimulationSpeed(page, 5);
 	await page.clock.runFor(0);
 
-	// Switch to the world map. The ControlDesk is hidden there, so the time
-	// cluster (pause/speed) is unavailable; the auto-tick must block so the
-	// running simulation can't advance uncontrollably from this view.
+	// The world map no longer stops time: the time controls stay visible and
+	// the day advances there; only Build is disabled.
 	await page.keyboard.press('3');
 	await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'world');
-	await expect(page.locator('main.app')).toHaveAttribute('data-simulation-blocked', 'true');
-	await page.clock.runFor(0);
+	await expect(page.locator('main.app')).toHaveAttribute('data-simulation-blocked', 'false');
+	await expect(timeControls(page)).toBeVisible();
+	await expect(controlDock(page).getByRole('button', { name: /^build$/i })).toBeDisabled();
+	await page.clock.runFor(1_000);
+	await expect.poll(() => readDay(page)).toBe(2);
 
-	// At 5x the day interval is 1000ms. Advance well past it; the day must NOT
-	// tick over while the world view owns the screen.
-	await page.clock.runFor(1_400);
-	await expect(day).toHaveText('1');
-
-	// Returning to a playable map re-enables the auto-tick. The day advances
-	// again without an explicit resume (simulationPaused never flipped).
+	// Returning to a playable map keeps time running.
 	await page.keyboard.press('1');
 	await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'retail');
 	await expect(page.locator('main.app')).toHaveAttribute('data-simulation-blocked', 'false');
-	await page.clock.runFor(0);
-	await page.clock.runFor(1_100);
-	await expect.poll(() => readDay(page)).toBeGreaterThan(1);
+	await page.clock.runFor(1_000);
+	await expect.poll(() => readDay(page)).toBe(3);
 
 	await page.clock.resume();
 });

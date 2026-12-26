@@ -82,8 +82,7 @@ describe('LogisticsRouteInspector', () => {
 		render(LogisticsRouteInspector, {
 			route: routeSummary,
 			i18n: createI18n('en'),
-			onManageRoute: vi.fn(),
-			onClose: vi.fn()
+			onManageRoute: vi.fn()
 		});
 
 		await expect
@@ -117,8 +116,7 @@ describe('LogisticsRouteInspector', () => {
 		render(LogisticsRouteInspector, {
 			route: summary(),
 			i18n: createI18n('en'),
-			onManageRoute,
-			onClose: vi.fn()
+			onManageRoute
 		});
 
 		await page.getByRole('button', { name: 'Manage route' }).click();
@@ -134,8 +132,7 @@ describe('LogisticsRouteInspector', () => {
 				condition: 'awaiting-dispatch'
 			}),
 			i18n: createI18n('en'),
-			onManageRoute: vi.fn(),
-			onClose: vi.fn()
+			onManageRoute: vi.fn()
 		});
 
 		await expect
@@ -163,8 +160,7 @@ describe('LogisticsRouteInspector', () => {
 				effective: resolveEffectiveRecurringRoute(base.route, modifiers, 7)
 			},
 			i18n: createI18n('en'),
-			onManageRoute: vi.fn(),
-			onClose: vi.fn()
+			onManageRoute: vi.fn()
 		});
 
 		await expect.element(page.getByTestId('route-configured-capacity')).toHaveTextContent('30');
@@ -218,8 +214,7 @@ describe('LogisticsRouteInspector', () => {
 				})
 			},
 			i18n: createI18n('en'),
-			onManageRoute: vi.fn(),
-			onClose: vi.fn()
+			onManageRoute: vi.fn()
 		});
 
 		await expect
@@ -231,19 +226,5 @@ describe('LogisticsRouteInspector', () => {
 		await expect.element(page.getByText('Source: Supplier terms', { exact: true })).toBeVisible();
 		// Historical evidence renders even though no modifier is live anymore.
 		await expect.element(page.getByText('Relative to effective capacity.')).toBeVisible();
-	});
-
-	it('forwards Close with the close button', async () => {
-		expect.assertions(1);
-		const onClose = vi.fn();
-		render(LogisticsRouteInspector, {
-			route: summary(),
-			i18n: createI18n('en'),
-			onManageRoute: vi.fn(),
-			onClose
-		});
-
-		await page.getByRole('button', { name: /close/i }).click();
-		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });

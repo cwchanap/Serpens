@@ -130,12 +130,12 @@
 		<div class="actions">
 			{#if onOpenReports}
 				<button type="button" onclick={onOpenReports}>
-					{i18n.t('game.managementPanels.reports')}
+					{i18n.labels.tab('reports')}
 				</button>
 			{/if}
 			{#if onOpenFinance}
 				<button type="button" onclick={onOpenFinance}>
-					{i18n.t('game.managementPanels.finance')}
+					{i18n.labels.tab('finance')}
 				</button>
 			{/if}
 		</div>

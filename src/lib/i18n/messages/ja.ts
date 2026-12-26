@@ -1026,15 +1026,15 @@ export const ja = {
 			build: '建設メニューを切り替え',
 			cameraPan: 'カメラを移動',
 			mapViews: '小売 / 工業 / 世界ビュー',
-			dashboard: 'ダッシュボードを切り替え',
-			policies: 'ポリシーを切り替え',
-			staff: 'スタッフを切り替え',
+			goals: '目標を切り替え',
 			stores: '店舗を切り替え',
-			decisions: '意思決定を切り替え',
+			rules: 'ルールを切り替え',
+			staff: 'スタッフを切り替え',
+			chains: 'チェーンを切り替え',
+			routes: 'ルートを切り替え',
 			reports: 'レポートを切り替え',
-			productChains: '商品チェーンを切り替え',
 			finance: '財務を切り替え',
-			logistics: '物流を切り替え',
+			events: 'イベントを切り替え',
 			pauseResume: '時間を一時停止・再開',
 			escape: 'メニューを開く、または閉じる / キャンセル',
 			cheatSheet: 'このチートシートを切り替え'
@@ -1586,16 +1586,26 @@ export const ja = {
 			retail: '小売',
 			industry: '工業'
 		},
-		managementPanels: {
-			dashboard: 'ダッシュボード',
-			policies: '方針',
-			staff: 'スタッフ',
+		destinations: {
+			build: '建設',
 			stores: '店舗',
-			decisions: '意思決定',
+			staff: 'スタッフ',
+			supply: '供給',
+			money: '資金',
+			goals: '目標',
+			events: 'イベント',
+			menu: 'メニュー'
+		},
+		tabs: {
+			stores: '店舗',
+			rules: 'ルール',
+			staff: 'スタッフ',
+			chains: 'チェーン',
+			routes: 'ルート',
+			advisor: 'アドバイザー',
+			daily: '日次',
 			reports: 'レポート',
-			productChains: '製品チェーン',
-			finance: '財務',
-			logistics: '物流'
+			finance: '財務'
 		},
 		loanPurposes: {
 			founding: '創業ローン',
