@@ -44,6 +44,47 @@ import type {
 	TransferOrder
 } from '../lib/game/types';
 import { createRoutePreviewGame } from './routePreviewGame';
+import {
+	activeMapCanvas,
+	buildMenu,
+	cashReadout,
+	closeBuildMenu,
+	closeChallengeCatalog,
+	closeMenu,
+	closePanel,
+	closeSaves,
+	closeStoreDetail,
+	controlDesk,
+	controlDock,
+	dayReadout,
+	disabledReason,
+	expectActionClearOfControlDesk,
+	followAlert,
+	mapViewButton,
+	menuDialog,
+	menuTrigger,
+	openAlertList,
+	openBuildMenu,
+	openChallengeCatalog,
+	openMenu,
+	openPanel,
+	openSaves,
+	panelCloseButton,
+	openStoreDetail,
+	panel,
+	pauseActiveSimulation,
+	pauseSimulationIfPossible,
+	readCash,
+	readDay,
+	resumeAutoSave,
+	resumeButton,
+	resumeSimulation,
+	selectSimulationSpeed,
+	statusBar,
+	storeDetail,
+	switchMap,
+	timeControls
+} from './gameE2eHelpers';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
 import {
@@ -96,7 +137,7 @@ test('staff visual comparison keeps hiring and scoped policies reachable', async
 	await installSandboxAutoSave(page, game);
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
-	const panel = await openManagementPanel(page, /^staff/i);
+	const panel = await openPanel(page, 'staff');
 	await expect(panel.locator('.candidates .person-card').first()).toBeVisible();
 	await page.evaluate(() => document.fonts.ready);
 	await expect(panel.locator('.policy-grid')).toBeInViewport({ ratio: 1 });
@@ -124,7 +165,7 @@ test('populated logistics visual comparison keeps route actions reachable', asyn
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
-	const panel = await openManagementPanel(page, /logistics/i);
+	const panel = await openPanel(page, 'routes');
 	if ((await panel.locator('.route-editor').getAttribute('open')) !== null) {
 		await panel.locator('.route-editor summary').click();
 	}
@@ -190,7 +231,7 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await installSandboxAutoSave(page, game);
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	const canvas = await expectIndustryMapReady(page);
 	await clickCanvasTile(page, canvas, tile.x, tile.y);
 	const inspector = page.getByRole('dialog', { name: /industry tile details/i });
@@ -221,7 +262,7 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await inspector
 		.locator('.shipping-summary')
 		.screenshot({ path: testInfo.outputPath('shipping-row.png') });
-	await expect(page.locator('.top-bar')).toHaveCSS('height', '62px');
+	await expect(statusBar(page)).toHaveCSS('height', '62px');
 	await page.screenshot({ path: testInfo.outputPath('snack-factory.png'), animations: 'disabled' });
 	const beforeDemolition = (await readBrowserSaveSnapshot(page)).autoSave!.game;
 	page.once('dialog', (dialog) => void dialog.dismiss());
@@ -233,7 +274,7 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await expect(editor.locator('select').nth(0)).toHaveValue('industry-city');
 	await expect(editor.locator('select').nth(1)).toHaveValue('breadbasket-basin');
 	await expect(editor.locator('select').nth(2)).toHaveValue('snacks');
-	await page.locator('.control-tower-overlay .close-tower').click();
+	await closePanel(page, 'routes');
 	page.once('dialog', (dialog) => void dialog.accept());
 	await inspector.getByRole('button', { name: /demolish/i }).click();
 	await expect
@@ -258,13 +299,11 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	const saved = await readAutoSaveGame(page);
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
-	await expect(
-		page.locator('.top-bar').getByLabel(`Day ${saved.day}`, { exact: true })
-	).toBeVisible();
+	await expect(resumeButton(page)).toBeEnabled();
+	await expect(dayReadout(page)).toHaveText(String(saved.day));
 	await expect(page.getByRole('button', { name: /^upgrade —/i })).toBeVisible();
-	for (const map of [/retail city map/i, /industry city map/i]) {
-		await openMapMenuItem(page, map);
+	for (const view of ['retail', 'industry'] as const) {
+		await switchMap(page, view);
 		const canvas = page.locator('.map-canvas canvas:visible');
 		// Heights stay above the map components' 520px minimum canvas height:
 		// below it the canvas settles nondeterministically between the reserved
@@ -338,12 +377,11 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 
 	// New Game cancel leaves everything unchanged, including storage; the
 	// reload then proves the app still restores the old save.
-	await openSaves(page);
-	const panel = page.getByRole('dialog', { name: /saves/i });
+	const panel = await openSaves(page);
 	await panel.getByRole('button', { name: /^new game$/i }).click();
 	await panel.getByRole('button', { name: /^cancel$/i }).click();
-	await panel.getByRole('button', { name: /^close$/i }).click();
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	await closeSaves(page, panel);
+	await expect(resumeButton(page)).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(saved);
 	await page.reload();
 	await expectRestoredGameUi(page, {
@@ -356,11 +394,10 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
 
 	// Confirm New Game: memory-only clear back to the founding screen.
-	await openSaves(page);
-	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
+	const confirmingPanel = await openSaves(page);
 	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
-	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	await expect(disabledReason(page)).toContainText('Found a store to start time.');
 	// The stored autosave and the scenario store are untouched until founding.
 	expect(await readAutoSaveGame(page)).toEqual(saved);
 	// Reloading BEFORE founding still restores the old save through the app.
@@ -377,11 +414,10 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 	// Confirm again and refound a DIFFERENT shop: the first new founding is
 	// what replaces the old autosave with a fresh day-1 game. Compute a valid
 	// grocery anchor on the same deterministic founding city the route previews.
-	await openSaves(page);
-	const refoundingPanel = page.getByRole('dialog', { name: /saves/i });
+	const refoundingPanel = await openSaves(page);
 	await refoundingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await refoundingPanel.getByRole('button', { name: /confirm new game/i }).click();
-	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	await expect(disabledReason(page)).toContainText('Found a store to start time.');
 	const fallback = createRoutePreviewGame();
 	const groceryPreview = createRetailPlacementPreview({
 		game: null,
@@ -447,13 +483,9 @@ async function expectRestoredGameUi(
 	const canvas = await expectRetailMapSceneReady(page);
 	// The restored startup game must already be paused; checking before any
 	// state-changing helper runs keeps a running clock from being hidden.
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
-	await expect(
-		page.locator('.top-bar').getByLabel(`Day ${input.day}`, { exact: true })
-	).toBeVisible();
-	await expect(page.locator('[aria-label="Cash"]')).toHaveText(
-		`$${input.cash.toLocaleString('en-US')}`
-	);
+	await expect(resumeButton(page)).toBeEnabled();
+	await expect(dayReadout(page)).toHaveText(String(input.day));
+	await expect(cashReadout(page)).toHaveText(`$${input.cash.toLocaleString('en-US')}`);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.storeCount));
 	if (input.stock && input.storeTile) {
 		await expectStoreShelfStock(page, input.storeTile, input.stock);
@@ -468,40 +500,13 @@ async function expectStoreShelfStock(
 ): Promise<void> {
 	await clickMapTile(page, tile.x, tile.y);
 	const inspector = page.locator('.map-layout .inspector-overlay');
-	await inspector.getByRole('button', { name: /open details/i }).click();
-	const modal = page.locator('[role="dialog"][aria-modal="true"]');
-	await expect(modal).toBeVisible();
+	await expect(inspector.getByRole('button', { name: /open details/i })).toBeVisible();
+	const modal = await openStoreDetail(page);
 	// The modal opens on the Stock tab by default.
 	await expect(modal.getByTestId(`derived-stock-${stock.productId}`)).toHaveText(
 		String(stock.amount)
 	);
-	await modal.getByRole('button', { name: /close store details/i }).click();
-	await expect(modal).toHaveCount(0);
-}
-
-async function pauseSimulation(page: Page): Promise<void> {
-	const pause = page.getByRole('button', { name: /^pause$/i });
-	if ((await pause.isVisible().catch(() => false)) && (await pause.isEnabled())) {
-		await pause.focus();
-		await pause.press('Space');
-		const resume = page.getByRole('button', { name: /^resume$/i });
-		const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
-		await expect
-			.poll(
-				async () =>
-					(await resume.isVisible().catch(() => false)) ||
-					(await terminalResults.isVisible().catch(() => false)),
-				{ timeout: 2_500 }
-			)
-			.toBe(true);
-	}
-}
-
-async function pauseActiveSimulation(page: Page): Promise<void> {
-	await expect(page.getByRole('button', { name: /^(pause|resume)$/i })).toBeEnabled({
-		timeout: 2_500
-	});
-	await pauseSimulation(page);
+	await closeStoreDetail(page, modal);
 }
 
 // While the fake clock fast-forwards, Playwright fires a faked
@@ -685,13 +690,12 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 			// actually installed.
 			await holdMapRenderFrames(page);
 			await pauseActiveSimulation(page);
-			const day = page.locator('.control-desk .day');
-			const label = (await day.textContent()) ?? '';
-			const currentDay = Number(label.match(/\d+/)?.[0] ?? 0);
+			const day = dayReadout(page);
+			const currentDay = await readDay(page);
 			const nextDay = String(currentDay + 1);
 			const terminalResults = page.getByRole('dialog', { name: 'Challenge results' });
-			await page.getByRole('button', { name: /^5×$/i }).click();
-			await page.getByRole('button', { name: /^resume$/i }).click();
+			await selectSimulationSpeed(page, 5);
+			await resumeSimulation(page);
 			await page.clock.runFor(1_000);
 			if (
 				!(await terminalResults.isVisible().catch(() => false)) &&
@@ -707,7 +711,7 @@ async function advanceSimulationDay(page: Page): Promise<void> {
 					{ timeout: 2_500 }
 				)
 				.toBe(true);
-			await pauseSimulation(page);
+			await pauseSimulationIfPossible(page);
 		} finally {
 			await releaseMapRenderFrames(page);
 		}
@@ -1784,10 +1788,6 @@ async function settleMapCamera(page: Page): Promise<void> {
 	throw new Error(`Map camera attributes never settled: ${prev || 'canvas missing'}`);
 }
 
-function activeMapCanvas(page: Page): Locator {
-	return page.locator('.active-map-surface .map-canvas canvas');
-}
-
 // Scene boot — dynamic Phaser import, atlas decode and the first sprite batch
 // — is the one genuinely slow step on this VM's software rasterizer: measured
 // 13-40s from page load/reload to the first sprite count (task-15 boot
@@ -1812,7 +1812,7 @@ async function expectRetailMapSceneReady(page: Page): Promise<Locator> {
 
 async function expectRetailMapReady(page: Page): Promise<Locator> {
 	const canvas = await expectRetailMapSceneReady(page);
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 
 	return canvas;
 }
@@ -1825,7 +1825,7 @@ async function expectIndustryMapReady(page: Page): Promise<Locator> {
 	await expect(canvas).toHaveAttribute('data-industry-terrain-asset-mode', 'image');
 	await expect(canvas).toHaveAttribute('data-industry-terrain-sprite-count', /^[1-9]\d*$/);
 	await expectMapCameraReady(canvas);
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 
 	return canvas;
 }
@@ -1939,35 +1939,11 @@ async function expectMapToFillViewport(page: Page) {
 	expect(box.height).toBeGreaterThanOrEqual(viewport.height - 2);
 }
 
-async function openManagementPanel(page: Page, panelName: string | RegExp): Promise<Locator> {
-	// Scoped to the control desk: while the opening-guidance card is visible its
-	// action button carries a colliding accessible name (e.g. "Open Dashboard"),
-	// so an unscoped role query would be ambiguous.
-	await page.locator('.control-desk').getByRole('button', { name: panelName }).click();
-	const panel = page.getByRole('dialog', { name: panelName });
-	await expect(panel).toBeVisible();
-	return panel;
-}
-
-async function openSaves(page: Page) {
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /saves/i }).click();
-	await expect(page.getByRole('dialog', { name: /saves/i })).toBeVisible();
-}
-
-async function readCompanyCash(page: Page): Promise<number> {
-	const cashText = await page.locator('[aria-label="Cash"]').innerText();
-
-	return Number(cashText.replace(/[^0-9.-]/g, ''));
-}
-
 async function chooseRetailBuildTool(page: Page, storeTypeName: RegExp) {
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
+	const menu = await openBuildMenu(page);
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-map-paused', 'true');
-	await buildMenu.getByRole('button', { name: storeTypeName }).click();
-	await expect(buildMenu).toHaveCount(0);
+	await menu.getByRole('button', { name: storeTypeName }).click();
+	await expect(menu).toHaveCount(0);
 	const canvas = activeMapCanvas(page);
 	await expect(canvas).toHaveAttribute('data-map-paused', 'false');
 	await expect(canvas).toHaveAttribute('data-placement-preview-mode', 'active');
@@ -1986,39 +1962,11 @@ async function buildRetailStoreAt(
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.expectedStoreCount));
 	await expect(canvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
-	await pauseSimulation(page);
+	await pauseSimulationIfPossible(page);
 }
 
 function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-async function openStoreDetail(page: Page): Promise<Locator> {
-	await page.getByRole('button', { name: /open details/i }).click();
-	const modal = page.locator('[role="dialog"][aria-modal="true"]');
-	await expect(modal).toBeVisible();
-	return modal;
-}
-
-async function expectActionClearOfControlDesk(page: Page, action: Locator): Promise<void> {
-	await action.scrollIntoViewIfNeeded();
-	const actionBox = await action.boundingBox();
-	if (!actionBox) throw new Error('Inspector action has no bounding box');
-	const controls = page.locator('.control-desk .dock:visible, .control-desk .time:visible');
-	if ((await controls.count()) === 0) {
-		await expect(page.getByLabel('Control desk')).toBeHidden();
-		return;
-	}
-	for (const control of await controls.all()) {
-		const box = await control.boundingBox();
-		if (!box) throw new Error('Visible control desk surface has no bounding box');
-		expect(
-			actionBox.x + actionBox.width <= box.x ||
-				box.x + box.width <= actionBox.x ||
-				actionBox.y + actionBox.height <= box.y ||
-				box.y + box.height <= actionBox.y
-		).toBe(true);
-	}
 }
 
 async function getStoreDetailPanelLayout(page: Page) {
@@ -2044,13 +1992,6 @@ async function getStoreDetailPanelLayout(page: Page) {
 	});
 }
 
-async function openMapMenuItem(page: Page, itemName: RegExp) {
-	// Exercise the map-view shortcuts retained in the hamburger menu.
-	// Selecting a view auto-closes the popover.
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: itemName }).click();
-}
-
 async function buildIndustryBuildingAt(
 	page: Page,
 	canvas: Locator,
@@ -2070,12 +2011,10 @@ async function buildIndustryBuildingAt(
 }
 
 async function chooseIndustryBuildTool(page: Page, canvas: Locator, buildingName: RegExp) {
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
+	const menu = await openBuildMenu(page);
 	await expect(canvas).toHaveAttribute('data-map-paused', 'true');
-	await buildMenu.getByRole('button', { name: buildingName }).click();
-	await expect(buildMenu).toHaveCount(0);
+	await menu.getByRole('button', { name: buildingName }).click();
+	await expect(menu).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-map-paused', 'false');
 	await expect(canvas).toHaveAttribute('data-placement-preview-mode', 'active');
 	await expect(canvas).toHaveAttribute('data-placement-valid-tile-count', /^[1-9]\d*$/);
@@ -2172,15 +2111,7 @@ async function installSandboxAutoSave(page: Page, game: GameState): Promise<void
 		serialized: JSON.stringify(snapshot)
 	});
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 	await pauseActiveSimulation(page);
 	await expectRetailMapReady(page);
 }
@@ -2213,15 +2144,7 @@ async function revealCityAndGrantFunds(
 		{ cityId, cash, storeCap }
 	);
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 	await pauseActiveSimulation(page);
 }
 
@@ -2247,15 +2170,7 @@ async function grantSandboxFunds(page: Page, cash: number): Promise<void> {
 		{ key: BROWSER_SAVE_STORAGE_KEY, amount: cash }
 	);
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 	await pauseActiveSimulation(page);
 }
 
@@ -2357,17 +2272,6 @@ function challengeCard(page: Page, title: string): Locator {
 		.filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 }
 
-async function openChallengeCatalog(page: Page): Promise<Locator> {
-	const menuTrigger = page.getByTestId('game-menu-trigger');
-	if ((await menuTrigger.getAttribute('aria-expanded')) !== 'true') {
-		await menuTrigger.click();
-	}
-	await page.getByRole('button', { name: 'Challenge catalog', exact: true }).click();
-	const catalog = page.getByRole('dialog', { name: 'Challenge catalog' });
-	await expect(catalog).toBeVisible();
-	return catalog;
-}
-
 async function startFirstProfitChallenge(page: Page): Promise<void> {
 	await openChallengeCatalog(page);
 	await challengeCard(page, 'First Profit')
@@ -2446,13 +2350,6 @@ async function advanceChallengeDay(page: Page): Promise<void> {
 	await expect(challengeRoot(page)).toHaveAttribute('data-scenario-command-pending', 'false');
 }
 
-async function openChallengeMenu(page: Page): Promise<Locator> {
-	await page.getByTestId('game-menu-trigger').click();
-	const menu = page.getByRole('dialog', { name: 'Menu' });
-	await expect(menu).toBeVisible();
-	return menu;
-}
-
 function negativeCashDecisionRun(): ScenarioRun {
 	const definition = challengeDefinition('first-profit');
 	const started = startChallengeRun('first-profit');
@@ -2491,17 +2388,9 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 		// ×0.9 price multiplier re-seats the brand default at round(6 × 0.9) = 5.
 		.toEqual({ brandId: 'budget-bay', sellingPrice: 5 });
 
-	await storeDetails.getByRole('button', { name: /close store details/i }).click();
+	await closeStoreDetail(page);
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 	await expectRetailMapReady(page);
 
 	await clickMapTile(page, store.mapX, store.mapY);
@@ -2512,7 +2401,7 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 	await expect(
 		reloadedDetails.getByRole('spinbutton', { name: 'Selling price for Bottled Water' })
 	).toHaveValue('5');
-	await reloadedDetails.getByRole('button', { name: /close store details/i }).click();
+	await closeStoreDetail(page);
 
 	await advanceSimulationDay(page);
 	const saved = await waitForAutoSaveDay(page, seededGame.day + 1);
@@ -2522,7 +2411,7 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 		brandId: 'budget-bay'
 	});
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByRole('region', { name: 'Brand performance' })).toContainText(
 		'Budget Bay'
@@ -2557,7 +2446,7 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 	await installSandboxAutoSave(page, seededGame);
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-competitor-marker-count', '2');
 
-	const decisions = await openManagementPanel(page, 'Decisions');
+	const decisions = await openPanel(page, 'events');
 	const promotion = decisions
 		.getByRole('article')
 		.filter({ has: page.getByRole('heading', { name: 'Rival promotion', exact: true }) });
@@ -2575,7 +2464,7 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 			target: { kind: 'competitor', competitorId: targetCompetitorId },
 			effect: { kind: 'competitor-attraction-multiplier', multiplier: 1.18 }
 		});
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, seededGame.day + 1);
@@ -2601,12 +2490,12 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 			saved = await waitForSavedReportDay(page, day - 1);
 			if (day === 4) {
 				expiryReport = getLatestReport(saved);
-				const reports = await openManagementPanel(page, /reports/i);
+				const reports = await openPanel(page, 'reports');
 				await reports.getByTestId('report-details-toggle').click();
 				await expect(
 					reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
 				).toContainText('Status: Expired');
-				await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+				await closePanel(page, 'reports');
 			}
 		}
 	});
@@ -2623,12 +2512,12 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 	expect(stableRival).toMatchObject({ eventMultiplier: 1 });
 	expect(stableMarket.playerShare).toBeCloseTo(baselineMarket.playerShare, 12);
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByRole('region', { name: 'Market snapshot' })).toContainText(
 		'event multiplier: ×1'
 	);
-	await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+	await closePanel(page, 'reports');
 });
 
 test('scenario remains rival-free and brand read-only', async ({ page }) => {
@@ -2666,7 +2555,7 @@ test('production supplier bulk discount stays active through its final import an
 
 	await installSandboxAutoSave(page, seededGame);
 
-	let decisions = await openManagementPanel(page, 'Decisions');
+	let decisions = await openPanel(page, 'events');
 	const bulkDiscount = decisions
 		.getByRole('region', { name: 'Decision Queue' })
 		.getByRole('button', { name: /Bulk discount/ });
@@ -2701,18 +2590,14 @@ test('production supplier bulk discount stays active through its final import an
 	const modifierId = resolvedGame.events.activeModifiers[0]?.id;
 	if (!modifierId) throw new Error('Bulk discount modifier was not persisted.');
 
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
-	await page.locator('button.alerts-bell').click();
-	await page
-		.getByRole('group', { name: 'Alerts list' })
-		.getByRole('button', { name: 'Active modifier: Supplier terms', exact: true })
-		.click();
-	decisions = page.getByRole('dialog', { name: 'Decisions' });
+	await closePanel(page, 'events');
+	await followAlert(page, 'Active modifier: Supplier terms');
+	decisions = panel(page, 'events');
 	await expect(decisions).toBeVisible();
 	await expect(
 		decisions.getByRole('article', { name: 'Supplier terms', exact: true })
 	).toContainText('3 days remaining');
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	await advanceSimulationDay(page);
 	let saved = await waitForAutoSaveDay(page, 6);
@@ -2722,11 +2607,11 @@ test('production supplier bulk discount stays active through its final import an
 		modifierImpacts: [],
 		modifierLifecycle: [{ status: 'activated', modifier: { id: modifierId } }]
 	});
-	decisions = await openManagementPanel(page, 'Decisions');
+	decisions = await openPanel(page, 'events');
 	await expect(
 		decisions.getByRole('article', { name: 'Supplier terms', exact: true })
 	).toContainText('2 days remaining');
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	await advanceSimulationDay(page);
 	saved = await waitForAutoSaveDay(page, 7);
@@ -2736,11 +2621,11 @@ test('production supplier bulk discount stays active through its final import an
 		modifierImpacts: [],
 		modifierLifecycle: []
 	});
-	decisions = await openManagementPanel(page, 'Decisions');
+	decisions = await openPanel(page, 'events');
 	await expect(
 		decisions.getByRole('article', { name: 'Supplier terms', exact: true })
 	).toContainText('1 day remaining');
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	await advanceSimulationDay(page);
 	saved = await waitForAutoSaveDay(page, 8);
@@ -2767,7 +2652,7 @@ test('production supplier bulk discount stays active through its final import an
 		})
 	]);
 
-	const reports = await openManagementPanel(page, 'Reports');
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByRole('region', { name: 'Latest-day modifier impacts' })).toContainText(
 		'Multiplier: ×0.9'
@@ -2775,18 +2660,16 @@ test('production supplier bulk discount stays active through its final import an
 	await expect(
 		reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
 	).toContainText('Status: Expired');
-	await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+	await closePanel(page, 'reports');
 
-	decisions = await openManagementPanel(page, 'Decisions');
+	decisions = await openPanel(page, 'events');
 	await expect(decisions.getByRole('region', { name: 'Active modifiers' })).toContainText(
 		'No active modifiers.'
 	);
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
-	await page.locator('button.alerts-bell').click();
+	await closePanel(page, 'events');
+	const alerts = await openAlertList(page);
 	await expect(
-		page
-			.getByRole('group', { name: 'Alerts list' })
-			.getByRole('button', { name: 'Active modifier: Supplier terms', exact: true })
+		alerts.getByRole('button', { name: 'Active modifier: Supplier terms', exact: true })
 	).toHaveCount(0);
 });
 
@@ -2823,13 +2706,13 @@ test('manager lifecycle preserves manual policy control and records authority ex
 		values: { pricing: 'premium' }
 	});
 
-	const policies = await openManagementPanel(page, 'Policies');
+	const policies = await openPanel(page, 'rules');
 	await policies.getByLabel('Scope').selectOption('store');
 	await expect(policies.locator('[data-provenance="store"]')).toHaveCount(1);
 	await expect(policies.getByLabel('Pricing')).toHaveValue('premium');
-	await policies.getByRole('button', { name: 'Close Policies', exact: true }).click();
+	await closePanel(page, 'rules');
 
-	const staff = await openManagementPanel(page, 'Staff');
+	const staff = await openPanel(page, 'staff');
 	await staff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
 	const managerCard = staff.locator('.manager-card').filter({ hasText: manager.name });
 	await expect(managerCard.locator('li[data-outcome="applied"]')).toHaveCount(1);
@@ -2839,9 +2722,9 @@ test('manager lifecycle preserves manual policy control and records authority ex
 	await expect(pricingAuthority).toBeChecked();
 	await pricingAuthority.uncheck();
 	await expect(pricingAuthority).not.toBeChecked();
-	await staff.getByRole('button', { name: 'Close Staff', exact: true }).click();
+	await closePanel(page, 'staff');
 
-	const manualPolicies = await openManagementPanel(page, 'Policies');
+	const manualPolicies = await openPanel(page, 'rules');
 	await manualPolicies.getByLabel('Scope').selectOption('store');
 	const pricing = manualPolicies.getByLabel('Pricing');
 	await expect(pricing).toBeEnabled();
@@ -2855,7 +2738,7 @@ test('manager lifecycle preserves manual policy control and records authority ex
 			)?.values.pricing;
 		})
 		.toBe('competitive');
-	await manualPolicies.getByRole('button', { name: 'Close Policies', exact: true }).click();
+	await closePanel(page, 'rules');
 
 	await advanceSimulationDay(page);
 	const afterThirdAdvance = await waitForAutoSaveDay(page, 4);
@@ -2874,7 +2757,7 @@ test('manager lifecycle preserves manual policy control and records authority ex
 		values: { pricing: 'competitive' }
 	});
 
-	const finalStaff = await openManagementPanel(page, 'Staff');
+	const finalStaff = await openPanel(page, 'staff');
 	await finalStaff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
 	const finalManagerCard = finalStaff.locator('.manager-card').filter({ hasText: manager.name });
 	await expect(finalManagerCard.locator('li[data-outcome="out-of-authority"]')).toHaveCount(1);
@@ -2886,15 +2769,14 @@ test('manager exception alert opens the Staff history surface', async ({ page })
 	if (!manager) throw new Error('Manager exception fixture has no manager.');
 
 	await installSandboxAutoSave(page, seededGame);
-	await page.getByRole('button', { name: /^\d+ alerts?$/i }).click();
-	const alerts = page.getByRole('group', { name: 'Alerts list' });
+	const alerts = await openAlertList(page);
 	const managerAlert = alerts.getByRole('button', {
 		name: new RegExp(`${escapeRegExp(manager.name)}.*needs review`, 'i')
 	});
 	await expect(managerAlert).toBeVisible();
 	await managerAlert.click();
 
-	const staff = page.getByRole('dialog', { name: 'Staff' });
+	const staff = panel(page, 'staff');
 	await expect(staff).toBeVisible();
 	await staff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
 	const managerCard = staff.locator('.manager-card').filter({ hasText: manager.name });
@@ -3014,9 +2896,9 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 
 	// The day-1 action opens the existing Dashboard, which has no completed
 	// result yet, so it shows its empty state instead of a dated summary.
-	const dayOneDashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const dayOneDashboard = panel(page, 'daily');
 	await expect(dayOneDashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await dayOneDashboard.getByRole('button', { name: /close dashboard/i }).click();
+	await closePanel(page, 'daily');
 
 	await advanceChallengeDay(page);
 
@@ -3036,7 +2918,7 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	const evidenceAction = guidance.getByTestId('opening-guidance-action');
 	await tabWalkToFocused(page, evidenceAction, 'forward');
 	await evidenceAction.click();
-	const evidenceDashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const evidenceDashboard = panel(page, 'daily');
 	await expect(evidenceDashboard.getByTestId('daily-result-day')).toHaveText(
 		'Day 1 completed result'
 	);
@@ -3131,12 +3013,12 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 
 	// World view on the same short phone: the node list spans the card band,
 	// so only the card's own stacking keeps its controls hit-testable.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await expect(page.getByRole('region', { name: 'World map' })).toBeVisible();
 	await expect(shortGuidance).toBeVisible();
 	await expectGuidanceControlOwned(shortGuidance, 'opening-guidance-action');
 	await expectGuidanceControlOwned(shortGuidance, 'opening-guidance-dismiss');
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 
 	await clickMapTile(page, 1, 6);
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
@@ -3171,7 +3053,7 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	expect(stripBox.y + stripBox.height).toBeLessThan(actionBox.y);
 	await expectGuidanceControlOwned(guidance, 'opening-guidance-action');
 	await action.click();
-	const dashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const dashboard = panel(page, 'daily');
 	await expect(dashboard.getByTestId('daily-result-empty')).toBeVisible();
 
 	// Short phone, challenge leg: the collapsed strip stays clear of the
@@ -3214,9 +3096,9 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	expect(expandedStripBox.y + expandedStripBox.height).toBeLessThan(expandedActionBox.y);
 	await expectGuidanceControlOwned(shortChallengeGuidance, 'opening-guidance-action');
 	await shortChallengeGuidance.getByTestId('opening-guidance-action').click();
-	const shortDashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const shortDashboard = panel(page, 'daily');
 	await expect(shortDashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await shortDashboard.getByRole('button', { name: /close dashboard/i }).click();
+	await closePanel(page, 'daily');
 
 	// Same expanded-objective guarantee at 320×568. Drop the persisted run so
 	// the catalog offers a fresh First Profit start on the smaller phone.
@@ -3266,15 +3148,15 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	await expectGuidanceControlOwned(guidance, 'opening-guidance-dismiss');
 	// The card ends above the time cluster's top edge, so no cluster pixels
 	// paint over the card's copy or action row.
-	const clusterBox = await page.locator('.control-desk .time').boundingBox();
+	const clusterBox = await timeControls(page).boundingBox();
 	const cardBox = await guidance.boundingBox();
 	if (!clusterBox || !cardBox) throw new Error('Time cluster or guidance card has no box');
 	expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(clusterBox.y);
 	// The reproduced bug: the click opened the Dashboard, not pause/resume.
 	await guidance.getByTestId('opening-guidance-action').click();
-	const dashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const dashboard = panel(page, 'daily');
 	await expect(dashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
+	await closePanel(page, 'daily');
 
 	// Tauri's 640px minimum window: the canvas keeps its 520px floor (nothing
 	// clipped) and the card stacks above the canvas while staying clickable.
@@ -3322,7 +3204,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 
 	// The action reuses the HPA-293 live destination: store detail straight to
 	// the stock tab with the affected product row focused.
-	const storeModal = page.locator('[role="dialog"][aria-modal="true"]');
+	const storeModal = storeDetail(page);
 	await expect(storeModal).toBeVisible();
 	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
 		'aria-selected',
@@ -3331,7 +3213,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	const primaryRow = storeModal.getByTestId('store-product-row-bottled-water');
 	await expect(primaryRow).toBeFocused();
 	await expect(storeModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
-	await storeModal.getByRole('button', { name: /close store details/i }).click();
+	await closeStoreDetail(page);
 	// The deep link also selects the store's tile, so close the tile inspector
 	// it leaves open before interacting with the card again.
 	await page.getByRole('button', { name: /close tile inspector/i }).click();
@@ -3339,18 +3221,15 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	// The card does not overlay or intercept normal controls: every control-desk
 	// button still owns its hit target, and a dock launch works while the card
 	// is visible.
-	const dockButtons = page.locator('.control-desk .dock button:visible');
+	const dockButtons = controlDock(page).locator('button:visible');
 	const dockButtonCount = await dockButtons.count();
 	expect(dockButtonCount).toBeGreaterThan(0);
 	for (let index = 0; index < dockButtonCount; index++) {
 		await expectOwnsHitTarget(dockButtons.nth(index));
 	}
-	await openManagementPanel(page, /dashboard/i);
-	await page
-		.getByRole('dialog', { name: /dashboard/i })
-		.getByRole('button', { name: /close dashboard/i })
-		.click();
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await openPanel(page, 'daily');
+	await closePanel(page, 'daily');
+	await expect(panel(page, 'daily')).toHaveCount(0);
 
 	// Placement regression: arming a build while the card is visible moves the
 	// status plaque into the slot above the measured card instead of painting
@@ -3390,10 +3269,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
 
 	// A successful autosave load re-arms the guidance for the still-open window.
-	await openSaves(page);
-	const savesDialog = page.getByRole('dialog', { name: /saves/i });
-	await savesDialog.getByRole('button', { name: /^resume$/i }).click();
-	await savesDialog.getByRole('button', { name: /^close$/i }).click();
+	await resumeAutoSave(page);
 	const rearmed = page.getByTestId('opening-guidance');
 	await expect(rearmed).toBeVisible();
 	await expect(rearmed).toContainText('A shelf is short on stock — restock it to keep selling.');
@@ -3412,7 +3288,7 @@ test('challenge returns to sandbox and resumes its isolated run from the catalog
 	await advanceChallengeDay(page);
 	await expect(challengeStatus(page)).toContainText('Day 2 of 14');
 
-	const menu = await openChallengeMenu(page);
+	const menu = await openMenu(page);
 	await menu.getByRole('button', { name: 'Return to sandbox', exact: true }).click();
 	await expect(challengeRoot(page)).toHaveAttribute('data-play-mode', 'sandbox');
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-store-sprite-count', '0');
@@ -3547,7 +3423,7 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	// Free one general slot on the founding store, then hire a general: the
 	// dispatch must follow the assignment rule and persist in the run.
 	const storeId = (await readActiveScenarioRun(page, 'first-profit')).game.stores[0]!.id;
-	const staffDialog = await openManagementPanel(page, /staff/i);
+	const staffDialog = await openPanel(page, 'staff');
 	const storeStaffing = staffDialog.getByRole('region', { name: 'Store staffing' });
 	// Compact staff panel: the per-member roster sits behind the store card's
 	// collapsed details — expand Store #1 like a player would.
@@ -3593,7 +3469,7 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	);
 	expect(hired?.role).toBe('general');
 	expect(hired?.assignedStoreId).toBe(storeId);
-	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
+	await closePanel(page, 'staff');
 });
 
 test('challenge completes the deterministic reference run and persists its ranked best', async ({
@@ -3635,7 +3511,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await expect(challengeStatus(page)).toContainText('Two-City Supply Run · Ranked');
 	await expect(challengeStatus(page)).toContainText('Day 1 of 21');
 
-	const panel = await openManagementPanel(page, /logistics/i);
+	const panel = await openPanel(page, 'routes');
 	await panel.getByTestId('route-editor-toggle').click();
 	const form = panel.locator('#logistics-route-form');
 	await expect(form).toBeVisible();
@@ -3649,7 +3525,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await panel.getByLabel('Capacity per dispatch').fill('120');
 	await panel.getByRole('button', { name: /create route/i }).click();
 	await expect(panel.getByRole('status')).toContainText(/route created/i);
-	await panel.getByRole('button', { name: /close logistics/i }).click();
+	await closePanel(page, 'routes');
 
 	// World-view strip pin (fix round 3): the world map hides the dock, so the
 	// strip's inspector-open guard must use the REAL available width and end
@@ -3658,7 +3534,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	// Selecting the route on the world map opens the world logistics route
 	// inspector, and the selection survives the viewport resize, so the
 	// inspector stays open through the pin.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	const worldRouteButton = page.getByRole('button', {
 		name: /industry city to breadbasket basin/i
 	});
@@ -3690,7 +3566,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await expect(worldRouteInspector).toHaveCount(0);
 	// The time cluster only renders on a city map, so the advance legs below
 	// need the retail view back (house pattern from the event-modifier walk).
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 
 	await advanceChallengeDay(page);
@@ -3743,7 +3619,7 @@ test('challenge commits a non-day negative-cash decision before showing failure'
 	await expect(page.getByRole('dialog', { name: 'Challenge results' })).toHaveCount(0);
 	await expect(challengeRoot(page)).toHaveAttribute('data-scenario-result', '');
 
-	const decisions = await openManagementPanel(page, 'Decisions');
+	const decisions = await openPanel(page, 'events');
 	await decisions.getByRole('button', { name: /Bulk discount/ }).click();
 
 	const results = page.getByRole('dialog', { name: 'Challenge results' });
@@ -3760,7 +3636,7 @@ test('challenge restart restores the official seed and opening state', async ({ 
 	await installChallengeSnapshot(page, challengeSnapshot({ activeRun }));
 	await resumeFirstProfitChallenge(page, { day: 2, eligibility: 'Ranked' });
 
-	const menu = await openChallengeMenu(page);
+	const menu = await openMenu(page);
 	await menu.getByRole('button', { name: 'Restart challenge', exact: true }).click();
 
 	await expectChallengeReady(page, { day: 1, eligibility: 'Ranked' });
@@ -3806,7 +3682,7 @@ test('challenge reload clears transient failed, unranked, and non-best results w
 
 	await installChallengeSnapshot(page, challengeSnapshot({ activeRun: negativeCashDecisionRun() }));
 	await resumeFirstProfitChallenge(page, { day: 1, eligibility: 'Ranked' });
-	const decisions = await openManagementPanel(page, 'Decisions');
+	const decisions = await openPanel(page, 'events');
 	await decisions.getByRole('button', { name: /Bulk discount/ }).click();
 	await expect(page.getByRole('dialog', { name: 'Challenge results' })).toContainText(
 		'Challenge failed'
@@ -3815,7 +3691,7 @@ test('challenge reload clears transient failed, unranked, and non-best results w
 	await expect(page.getByRole('dialog', { name: 'Challenge results' })).toHaveCount(0);
 	await openChallengeCatalog(page);
 	await expect(challengeCard(page, 'First Profit')).not.toContainText('Challenge failed');
-	await page.getByRole('button', { name: 'Close challenge catalog' }).click();
+	await closeChallengeCatalog(page);
 
 	const customRun = advanceActiveChallengeToDay(firstProfitReferenceRun(280_004), 3);
 	await page.evaluate(({ key, serialized }) => window.localStorage.setItem(key, serialized), {
@@ -3870,18 +3746,18 @@ test('player can found a store from the city map and advance a day', async ({ pa
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '1');
 
 	await expect(page.getByRole('heading', { name: /scorecard/i })).toHaveCount(0);
-	const dashboard = await openManagementPanel(page, /dashboard/i);
+	const dashboard = await openPanel(page, 'daily');
 	const dashboardStatus = dashboard.getByRole('group', { name: /dashboard status/i });
 
 	await expect(dashboard.getByRole('heading', { name: /scorecard/i })).toBeVisible();
 	await expect(dashboardStatus.getByText(/^Day 1$/i)).toBeVisible();
 
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
-	const policies = await openManagementPanel(page, /policies/i);
+	await closePanel(page, 'daily');
+	const policies = await openPanel(page, 'rules');
 	await policies.getByLabel(/pricing/i).selectOption('premium');
-	await policies.getByRole('button', { name: /close policies/i }).click();
+	await closePanel(page, 'rules');
 	await advanceSimulationDay(page);
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 
 	await expect(reports.getByText('Operating cash flow', { exact: true })).toBeVisible();
@@ -3941,7 +3817,7 @@ test('player can found a store from a narrow viewport', async ({ page }) => {
 
 	await expect(mapCanvas).toHaveAttribute('data-store-marker-mode', 'image');
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '1');
-	await expect(page.locator('[aria-label="Cash"]')).toContainText(/\$[0-9,]+/);
+	await expect(cashReadout(page)).toContainText(/\$[0-9,]+/);
 });
 
 test('opening a store writes a map activity batch that names the new store', async ({ page }) => {
@@ -3981,15 +3857,7 @@ test('reloading the autosave does not replay or re-issue a map activity batch', 
 	await expect.poll(async () => (await readAutoSaveGame(page)).stores.length).toBe(1);
 
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 
 	const reloadedCanvas = await expectRetailMapReady(page);
 	// The restored store is drawn first, so any replayed batch would already be on the canvas.
@@ -4077,11 +3945,11 @@ test('management panels open from the map menu and close as overlays', async ({ 
 	await page.goto('/');
 
 	// The hamburger retains map-view shortcuts alongside the direct HUD buttons.
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await expect(page.getByRole('button', { name: /world map/i })).toBeEnabled();
-	await expect(page.getByRole('button', { name: /retail city map/i })).toBeEnabled();
-	await expect(page.getByRole('button', { name: /industry city map/i })).toBeEnabled();
-	await page.getByRole('button', { name: /^menu$/i }).click();
+	const menu = await openMenu(page);
+	await expect(menu.getByRole('button', { name: /world map/i })).toBeEnabled();
+	await expect(menu.getByRole('button', { name: /retail city map/i })).toBeEnabled();
+	await expect(menu.getByRole('button', { name: /industry city map/i })).toBeEnabled();
+	await closeMenu(page);
 
 	await buildRetailStoreAt(page, {
 		x: 1,
@@ -4090,13 +3958,13 @@ test('management panels open from the map menu and close as overlays', async ({ 
 		expectedStoreCount: 1
 	});
 
-	const dashboard = await openManagementPanel(page, /dashboard/i);
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await openPanel(page, 'daily');
+	await closePanel(page, 'daily');
+	await expect(panel(page, 'daily')).toHaveCount(0);
 
-	await openManagementPanel(page, /reports/i);
+	await openPanel(page, 'reports');
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /reports/i })).toHaveCount(0);
+	await expect(panel(page, 'reports')).toHaveCount(0);
 });
 
 test('daily result journey separates profit from cash across dashboard, reports, finance, and inspector', async ({
@@ -4121,7 +3989,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 
 	// Dashboard: the completed result card is dated and carries the three
 	// headline metrics with absolute deltas against the preceding day.
-	const dashboard = await openManagementPanel(page, /dashboard/i);
+	const dashboard = await openPanel(page, 'daily');
 	const card = dashboard.getByTestId('daily-result');
 	await expect(card.getByTestId('daily-result-day')).toHaveText(
 		`Day ${fmt.integer(latest.day)} completed result`
@@ -4155,7 +4023,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 	// The card's Reports action lands on the existing reports detail grid, where
 	// net cash change sits with the recorded cash-flow evidence.
 	await card.getByRole('button', { name: /reports/i }).click();
-	const reports = page.getByRole('dialog', { name: /reports/i });
+	const reports = panel(page, 'reports');
 	await expect(reports).toBeVisible();
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByTestId('reports-net-cash-change')).toHaveText(
@@ -4164,7 +4032,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 
 	// Back to the dashboard and into the existing finance panel via its action.
 	await reports.getByRole('button', { name: /dashboard/i }).click();
-	const reopenedDashboard = page.getByRole('dialog', { name: /dashboard/i });
+	const reopenedDashboard = panel(page, 'daily');
 	await expect(reopenedDashboard.getByTestId('daily-result-day')).toHaveText(
 		`Day ${fmt.integer(latest.day)} completed result`
 	);
@@ -4172,12 +4040,12 @@ test('daily result journey separates profit from cash across dashboard, reports,
 		.getByTestId('daily-result')
 		.getByRole('button', { name: /finance/i })
 		.click();
-	const finance = page.getByRole('dialog', { name: 'Finance' });
+	const finance = panel(page, 'finance');
 	await expect(finance).toBeVisible();
 	await expect(
 		finance.getByRole('button', { name: 'Founding loan · Active', exact: true })
 	).toBeVisible();
-	await finance.getByRole('button', { name: /close finance/i }).click();
+	await closePanel(page, 'finance');
 
 	// Back on the retail map, the selected store shows its operating result
 	// with the scope disclosure still collapsed.
@@ -4206,11 +4074,10 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 	const fmt = createI18n('en').format;
 	await installSandboxAutoSave(page, game);
 
-	// 'o' is the dashboard mnemonic; the control desk hides its manage cluster
-	// at this width, so open the panel by keyboard.
-	await page.keyboard.press('o');
-	const dashboard = page.getByRole('dialog', { name: /dashboard/i });
-	await expect(dashboard).toBeVisible();
+	// Open Daily through the shared helper: before founding the 'o' shortcut
+	// belongs to Goals. The card's supporting-detail action is still checked
+	// for keyboard reachability below.
+	const dashboard = await openPanel(page, 'daily');
 	const card = dashboard.getByTestId('daily-result');
 
 	const cardBox = await card.boundingBox();
@@ -4242,7 +4109,7 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 	await tabWalkToFocused(page, reportsAction);
 	await page.keyboard.press('Enter');
 
-	const reports = page.getByRole('dialog', { name: /reports/i });
+	const reports = panel(page, 'reports');
 	await expect(reports).toBeVisible();
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByTestId('reports-net-cash-change')).toHaveText(
@@ -4260,23 +4127,23 @@ test('keyboard shortcuts toggle build, switch views, and Esc closes the hamburge
 
 	// "B" toggles the build menu open, then closed.
 	await page.keyboard.press('b');
-	await expect(page.getByRole('dialog', { name: /build menu/i })).toBeVisible();
+	await expect(buildMenu(page)).toBeVisible();
 	await page.keyboard.press('b');
-	await expect(page.getByRole('dialog', { name: /build menu/i })).toHaveCount(0);
+	await expect(buildMenu(page)).toHaveCount(0);
 
 	// Number keys still switch views.
 	await page.keyboard.press('2');
 	// Check that the hamburger shortcut reflects the active map view.
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await expect(page.getByRole('button', { name: /industry city map/i })).toHaveAttribute(
+	const menu = await openMenu(page);
+	await expect(menu.getByRole('button', { name: /industry city map/i })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
 
 	// Escape closes the hamburger menu.
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /^menu$/i })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: /industry city map/i })).toBeVisible();
+	await expect(menuDialog(page)).toHaveCount(0);
+	await expect(mapViewButton(page, 'industry')).toBeVisible();
 });
 
 test('Escape toggles the hamburger menu when nothing else is open', async ({ page }) => {
@@ -4284,17 +4151,16 @@ test('Escape toggles the hamburger menu when nothing else is open', async ({ pag
 	await expectRetailMapReady(page);
 
 	// With no overlay or selection active, Escape opens the hamburger menu.
-	await expect(page.getByRole('button', { name: /^menu$/i })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
+	await expect(menuTrigger(page)).toHaveAttribute('aria-expanded', 'false');
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('button', { name: /retail city map/i })).toBeVisible();
+	const menu = menuDialog(page);
+	await expect(menu).toBeVisible();
+	await expect(menu.getByRole('button', { name: /retail city map/i })).toBeVisible();
 
 	// A second Escape closes it again — the key toggles the menu.
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /^menu$/i })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: /retail city map/i })).toBeVisible();
+	await expect(menu).toHaveCount(0);
+	await expect(mapViewButton(page, 'retail')).toBeVisible();
 });
 
 test('Escape closes the alerts popover', async ({ page }) => {
@@ -4302,10 +4168,9 @@ test('Escape closes the alerts popover', async ({ page }) => {
 	await expectRetailMapReady(page);
 
 	// Open the top-bar alerts popover, then dismiss it with Escape.
-	await page.getByRole('button', { name: /^alerts/i }).click();
-	await expect(page.getByRole('group', { name: /alerts list/i })).toBeVisible();
+	const list = await openAlertList(page);
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('group', { name: /alerts list/i })).toHaveCount(0);
+	await expect(list).toHaveCount(0);
 });
 
 test('? toggles the shortcut cheat sheet open and closed', async ({ page }) => {
@@ -4327,9 +4192,9 @@ test('management panels open before founding a store', async ({ page }) => {
 
 	// No store founded yet — the Dashboard still opens on its empty starter state.
 	await page.keyboard.press('o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toBeVisible();
+	await expect(panel(page, 'daily')).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await expect(panel(page, 'daily')).toHaveCount(0);
 });
 
 test('modifier + shortcut key is left to the browser', async ({ page }) => {
@@ -4338,13 +4203,13 @@ test('modifier + shortcut key is left to the browser', async ({ page }) => {
 
 	// Ctrl/Cmd + O must NOT open the Dashboard — the browser keeps its own shortcut.
 	await page.keyboard.press('Control+o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await expect(panel(page, 'daily')).toHaveCount(0);
 	await page.keyboard.press('Meta+o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await expect(panel(page, 'daily')).toHaveCount(0);
 
 	// A plain "o" still opens it — proving the modifier is the only thing guarding it.
 	await page.keyboard.press('o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toBeVisible();
+	await expect(panel(page, 'daily')).toBeVisible();
 });
 
 test('management panel shortcuts toggle their panels', async ({ page }) => {
@@ -4356,23 +4221,23 @@ test('management panel shortcuts toggle their panels', async ({ page }) => {
 		expectedStoreCount: 1
 	});
 
-	// "O" toggles the Dashboard panel open, then closed.
+	// "O" toggles the goals panel open, then closed.
 	await page.keyboard.press('o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toBeVisible();
+	await expect(panel(page, 'goals')).toBeVisible();
 	await page.keyboard.press('o');
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await expect(panel(page, 'goals')).toHaveCount(0);
 
 	// A different mnemonic switches straight to another panel; Esc closes it.
 	await page.keyboard.press('r');
-	await expect(page.getByRole('dialog', { name: /reports/i })).toBeVisible();
+	await expect(panel(page, 'reports')).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(page.getByRole('dialog', { name: /reports/i })).toHaveCount(0);
+	await expect(panel(page, 'reports')).toHaveCount(0);
 });
 
 test('audio controls persist as local app preferences', async ({ page }) => {
 	await page.goto('/');
 
-	await page.getByRole('button', { name: /^menu$/i }).click();
+	await openMenu(page);
 	const audioSettings = page.getByRole('group', { name: /audio settings/i });
 	await expect(audioSettings).toBeVisible();
 
@@ -4382,7 +4247,7 @@ test('audio controls persist as local app preferences', async ({ page }) => {
 	await sfxToggle.uncheck();
 
 	await page.reload();
-	await page.getByRole('button', { name: /^menu$/i }).click();
+	await openMenu(page);
 	const audioSettingsAfterReload = page.getByRole('group', { name: /audio settings/i });
 
 	await expect(audioSettingsAfterReload.getByRole('checkbox', { name: 'BGM' })).not.toBeChecked();
@@ -4403,17 +4268,17 @@ test('switches language without resetting game state', async ({ page }) => {
 		expectedStoreCount: 1
 	});
 
-	await page.getByTestId('game-menu-trigger').click();
+	await openMenu(page);
 	await page.getByTestId('language-selector').selectOption('ja');
 
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
-	await expect(page.getByTestId('game-menu-trigger')).toBeVisible();
+	await expect(menuTrigger(page)).toBeVisible();
 	await expect(page.getByTestId('language-selector')).not.toBeVisible();
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-store-sprite-count', '1');
 
-	await page.getByTestId('game-menu-trigger').click();
+	await openMenu(page);
 	await expect(page.getByTestId('language-selector')).toHaveValue('ja');
-	await expect(page.getByTestId('cash-readout')).toBeVisible();
+	await expect(cashReadout(page)).toBeVisible();
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-terrain-asset-mode', 'image');
 });
 
@@ -4428,7 +4293,7 @@ test('player can switch to the industry city map and back to retail', async ({ p
 		expectedStoreCount: 1
 	});
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 	await expect(page.locator('.map-canvas canvas')).toHaveCount(2);
@@ -4475,14 +4340,14 @@ test('player can switch to the industry city map and back to retail', async ({ p
 	await expect(industryCanvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
 	await closeIndustryInspectorIfOpen(page);
 
-	const cashBeforeBuild = await readCompanyCash(page);
+	const cashBeforeBuild = await readCash(page);
 	await buildIndustryBuildingAt(page, industryCanvas, {
 		x: WATER_SOURCE_TILE.x,
 		y: WATER_SOURCE_TILE.y,
 		buildingName: /build water pump/i,
 		expectedBuildingCount: 1
 	});
-	expect(await readCompanyCash(page)).toBeLessThan(cashBeforeBuild);
+	expect(await readCash(page)).toBeLessThan(cashBeforeBuild);
 
 	await clickCanvasTile(page, industryCanvas, WATER_SOURCE_TILE.x, WATER_SOURCE_TILE.y);
 	await expect(industryInspector).toBeVisible();
@@ -4492,18 +4357,17 @@ test('player can switch to the industry city map and back to retail', async ({ p
 	await expect(buildingDetails.getByRole('heading', { name: /water pump/i })).toBeVisible();
 	await expect(buildingDetails.locator('.building-status')).toHaveText(/^Idle$/i);
 
-	await openSaves(page);
-	const savePanel = page.getByRole('dialog', { name: /saves/i });
+	const savePanel = await openSaves(page);
 	const autoSave = savePanel.getByLabel('Auto-save');
 	await expect(autoSave.getByText(/Day 1 · 1 store/i)).toBeVisible();
 	await expect(savePanel.getByRole('button', { name: /^Resume$/i })).toBeEnabled();
 	await savePanel.getByRole('button', { name: /^Resume$/i }).click();
 	await expect(savePanel.getByRole('status')).toContainText(/Loaded auto-save/i);
-	await savePanel.getByRole('button', { name: /^close$/i }).click();
+	await closeSaves(page, savePanel);
 	await expectIndustryMapReady(page);
 	await expect(industryCanvas).toHaveAttribute('data-industry-building-count', '1');
 
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await expectRetailMapReady(page);
 	await expect(page.locator('.map-canvas canvas')).toHaveCount(2);
@@ -4540,7 +4404,7 @@ test('a blocked industrial status dot leaves the tile beneath it selectable', as
 	};
 	await installSandboxAutoSave(page, game);
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	const canvas = await expectIndustryMapReady(page);
 	await expect(canvas).toHaveAttribute('data-industry-building-count', '1');
 
@@ -4574,27 +4438,25 @@ test('a blocked industrial status dot leaves the tile beneath it selectable', as
 test('industry build menu shows construction status before founding a store', async ({ page }) => {
 	await page.goto('/');
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	await expectIndustryMapReady(page);
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
-	await expect(buildMenu.getByText(/open a retail store to unlock construction/i)).toBeVisible();
-	await buildMenu.getByRole('button', { name: /filter: all products/i }).click();
-	const filterPopup = buildMenu.getByRole('dialog', { name: /product chain filter/i });
+	const menu = await openBuildMenu(page);
+	await expect(menu.getByText(/open a retail store to unlock construction/i)).toBeVisible();
+	await menu.getByRole('button', { name: /filter: all products/i }).click();
+	const filterPopup = menu.getByRole('dialog', { name: /product chain filter/i });
 	await expect(filterPopup).toBeVisible();
 	await filterPopup.getByLabel(/search products/i).fill('gift');
 	await expect(filterPopup.getByRole('button', { name: /gifts/i })).toBeVisible();
 	await expect(filterPopup.getByRole('button', { name: /snacks/i })).toHaveCount(0);
 	await filterPopup.getByRole('button', { name: /gifts/i }).click();
-	await expect(buildMenu.getByRole('button', { name: /filter: gifts/i })).toBeVisible();
-	await expect(buildMenu.getByRole('button', { name: /build gift workshop/i })).toBeDisabled();
-	await expect(buildMenu.getByRole('button', { name: /build packaging plant/i })).toBeDisabled();
-	await expect(buildMenu.getByRole('button', { name: /build drink bottling plant/i })).toHaveCount(
-		0
-	);
+	await expect(menu.getByRole('button', { name: /filter: gifts/i })).toBeVisible();
+	await expect(menu.getByRole('button', { name: /build gift workshop/i })).toBeDisabled();
+	await expect(menu.getByRole('button', { name: /build packaging plant/i })).toBeDisabled();
+	await expect(menu.getByRole('button', { name: /build drink bottling plant/i })).toHaveCount(0);
+	await closeBuildMenu(page);
+	await expect(menu).toHaveCount(0);
 });
 
 test('player builds convenience production and refills from city inventory', async ({ page }) => {
@@ -4622,7 +4484,7 @@ test('player builds convenience production and refills from city inventory', asy
 	// cash; grant funds up front like the other industrial-build tests.
 	await injectCashAndReload(page, 1_000_000);
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 
@@ -4701,7 +4563,7 @@ test('player builds convenience production and refills from city inventory', asy
 	);
 	expect(visibleCityInventoryBottledWater).toBeGreaterThan(0);
 
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await expectRetailMapReady(page);
 	await clickMapTile(page, 1, 6);
@@ -4711,7 +4573,7 @@ test('player builds convenience production and refills from city inventory', asy
 	await expect(storeModal.getByRole('table', { name: /Store #1 stock/i })).toBeVisible();
 	await setStoreProductNumber(storeModal, /reorder threshold for bottled water/i, 10);
 	await setStoreProductNumber(storeModal, /target stock for bottled water/i, 25);
-	await storeModal.getByRole('button', { name: /close store details/i }).click();
+	await closeStoreDetail(page);
 	await expect(storeModal).toHaveCount(0);
 
 	const preWeeklyGame = await waitForSavedProductSettings(page, 'bottled-water', {
@@ -4769,16 +4631,16 @@ test('player builds convenience production and refills from city inventory', asy
 		)
 	).toBe(bottledWaterReport.importedUnits);
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	const railShipmentUnits = latestReport.productionReport.railShipments.reduce(
 		(total, shipment) => total + shipment.quantity,
 		0
 	);
 	const railShipmentsMetric = reports.getByText('Rail shipments', { exact: true }).locator('..');
 	await expect(railShipmentsMetric.locator('strong')).toHaveText(String(railShipmentUnits));
-	await reports.getByRole('button', { name: /close reports/i }).click();
+	await closePanel(page, 'reports');
 	await expect(reports).toHaveCount(0);
-	const storesPanel = await openManagementPanel(page, /stores/i);
+	const storesPanel = await openPanel(page, 'stores');
 	const productSources = storesPanel.getByRole('list', {
 		name: /Store #1 product source split/i
 	});
@@ -4805,12 +4667,12 @@ test('player builds convenience production and refills from city inventory', asy
 			)
 		})
 	).toBeVisible();
-	await storesPanel.getByRole('button', { name: /close stores/i }).click();
+	await closePanel(page, 'stores');
 	// Wait for the Stores overlay to fully unmount before opening the next
 	// panel; on slower CI runners the Svelte DOM update can lag just enough
 	// for the control-desk button to be briefly non-interactable.
 	await expect(storesPanel).toHaveCount(0);
-	const productChains = await openManagementPanel(page, /product chains/i);
+	const productChains = await openPanel(page, 'chains');
 	await expect(productChains).toBeVisible();
 	await expect(productChains.getByTestId('category-stamp-bottled-water')).toBeVisible();
 	await expect(productChains.getByTestId('product-chain-graph-chain:bottled-water')).toBeVisible();
@@ -4830,7 +4692,7 @@ test('hire and assign named staff from the staff menu', async ({ page }) => {
 		storeTypeName: /build boutique goods/i,
 		expectedStoreCount: 1
 	});
-	const staffDialog = await openManagementPanel(page, /staff/i);
+	const staffDialog = await openPanel(page, 'staff');
 
 	const staffPanel = staffDialog.getByRole('region', { name: 'Staff' });
 	// HPA-502 5a founding breadth-2 raises the L1 product-unlock curve by one
@@ -4891,7 +4753,7 @@ test('player expands from a selected city tile', async ({ page }) => {
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '2');
 	await expect(mapCanvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
 
-	const storesPanel = await openManagementPanel(page, /stores/i);
+	const storesPanel = await openPanel(page, 'stores');
 	await expect(
 		storesPanel.getByLabel('Stores').getByRole('heading', { name: 'Store #2', exact: true })
 	).toBeVisible();
@@ -4909,17 +4771,17 @@ test('player opens a revealed retail city from the world map and builds there', 
 		expectedStoreCount: 1
 	});
 
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await expect(page.getByRole('region', { name: /world map/i })).toBeVisible();
 	await expect(page.getByRole('button', { name: /harbor city/i })).toBeVisible();
 
 	await revealCityAndGrantFunds(page, 'campus-junction');
 
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await page.getByRole('button', { name: /campus junction/i }).click();
 	await page.getByRole('button', { name: /open for/i }).click();
 	await page.getByRole('button', { name: /campus junction/i }).click();
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /campus junction/i })).toBeVisible();
 
 	await buildRetailStoreAt(page, {
@@ -4946,7 +4808,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 
 	const beforeBorrow = await readAutoSaveGame(page);
 	await page.keyboard.press('f');
-	const finance = page.getByRole('dialog', { name: 'Finance' });
+	const finance = panel(page, 'finance');
 	await expect(finance).toBeVisible();
 	await finance.getByRole('button', { name: '28 days', exact: true }).click();
 	await finance.getByLabel('Borrow amount').fill('1000');
@@ -4972,7 +4834,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 		workingCapitalLoan,
 		workingCapitalLoan.installmentsProcessed
 	);
-	await finance.getByRole('button', { name: /close finance/i }).click();
+	await closePanel(page, 'finance');
 	await page.keyboard.press('f');
 	await page.setViewportSize({ width: 1280, height: 606 });
 	await page.evaluate(() => document.fonts.ready);
@@ -4986,7 +4848,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	});
 	await finance.locator('.ledger-history summary').click();
 	await expect(finance.getByText('Loan disbursement', { exact: true })).toBeVisible();
-	await finance.getByRole('button', { name: /close finance/i }).click();
+	await closePanel(page, 'finance');
 	await expect(finance).toHaveCount(0);
 
 	// Close days 1 through 8 so the day-8 scheduled payment is recorded.
@@ -5024,7 +4886,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 		scheduledReport.operatingCashFlow + scheduledReport.financingCashFlow
 	);
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await expect(
 		reports.getByText('Operating cash flow', { exact: true }).locator('..')
 	).toContainText(`$${scheduledReport.operatingCashFlow.toLocaleString('en-US')}`);
@@ -5035,7 +4897,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 			? `-$${Math.abs(scheduledReport.financingCashFlow).toLocaleString('en-US')}`
 			: `$${scheduledReport.financingCashFlow.toLocaleString('en-US')}`
 	);
-	await reports.getByRole('button', { name: /close reports/i }).click();
+	await closePanel(page, 'reports');
 
 	// Closing days 9–11 leaves the next day-15 payment inside the three-day
 	// alert window while retaining the already-verified payment report above.
@@ -5050,8 +4912,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	);
 	if (!alertWindowLoan) throw new Error('Working-capital loan disappeared before its alert.');
 
-	await page.getByRole('button', { name: /^\d+ alerts?$/i }).click();
-	const alerts = page.getByRole('group', { name: 'Alerts list' });
+	const alerts = await openAlertList(page);
 	const scheduledWorkingCapitalPayment =
 		estimateNextLoanPayment(alertWindowLoan).toLocaleString('en-US');
 	const expectedWorkingCapitalAlertName = new RegExp(
@@ -5137,7 +4998,7 @@ test('financed expansion opens one city with its exact shortfall and no cash-out
 	await revealCityAndGrantFunds(page, 'campus-junction', 17_000);
 
 	const beforeFinancing = await readAutoSaveGame(page);
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await page.getByRole('button', { name: /campus junction/i }).click();
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.evaluate(() => document.fonts.ready);
@@ -5223,11 +5084,11 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 	await revealCityAndGrantFunds(page, 'campus-junction');
 
 	// Open campus-junction and build a store there.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await page.getByRole('button', { name: /campus junction/i }).click();
 	await page.getByRole('button', { name: /open for/i }).click();
 	await page.getByRole('button', { name: /campus junction/i }).click();
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /campus junction/i })).toBeVisible();
 
 	await buildRetailStoreAt(page, {
@@ -5260,23 +5121,13 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 		window.localStorage.setItem('serpens.saves.v2', JSON.stringify(saveStore));
 	});
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 
 	// Active city is harbor-city; the alerts popover should list the
 	// campus-junction stock alert. Its copy keeps every affected product
 	// discoverable, and clicking it deep-links back to campus-junction.
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
-	await page.getByRole('button', { name: /alerts?$/i }).click();
-	const alertsList = page.getByRole('group', { name: /alerts list/i });
-	await expect(alertsList).toBeVisible();
+	const alertsList = await openAlertList(page);
 	const stockAlert = alertsList.getByRole('button', {
 		name: /store #2: games/i
 	});
@@ -5286,7 +5137,7 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 	// The deep link switches the active retail city to campus-junction and
 	// opens the correct store detail directly on the Stock tab.
 	await expect(page.getByRole('heading', { name: /campus junction/i })).toBeVisible();
-	const storeModal = page.locator('[role="dialog"][aria-modal="true"]');
+	const storeModal = storeDetail(page);
 	await expect(storeModal).toBeVisible();
 	await expect(storeModal.getByRole('table', { name: /store #2 stock/i })).toBeVisible();
 	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
@@ -5404,7 +5255,7 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	await bottledWaterReorder.blur();
 	await expect(bottledWaterReorder).toHaveValue('100');
 
-	await storeModal.getByRole('button', { name: /close store details/i }).click();
+	await closeStoreDetail(page);
 	await expect(storeModal).toHaveCount(0);
 
 	await withPausedClock(page, async () => {
@@ -5413,7 +5264,7 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 		}
 	});
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	const importsMetric = reports
 		.getByLabel('Reports')
@@ -5545,8 +5396,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		await clickMapTile(page, tile.x, tile.y);
 		const inspector = page.getByRole('dialog', { name: /tile details/i });
 		await expect(inspector).toBeVisible();
-		await inspector.getByRole('button', { name: /open details/i }).click();
-		const modal = page.locator('[role="dialog"][aria-modal="true"]');
+		const modal = await openStoreDetail(page);
 		await expect(modal).toBeVisible();
 		// The modal opens on the Stock tab by default.
 		await expect(modal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
@@ -5565,7 +5415,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// line, and the top-bar alerts, while every value is recomputed from the
 	// saveCodec read-back (never hardcoded).
 	const setStoreInventoryPolicy = async (value: 'lean' | 'balanced' | 'generous') => {
-		const policies = await openManagementPanel(page, 'Policies');
+		const policies = await openPanel(page, 'rules');
 		await policies.getByLabel('Scope').selectOption('store');
 		await policies.getByLabel('Inventory').selectOption(value);
 		await expect
@@ -5576,7 +5426,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 				)?.values.inventory;
 			})
 			.toBe(value);
-		await policies.getByRole('button', { name: 'Close Policies', exact: true }).click();
+		await closePanel(page, 'rules');
 		return readAutoSaveGame(page);
 	};
 
@@ -5595,7 +5445,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 			`→ ${input.effectiveThreshold}`
 		);
 		await expect(modal.getByTestId('stock-status-bottled-water')).toHaveText(input.status);
-		await modal.getByRole('button', { name: /close store details/i }).click();
+		await closeStoreDetail(page);
 		await expect(modal).toHaveCount(0);
 
 		// Tile inspector attention line agrees with the table row.
@@ -5614,8 +5464,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		// store and the troubled product ('{storeName}: {summary}'), so only its
 		// presence/absence flips with the policy — the structural finance alert
 		// stays in both states.
-		await page.getByRole('button', { name: /alerts?$/i }).click();
-		const alertList = page.getByRole('group', { name: /alerts list/i });
+		const alertList = await openAlertList(page);
 		const stockAlerts = alertList.getByRole('button', {
 			name: /store #1: bottled water/i
 		});
@@ -5714,7 +5563,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	});
 
 	// ---- Sales/report: the dashboard card quotes the persisted day-7 report.
-	const dashboard = await openManagementPanel(page, /dashboard/i);
+	const dashboard = await openPanel(page, 'daily');
 	const resultCard = dashboard.getByTestId('daily-result');
 	await expect(resultCard.getByTestId('daily-result-day')).toHaveText('Day 7 completed result');
 	await expect(resultCard.getByTestId('daily-result-net-cash-change')).toHaveText(
@@ -5723,8 +5572,8 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await expect(resultCard.getByTestId('daily-result-current-cash')).toContainText(
 		fmt.currency(afterWeek.cash)
 	);
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await closePanel(page, 'daily');
+	await expect(panel(page, 'daily')).toHaveCount(0);
 
 	// ---- Staff (brief order: staff → upgrade → warning): the fixture-trimmed
 	// roster is short preHireShortage general staff at the founding
@@ -5732,12 +5581,12 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// general lands the hire at the store short the role (assignment rule)
 	// with the roster persisted.
 	const beforeHire = await readAutoSaveGame(page);
-	const storesPanel = await openManagementPanel(page, /stores/i);
+	const storesPanel = await openPanel(page, 'stores');
 	const storesWarnings = storesPanel.getByRole('list', { name: /warnings/ });
 	await expect(storesWarnings.getByText(`is short ${preHireShortage} general staff`)).toBeVisible();
-	await storesPanel.getByRole('button', { name: 'Close Stores', exact: true }).click();
+	await closePanel(page, 'stores');
 
-	const staffDialog = await openManagementPanel(page, /staff/i);
+	const staffDialog = await openPanel(page, 'staff');
 	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
 	const generalCandidate = candidatesSection
 		.locator('article')
@@ -5762,7 +5611,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	if (!hiredMember) throw new Error('Hire did not persist');
 	expect(hiredMember.role).toBe('general');
 	expect(hiredMember.assignedStoreId).toBe(store.id);
-	await staffDialog.getByRole('button', { name: 'Close Staff', exact: true }).click();
+	await closePanel(page, 'staff');
 	const afterHire = await readAutoSaveGame(page);
 	expect(afterHire.staff.length).toBe(beforeHire.staff.length + 1);
 
@@ -5772,13 +5621,13 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// requirement, so no store carries a staff-short warning.
 	await injectCashAndReload(page, 200_000);
 	await pauseActiveSimulation(page);
-	const storesPanelAfterHire = await openManagementPanel(page, /stores/i);
+	const storesPanelAfterHire = await openPanel(page, 'stores');
 	await expect(
 		storesPanelAfterHire
 			.getByRole('list', { name: /warnings/ })
 			.getByText(/is short \d+ general staff/)
 	).toHaveCount(0);
-	await storesPanelAfterHire.getByRole('button', { name: 'Close Stores', exact: true }).click();
+	await closePanel(page, 'stores');
 
 	// ---- Upgrade → warning: raise the store to level 4 where the staffing
 	// requirement rises above the refilled roster. The upgrade ack and the
@@ -5845,14 +5694,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await page.getByRole('button', { name: /close tile inspector/i }).click();
 
 	// Stores overview carries the same live shortage warning as the ack.
-	const storesPanelAfterUpgrades = await openManagementPanel(page, /stores/i);
+	const storesPanelAfterUpgrades = await openPanel(page, 'stores');
 	const storesWarningsAfterUpgrades = storesPanelAfterUpgrades.getByRole('list', {
 		name: /warnings/
 	});
 	await expect(
 		storesWarningsAfterUpgrades.getByText(`is short ${upgradeShortage} general staff`)
 	).toBeVisible();
-	await storesPanelAfterUpgrades.getByRole('button', { name: 'Close Stores', exact: true }).click();
+	await closePanel(page, 'stores');
 
 	// ---- Autosave/reload: the whole walk restores through the real UI.
 	const finalSaved = await readAutoSaveGame(page);
@@ -5878,19 +5727,17 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	if (!finalRawSerialized) throw new Error('Auto-save record is missing');
 	const finalRawRecord = (await readBrowserSaveSnapshot(page)).autoSave;
 	if (!finalRawRecord) throw new Error('Auto-save record is missing');
-	await openSaves(page);
-	const panel = page.getByRole('dialog', { name: /saves/i });
-	await panel.getByRole('button', { name: /^new game$/i }).click();
-	await panel.getByRole('button', { name: /^cancel$/i }).click();
-	await panel.getByRole('button', { name: /^close$/i }).click();
-	await expect(page.getByRole('button', { name: /^resume$/i })).toBeEnabled();
+	const savesPanel = await openSaves(page);
+	await savesPanel.getByRole('button', { name: /^new game$/i }).click();
+	await savesPanel.getByRole('button', { name: /^cancel$/i }).click();
+	await closeSaves(page, savesPanel);
+	await expect(resumeButton(page)).toBeEnabled();
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
 	expect(await readRawAutoSave()).toBe(finalRawSerialized);
-	await openSaves(page);
-	const confirmingPanel = page.getByRole('dialog', { name: /saves/i });
+	const confirmingPanel = await openSaves(page);
 	await confirmingPanel.getByRole('button', { name: /^new game$/i }).click();
 	await confirmingPanel.getByRole('button', { name: /confirm new game/i }).click();
-	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	await expect(disabledReason(page)).toContainText('Found a store to start time.');
 	expect(await readAutoSaveGame(page)).toEqual(finalSaved);
 	expect(await readRawAutoSave()).toBe(finalRawSerialized);
 });
@@ -5924,16 +5771,13 @@ test('player can save to a manual slot and load it after reload', async ({ page 
 		storeTypeName: /build boutique goods/i,
 		expectedStoreCount: 1
 	});
-	await openSaves(page);
+	const savePanel = await openSaves(page);
 	await expect(page.getByText(/Day 1 · 1 store/i)).toBeVisible();
 
 	await page.getByRole('textbox', { name: /slot name/i }).fill('Harbor test');
 	await page.getByRole('button', { name: /save slot/i }).click();
 	await expect(page.getByText(/Saved Harbor test/i)).toBeVisible();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await closeSaves(page, savePanel);
 
 	await page.reload();
 	await openSaves(page);
@@ -5952,7 +5796,7 @@ test('clicking a category stamp updates the atlas heading', async ({ page }) => 
 		expectedStoreCount: 1
 	});
 
-	const panel = await openManagementPanel(page, /product chains/i);
+	const panel = await openPanel(page, 'chains');
 	const softDrinksStamp = panel.getByTestId('category-stamp-soft-drinks');
 	await expect(softDrinksStamp).toBeVisible();
 	await softDrinksStamp.click();
@@ -5960,13 +5804,11 @@ test('clicking a category stamp updates the atlas heading', async ({ page }) => 
 	await expect(panel.getByRole('heading', { level: 2, name: 'Soft Drinks' })).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect(panel.getByRole('heading', { level: 2, name: 'Soft Drinks' })).toBeVisible();
-	await expect(
-		panel.getByRole('button', { name: 'Close Product Chains', exact: true })
-	).toBeInViewport();
+	await expect(panelCloseButton(page, 'chains')).toBeInViewport();
 	await expect
 		.poll(() => panel.evaluate((element) => element.scrollWidth <= element.clientWidth))
 		.toBe(true);
-	await panel.getByRole('button', { name: 'Close Product Chains', exact: true }).click();
+	await closePanel(page, 'chains');
 	await expect(panel).not.toBeVisible();
 });
 
@@ -5983,15 +5825,7 @@ async function injectCashAndReload(page: Page, cash: number): Promise<void> {
 		window.localStorage.setItem('serpens.saves.v2', JSON.stringify(saveStore));
 	}, cash);
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 }
 
 test('player upgrades a store from the tile inspector', async ({ page }) => {
@@ -6053,7 +5887,7 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 	// The milestone CTA hands off to Store Detail focused on the Soft Drinks row.
 	await expect(inspector.getByTestId('upgrade-review-stock-supply')).toContainText('Soft Drinks');
 	await inspector.getByTestId('upgrade-review-stock-supply').click();
-	const storeModal = page.locator('[role="dialog"][aria-modal="true"]');
+	const storeModal = storeDetail(page);
 	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
 		'aria-selected',
 		'true'
@@ -6077,7 +5911,7 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 		.getByRole('button', { name: 'Plan supply' });
 	await expect(planSupply).toBeEnabled();
 	await planSupply.click();
-	const advisor = page.getByRole('dialog', { name: /supply advisor/i });
+	const advisor = panel(page, 'advisor');
 	await expect(advisor).toBeVisible();
 	await expect(advisor.getByRole('combobox', { name: 'Category' })).toHaveValue('soft-drinks');
 });
@@ -6182,8 +6016,7 @@ test('store card Open Details clears the side dock and time controls at 1000px',
 	const openDetails = inspector.getByRole('button', { name: /open details/i });
 	await expectActionClearOfControlDesk(page, openDetails);
 
-	await openDetails.click();
-	const modal = page.locator('[role="dialog"][aria-modal="true"]');
+	const modal = await openStoreDetail(page);
 	await expect(modal.getByRole('tab', { name: /stock/i })).toBeVisible();
 });
 
@@ -6199,11 +6032,11 @@ test('management panels stay reachable from the hamburger menu on a narrow viewp
 	await expectRetailMapReady(page);
 
 	// The hamburger menu surfaces a Management section that opens the Dashboard.
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	const menuManagement = page.getByRole('group', { name: /management panels/i });
+	const menu = await openMenu(page);
+	const menuManagement = menu.getByRole('group', { name: /management panels/i });
 	await expect(menuManagement).toBeVisible();
 	await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toBeVisible();
+	await expect(panel(page, 'daily')).toBeVisible();
 });
 
 test('player upgrades an industrial building from the tile inspector', async ({
@@ -6225,7 +6058,7 @@ test('player upgrades an industrial building from the tile inspector', async ({
 		expectedStoreCount: 1
 	});
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 
@@ -6238,7 +6071,7 @@ test('player upgrades an industrial building from the tile inspector', async ({
 
 	await injectCashAndReload(page, 1_000_000);
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	const reloadedCanvas = await expectIndustryMapReady(page);
 
 	await clickCanvasTile(page, reloadedCanvas, GRAIN_FIELD_TILE.x, GRAIN_FIELD_TILE.y);
@@ -6300,12 +6133,12 @@ test('camera zoom and scroll persist across map view switches', async ({ page })
 
 	// Switch to the industry city map. The retail scene stays alive (keep-alive)
 	// so its camera state should be preserved on the hidden canvas.
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	await expectIndustryMapReady(page);
 
 	// Switch back to the retail city map.
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	const restoredCanvas = await expectRetailMapReady(page);
 
@@ -6329,17 +6162,11 @@ test('supply advisor recommends and arms a starter build', async ({ page }) => {
 	});
 	await waitForAutoSaveDay(page, 1);
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	await expectIndustryMapReady(page);
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
-
-	await buildMenu.getByRole('button', { name: /supply advisor|what should i build/i }).click();
-	const advisor = page.getByRole('dialog', { name: /supply advisor/i });
-	await expect(advisor).toBeVisible();
+	const advisor = await openPanel(page, 'advisor');
 
 	await advisor
 		.getByRole('button', { name: /^build /i })
@@ -6359,17 +6186,11 @@ test('supply planner warehouse', async ({ page }) => {
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await installSandboxAutoSave(page, warehousePressurePlannerGame());
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
-	await buildMenu.getByRole('button', { name: /supply advisor|what should i build/i }).click();
-
-	const advisor = page.getByRole('dialog', { name: /supply advisor/i });
-	await expect(advisor).toBeVisible();
+	const advisor = await openPanel(page, 'advisor');
 	await expect(advisor.getByText(/Retail city: Harbor City/i)).toBeVisible();
 	await expect(advisor.getByText(/Supply city: Industry City/i)).toBeVisible();
 	const categorySelect = advisor.getByRole('combobox', { name: 'Category' });
@@ -6418,14 +6239,7 @@ test('supply planner warehouse', async ({ page }) => {
 	await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
 	await expect(industryCanvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const reopenedBuildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(reopenedBuildMenu).toBeVisible();
-	await reopenedBuildMenu
-		.getByRole('button', { name: /supply advisor|what should i build/i })
-		.click();
-	const reopenedAdvisor = page.getByRole('dialog', { name: /supply advisor/i });
-	await expect(reopenedAdvisor).toBeVisible();
+	const reopenedAdvisor = await openPanel(page, 'advisor');
 	await expect(reopenedAdvisor.getByRole('combobox', { name: 'Category' })).toHaveValue(
 		'bottled-water'
 	);
@@ -6441,17 +6255,11 @@ test('supply planner logistics lifecycle hands off a route recommendation withou
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await installSandboxAutoSave(page, supplyPlannerLogisticsLifecycleGame());
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	await expectIndustryMapReady(page);
 
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const buildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await expect(buildMenu).toBeVisible();
-	await buildMenu.getByRole('button', { name: /supply advisor|what should i build/i }).click();
-
-	const advisor = page.getByRole('dialog', { name: /supply advisor/i });
-	await expect(advisor).toBeVisible();
+	const advisor = await openPanel(page, 'advisor');
 	const categorySelect = advisor.getByRole('combobox', { name: 'Category' });
 	await categorySelect.selectOption('pantry');
 	await expect(categorySelect).toHaveValue('pantry');
@@ -6475,7 +6283,7 @@ test('supply planner logistics lifecycle hands off a route recommendation withou
 	await createRoute.click();
 
 	await expect(advisor).toHaveCount(0);
-	const logistics = page.getByRole('dialog', { name: /^logistics$/i });
+	const logistics = panel(page, 'routes');
 	await expect(logistics).toBeVisible();
 	await expect(logistics.getByText(/no recurring routes yet/i)).toBeVisible();
 	await expect(logistics.locator('#logistics-route-origin')).toHaveValue('breadbasket-basin');
@@ -6512,13 +6320,8 @@ test('supply planner logistics lifecycle hands off a route recommendation withou
 		})
 	);
 
-	await logistics.getByRole('button', { name: 'Close Logistics' }).click();
-	await page.getByRole('button', { name: /^build$/i }).click();
-	const reopenedBuildMenu = page.getByRole('dialog', { name: /build menu/i });
-	await reopenedBuildMenu
-		.getByRole('button', { name: /supply advisor|what should i build/i })
-		.click();
-	const reopenedAdvisor = page.getByRole('dialog', { name: /supply advisor/i });
+	await closePanel(page, 'routes');
+	const reopenedAdvisor = await openPanel(page, 'advisor');
 	await expect(reopenedAdvisor.getByRole('combobox', { name: 'Category' })).toHaveValue('pantry');
 	await expect(
 		reopenedAdvisor.getByRole('button', { name: '7 days', exact: true })
@@ -6549,7 +6352,7 @@ for (const cancellation of ['Escape', 'right-click'] as const) {
 		await installSandboxAutoSave(page, game);
 		await page.goto('/?ui-comparison=1');
 		await expectRetailMapReady(page);
-		await openMapMenuItem(page, /industry city map/i);
+		await switchMap(page, 'industry');
 		const canvas = await expectIndustryMapReady(page);
 		await page.getByRole('button', { name: /build rail/i }).click();
 		const status = page.getByRole('status', { name: /placement status/i });
@@ -6570,7 +6373,7 @@ for (const cancellation of ['Escape', 'right-click'] as const) {
 			} else {
 				await expect(status).toHaveCount(0);
 			}
-			await expect(page.getByTestId('game-menu-trigger')).toHaveAttribute('aria-expanded', 'false');
+			await expect(menuTrigger(page)).toHaveAttribute('aria-expanded', 'false');
 		}
 
 		// Origin selection is active rail build too, not just the routing step.
@@ -6579,7 +6382,7 @@ for (const cancellation of ['Escape', 'right-click'] as const) {
 		if (cancellation === 'Escape') await page.keyboard.press('Escape');
 		else await canvas.click({ button: 'right' });
 		await expect(status).toHaveCount(0);
-		await expect(page.getByTestId('game-menu-trigger')).toHaveAttribute('aria-expanded', 'false');
+		await expect(menuTrigger(page)).toHaveAttribute('aria-expanded', 'false');
 	});
 }
 
@@ -6618,7 +6421,7 @@ test('rail-fed production connects two industrial buildings and records a rail s
 	// industrial-upgrade tests do.
 	await injectCashAndReload(page, 1_000_000);
 
-	await openMapMenuItem(page, /industry city map/i);
+	await switchMap(page, 'industry');
 	await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
 	const industryCanvas = await expectIndustryMapReady(page);
 
@@ -6735,7 +6538,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 	test.setTimeout(90_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
-	const stores = await openManagementPanel(page, /stores/i);
+	const stores = await openPanel(page, 'stores');
 	const harborSource = stores.getByRole('combobox', {
 		name: 'Local supply source for Harbor City'
 	});
@@ -6759,7 +6562,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 			{ retailCityId: 'campus-junction', supplyCityId: 'breadbasket-basin' }
 		]);
 	await expect(campusSource).toHaveValue('breadbasket-basin');
-	await stores.getByRole('button', { name: 'Close Stores' }).click();
+	await closePanel(page, 'stores');
 
 	// Day 7 is the weekly cadence. Harbor's 0/10 bottled-water position pulls
 	// the 6 local units from Industry City, then imports the 4-unit shortfall.
@@ -6830,7 +6633,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 		{ retailCityId: 'campus-junction', supplyCityId: 'breadbasket-basin' }
 	]);
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	const productionCloseInventory = reports.getByRole('region', {
 		name: 'Production-close inventory (before retail replenishment)'
@@ -6871,10 +6674,9 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 	await expect(
 		cityAttributedMovements.getByText('External imports — Harbor City: 14 units', { exact: true })
 	).toBeVisible();
-	await reports.getByRole('button', { name: 'Close Reports' }).click();
+	await closePanel(page, 'reports');
 
-	await openSaves(page);
-	const savePanel = page.getByRole('dialog', { name: /saves/i });
+	const savePanel = await openSaves(page);
 	await savePanel.getByRole('textbox', { name: /slot name/i }).fill('City local lifecycle');
 	await savePanel.getByRole('button', { name: /save slot/i }).click();
 	await expect(page.getByText('Saved City local lifecycle', { exact: true })).toBeVisible();
@@ -6911,19 +6713,19 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 		cityId: 'industry-city',
 		materials: { 'bottled-water': 6 }
 	});
-	await savePanel.getByRole('button', { name: /^close$/i }).click();
+	await closeSaves(page, savePanel);
 
 	await page.reload();
 	await openSaves(page);
 	await expect(savePanel.getByRole('heading', { name: 'City local lifecycle' })).toBeVisible();
 	await savePanel.getByRole('button', { name: /^load$/i }).click();
 	await expect(page.getByText('Loaded City local lifecycle', { exact: true })).toBeVisible();
-	await savePanel.getByRole('button', { name: /^close$/i }).click();
+	await closeSaves(page, savePanel);
 	await expectRetailMapReady(page);
 
 	// Manual Load replaces the live game but intentionally does not rewrite the
 	// divergent auto-save. Verify the rendered game, not the stale auto-save record.
-	const reloadedStores = await openManagementPanel(page, /stores/i);
+	const reloadedStores = await openPanel(page, 'stores');
 	await expect(
 		reloadedStores.getByRole('combobox', { name: 'Local supply source for Harbor City' })
 	).toHaveValue('industry-city');
@@ -6940,9 +6742,9 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 			.getByRole('status')
 			.filter({ hasText: 'Breadbasket Basin 37 / 200 city inventory used.' })
 	).toBeVisible();
-	await reloadedStores.getByRole('button', { name: 'Close Stores' }).click();
+	await closePanel(page, 'stores');
 
-	const reloadedReports = await openManagementPanel(page, /reports/i);
+	const reloadedReports = await openPanel(page, 'reports');
 	await reloadedReports.getByTestId('report-details-toggle').click();
 	const reloadedCurrentInventory = reloadedReports.getByRole('region', {
 		name: 'Current city inventory (after the latest replenishment)'
@@ -6981,7 +6783,7 @@ test('logistics manual inter-city transfer completes with inline validation and 
 	test.setTimeout(90_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
-	const logistics = await openManagementPanel(page, /logistics/i);
+	const logistics = await openPanel(page, 'routes');
 	await logistics.locator('#logistics-manual-origin').selectOption('industry-city');
 	await logistics.locator('#logistics-manual-destination').selectOption('breadbasket-basin');
 	await logistics.locator('#logistics-manual-material').selectOption('bottled-water');
@@ -7014,7 +6816,7 @@ test('logistics manual inter-city transfer completes with inline validation and 
 	).toHaveCount(1);
 	await expect(logistics.getByText(/transfer-2/i)).toHaveCount(0);
 
-	await logistics.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 	await withPausedClock(page, async () => {
 		for (let day = 0; day < 3; day += 1) {
 			await advanceSimulationDay(page);
@@ -7030,7 +6832,7 @@ test('logistics manual inter-city transfer completes with inline validation and 
 		materials: { 'bottled-water': 39 }
 	});
 
-	const deliveredLogistics = await openManagementPanel(page, /logistics/i);
+	const deliveredLogistics = await openPanel(page, 'routes');
 	await expect(
 		deliveredLogistics.getByText(/No materials are currently in transit/i)
 	).toBeVisible();
@@ -7050,9 +6852,9 @@ test('logistics manual inter-city transfer completes with inline validation and 
 	await expect(
 		deliveredLogistics.locator('#logistics-manual-origin option[value="breadbasket-basin"]')
 	).toHaveAttribute('title', '39 / 200 inventory used.');
-	await deliveredLogistics.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	const latestLogistics = reports.getByRole('region', { name: 'Latest-day logistics' });
 	await expect(latestLogistics).toBeVisible();
@@ -7076,7 +6878,7 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 	test.setTimeout(90_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
-	const logistics = await openManagementPanel(page, /logistics/i);
+	const logistics = await openPanel(page, 'routes');
 	await logistics.getByTestId('route-editor-toggle').click();
 	await logistics.locator('#logistics-route-origin').selectOption('industry-city');
 	await logistics.locator('#logistics-route-destination').selectOption('breadbasket-basin');
@@ -7092,18 +6894,18 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 	await expect(routeRow).toContainText(/Industry City → Breadbasket Basin/i);
 	await expect(routeRow).toContainText(/Active/i);
 	await expect(routeRow).toContainText(/Awaiting dispatch/i);
-	await logistics.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 
 	// The route is due on day 7. Its first dispatch is visible in transit on day 8;
 	// day 9 closes without a second dispatch because the route frequency is 7 days.
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 8);
-	const afterDispatch = await openManagementPanel(page, /logistics/i);
+	const afterDispatch = await openPanel(page, 'routes');
 	const dispatchedRow = afterDispatch.locator('#logistics-route-route-1');
 	await expect(dispatchedRow).toContainText(/Active/i);
 	await expect(dispatchedRow).toContainText(/In transit 2/i);
 	await expect(dispatchedRow).toContainText(/Transport cost\s+\$4/i);
-	await afterDispatch.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 
 	await withPausedClock(page, async () => {
 		for (let day = 0; day < 2; day += 1) {
@@ -7120,15 +6922,15 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 		materials: { 'bottled-water': 39 }
 	});
 
-	const deliveredLogistics = await openManagementPanel(page, /logistics/i);
+	const deliveredLogistics = await openPanel(page, 'routes');
 	const deliveredRow = deliveredLogistics.locator('#logistics-route-route-1');
 	await expect(deliveredRow).toContainText(/Active/i);
 	await expect(deliveredRow).toContainText(/In transit 0/i);
 	await expect(deliveredRow).toContainText(/Delivered\s+2/i);
 	await expect(deliveredRow).toContainText(/Transport cost\s+\$4/i);
-	await deliveredLogistics.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	const worldMap = page.getByRole('region', { name: /world map/i });
 	await expect(worldMap).toBeVisible();
 	const routeButton = worldMap.getByRole('button', {
@@ -7151,7 +6953,7 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 	await expect(routeInspector.getByTestId('route-in-transit-total')).toHaveText('0');
 
 	await routeInspector.getByRole('button', { name: /manage route/i }).click();
-	const managedLogistics = page.getByRole('dialog', { name: /^logistics$/i });
+	const managedLogistics = panel(page, 'routes');
 	await expect(managedLogistics).toBeVisible();
 	const managedRouteRow = managedLogistics.locator('#logistics-route-route-1');
 	await expect(managedRouteRow).toBeFocused();
@@ -7165,7 +6967,7 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 	await expect(managedRouteRow).toContainText(/Active/i);
 	await expect(managedRouteRow.getByRole('button', { name: /pause route/i })).toBeVisible();
 
-	await managedLogistics.getByRole('button', { name: 'Close Logistics' }).click();
+	await closePanel(page, 'routes');
 	const worldRoute = worldMap.getByTestId('world-logistics-route-route-1');
 	await expect(worldRoute).toHaveAttribute('data-state', 'active');
 	await expect(worldRoute.locator('line')).not.toHaveAttribute('stroke-dasharray', '6 4');
@@ -7178,11 +6980,11 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 	await page.setViewportSize({ width: 1000, height: 800 });
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 
-	const desk = page.getByLabel('Control desk');
+	const desk = controlDesk(page);
 	const managementLaunchers = desk.getByRole('group', { name: /management/i });
 	await expect(managementLaunchers.getByRole('button')).toHaveCount(9);
 
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	const worldMap = page.getByRole('region', { name: /world map/i });
 	await expect(worldMap).toBeVisible();
 	const routeButton = worldMap.getByRole('button', {
@@ -7195,11 +6997,8 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 	const manageRoute = routeInspector.getByRole('button', { name: /manage route/i });
 	await expectActionClearOfControlDesk(page, manageRoute);
 	await manageRoute.click();
-	await expect(page.getByRole('dialog', { name: /^logistics$/i })).toBeVisible();
-	await page
-		.getByRole('dialog', { name: /^logistics$/i })
-		.getByRole('button', { name: 'Close Logistics' })
-		.click();
+	await expect(panel(page, 'routes')).toBeVisible();
+	await closePanel(page, 'routes');
 
 	await page.keyboard.press('1');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
@@ -7214,8 +7013,8 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 	await expect(retailInspector).toBeVisible();
 	const openDetails = retailInspector.getByRole('button', { name: /open details/i });
 	await expectActionClearOfControlDesk(page, openDetails);
-	await openDetails.click();
-	await expect(page.locator('[role="dialog"][aria-modal="true"]')).toBeVisible();
+	const retailStoreDetail = await openStoreDetail(page);
+	await expect(retailStoreDetail).toBeVisible();
 	await page.keyboard.press('Escape');
 
 	await page.keyboard.press('2');
@@ -7244,17 +7043,11 @@ test('logistics route navigation', async ({ page }) => {
 	// inspector before the route selection replaces it.
 	await revealCityAndGrantFunds(page, 'garden-borough');
 
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page
-		.getByRole('dialog', { name: /^menu$/i })
-		.getByRole('button', { name: /world map/i })
-		.click();
+	await switchMap(page, 'world');
 	const worldMap = page.getByRole('region', { name: /world map/i });
 	await expect(worldMap).toBeVisible();
 
-	await page.getByRole('button', { name: /^\d+ alerts?$/i }).click();
-	const alertsList = page.getByRole('group', { name: /alerts list/i });
-	await expect(alertsList).toBeVisible();
+	const alertsList = await openAlertList(page);
 	const routeCapacityAlert = alertsList.getByRole('button', { name: /route capacity/i });
 	await expect(routeCapacityAlert).toBeVisible();
 	await routeCapacityAlert.click();
@@ -7292,7 +7085,7 @@ test('logistics route navigation', async ({ page }) => {
 	await expect(routeInspector).toBeVisible();
 	await routeInspector.getByRole('button', { name: /manage route/i }).click();
 
-	const logisticsPanel = page.getByRole('dialog', { name: /^logistics$/i });
+	const logisticsPanel = panel(page, 'routes');
 	await expect(logisticsPanel).toBeVisible();
 	await expect(page.locator('#logistics-route-route-1')).toBeFocused();
 
@@ -7325,27 +7118,27 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 
 	// Step 2: the unresolved decision names the concrete route — origin,
 	// destination, material, and route id are all visible pre-resolution.
-	let decisions = await openManagementPanel(page, 'Decisions');
+	let decisions = await openPanel(page, 'events');
 	const freightDecision = freightDecisionArticle(decisions, page);
 	await expect(freightDecision).toContainText(
 		'Shipments of Bottled Water between Industry City and Breadbasket Basin are disrupted.'
 	);
 	await expect(freightDecision).toContainText('route route-1');
 	await expect(freightDecision.getByRole('button', { name: /^Accept delay/ })).toBeEnabled();
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	// Step 5 (first half): pause the route first. The materialized decision
 	// targeting the now-paused route remains resolvable, and resolution
 	// activates the modifiers while the route is paused.
-	const logistics = await openManagementPanel(page, /logistics/i);
+	const logistics = await openPanel(page, 'routes');
 	const routeRow = logistics.locator('#logistics-route-route-1');
 	await expect(routeRow).toContainText(/Industry City → Breadbasket Basin/i);
 	await routeRow.getByRole('button', { name: /^Pause route$/i }).click();
 	await expect(logistics.getByRole('status')).toContainText(/Recurring route paused\./i);
 	await expect(routeRow).toContainText(/Paused/i);
-	await logistics.getByRole('button', { name: 'Close Logistics', exact: true }).click();
+	await closePanel(page, 'routes');
 
-	decisions = await openManagementPanel(page, 'Decisions');
+	decisions = await openPanel(page, 'events');
 	const pausedTargetDecision = freightDecisionArticle(decisions, page);
 	await expect(pausedTargetDecision).toBeVisible();
 	await expect(pausedTargetDecision.getByRole('button', { name: /^Accept delay/ })).toBeEnabled();
@@ -7379,17 +7172,16 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 		'Capacity ×0.75 on this route for three days.'
 	);
 	await expect(capacityCard).toContainText('Capacity: 2 → 1 units');
-	await decisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	const worldMap = page.getByRole('region', { name: /world map/i });
 	await expect(worldMap).toBeVisible();
 	const worldRoute = worldMap.getByTestId('world-logistics-route-route-1');
 	await expect(worldRoute).toHaveAttribute('data-disrupted', 'true');
 
 	// The existing event-modifier alert navigates to the world route inspector.
-	await page.getByRole('button', { name: /^\d+ alerts?$/i }).click();
-	const alertsList = page.getByRole('group', { name: 'Alerts list' });
+	const alertsList = await openAlertList(page);
 	const modifierAlert = alertsList.getByRole('button', {
 		name: 'Active modifier: Freight disruption',
 		exact: true
@@ -7405,9 +7197,9 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 	// Step 5 (second half): edit the base route while the modifier is active,
 	// then resume. The Active Modifiers card re-derives against the edited
 	// base, and the next dispatch combines edited base × still-active modifier.
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
-	const editedLogistics = await openManagementPanel(page, /logistics/i);
+	const editedLogistics = await openPanel(page, 'routes');
 	const editedRow = editedLogistics.locator('#logistics-route-route-1');
 	await expect(editedRow).toContainText(/Paused/i);
 	await editedRow.getByRole('button', { name: /^Edit route$/i }).click();
@@ -7448,13 +7240,13 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 		.poll(async () => (await readAutoSaveGame(page)).events.activeModifiers.length)
 		.toBe(2);
 
-	await editedLogistics.getByRole('button', { name: 'Close Logistics', exact: true }).click();
+	await closePanel(page, 'routes');
 
-	const resumedDecisions = await openManagementPanel(page, 'Decisions');
+	const resumedDecisions = await openPanel(page, 'events');
 	await expect(
 		activeFreightModifierCard(resumedDecisions, 'Capacity ×0.75 on this route for three days.')
 	).toContainText('Capacity: 4 → 3 units');
-	await resumedDecisions.getByRole('button', { name: 'Close Decisions', exact: true }).click();
+	await closePanel(page, 'events');
 
 	// Step 4: close through the affected dispatch. The order's arrival day and
 	// cost are fixed at dispatch and the attempt persists modifierImpacts with
@@ -7535,7 +7327,7 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 		transportCost: 6
 	});
 
-	const reports = await openManagementPanel(page, /reports/i);
+	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
 	await expect(reports.getByText('Modifier recoveries', { exact: true })).toBeVisible();
 	await expect(
@@ -7544,10 +7336,10 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 	await expect(
 		reports.getByText('Route route-1 capacity recovered: 3 → 4', { exact: true })
 	).toBeVisible();
-	await reports.getByRole('button', { name: 'Close Reports', exact: true }).click();
+	await closePanel(page, 'reports');
 
 	// The disrupted marker clears once no route modifier contributes.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await expect(worldMap).toBeVisible();
 	await expect(worldMap.getByTestId('world-logistics-route-route-1')).toHaveAttribute(
 		'data-disrupted',
@@ -7557,7 +7349,7 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 	// The current route returns to the edited base behavior with no stale
 	// restoration: the next dispatch uses capacity 4 / lead 2 / cost 2 and
 	// carries no modifier impacts.
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await advanceSimulationDay(page);
 	saved = await waitForAutoSaveDay(page, 9);
@@ -7626,11 +7418,11 @@ test('sandbox progression claims tier 1 once, grants +1 store cap, and survives 
 	let saved = await readAutoSaveGame(page);
 	expect(saved.storeCap).toBe(3);
 	expect(saved.progression.claims).toEqual([]);
-	const dashboard = await openManagementPanel(page, /dashboard/i);
+	const dashboard = await openPanel(page, 'goals');
 	const ladder = dashboard.locator('#sandbox-progression');
 	await expect(ladder.getByRole('heading', { name: 'Company progression' })).toBeVisible();
 	await expect(ladder).toContainText('Next milestone: Local Shop');
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
+	await closePanel(page, 'goals');
 
 	// Day settlement snapshots the book value and the same commit claims tier 1
 	// inside the route's commitMutation: exactly one notice and +1 store cap.
@@ -7640,31 +7432,23 @@ test('sandbox progression claims tier 1 once, grants +1 store cap, and survives 
 	expect(saved.progression.claims).toEqual([{ tierId: 'local-shop', claimedOnDay: 2 }]);
 	expect(saved.reports.at(-1)!.companyBookValueAfter).toBeGreaterThanOrEqual(70_000);
 
-	const decisions = await openManagementPanel(page, 'Decisions');
+	const decisions = await openPanel(page, 'events');
 	const claimNotices = decisions
 		.locator('article[data-decision-kind="system"]')
 		.filter({ has: page.getByRole('heading', { name: 'Milestone reached' }) });
 	await expect(claimNotices).toHaveCount(1);
 	await expect(claimNotices.first()).toContainText('Local Shop claimed');
 	await expect(claimNotices.first()).toContainText('+$25,000');
-	await decisions.getByRole('button', { name: /close decisions/i }).click();
+	await closePanel(page, 'events');
 
-	await openManagementPanel(page, /dashboard/i);
+	await openPanel(page, 'goals');
 	await expect(ladder).toContainText('Next milestone: Neighborhood Chain');
-	await page.getByRole('button', { name: /close dashboard/i }).click();
+	await closePanel(page, 'goals');
 
 	// Reload keeps the receipt, the raised cap, and the single notice — the
 	// reward is exact-once, never re-issued by resume.
 	await page.reload();
-	await openSaves(page);
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^close$/i })
-		.click();
+	await resumeAutoSave(page);
 	await pauseActiveSimulation(page);
 
 	saved = await readAutoSaveGame(page);
@@ -7678,7 +7462,7 @@ test('sandbox progression claims tier 1 once, grants +1 store cap, and survives 
 	// and the cap keeps its single +1 step.
 	expect(saved.storeCap).toBe(4);
 	expect(saved.progression.claims).toEqual([{ tierId: 'local-shop', claimedOnDay: 2 }]);
-	const decisionsAfterReload = await openManagementPanel(page, 'Decisions');
+	const decisionsAfterReload = await openPanel(page, 'events');
 	await expect(
 		decisionsAfterReload
 			.locator('article[data-decision-kind="system"]')
@@ -7695,18 +7479,7 @@ for (const definition of SCENARIO_CATALOG) {
 		const authoredCap = definition.start.overrides.storeCap;
 		expect(authoredCap).toBeDefined();
 
-		// Open the Dashboard from the hamburger menu: on day 1 the scenario
-		// status strip's risk list overlays the side dock's hit targets, while
-		// the menu popover owns its own hit target (narrow-viewport path).
-		const openDashboard = async () => {
-			await page.getByTestId('game-menu-trigger').click();
-			const menuManagement = page.getByRole('group', { name: /management panels/i });
-			await expect(menuManagement).toBeVisible();
-			await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-			const dashboard = page.getByRole('dialog', { name: /dashboard/i });
-			await expect(dashboard).toBeVisible();
-			return dashboard;
-		};
+		const openDashboard = () => openPanel(page, 'daily');
 
 		await page.goto('/');
 		await openChallengeCatalog(page);
@@ -7726,8 +7499,8 @@ for (const definition of SCENARIO_CATALOG) {
 			});
 			const dashboard = await openDashboard();
 			await expect(dashboard.locator('#sandbox-progression')).toHaveCount(0);
-			await dashboard.getByRole('button', { name: /close dashboard/i }).click();
-			await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+			await closePanel(page, 'daily');
+			await expect(panel(page, 'daily')).toHaveCount(0);
 		};
 		await assertScenarioRoundTripState();
 
@@ -7756,11 +7529,11 @@ test('sandbox city opening stacks world bonus, milestone, and claim steps onto a
 
 	// Open the revealed city from the world map and build its first store
 	// (same flow as the existing revealed-city journey above).
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await page.getByRole('button', { name: /campus junction/i }).click();
 	await page.getByRole('button', { name: /open for/i }).click();
 	await page.getByRole('button', { name: /campus junction/i }).click();
-	await openMapMenuItem(page, /retail city map/i);
+	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /campus junction/i })).toBeVisible();
 	await buildRetailStoreAt(page, {
 		x: 1,
@@ -7812,7 +7585,7 @@ test('scenario world map selects opened cities but never opens revealed ones, pr
 	// Scenario content excludes breadbasket-basin, so its world-map card shows
 	// the unavailable marker instead of an open affordance, and the sandbox
 	// journey's "Open for …" button must not exist anywhere in scenario mode.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await expect(page.getByRole('button', { name: /breadbasket basin/i })).toContainText(
 		'Unavailable'
 	);
@@ -7841,20 +7614,15 @@ test('scenario world map selects opened cities but never opens revealed ones, pr
 	expect(savedWorld?.claimedMilestoneIds).not.toContain('positive-income-store-cap');
 
 	// The sandbox progression ladder stays hidden from the scenario Dashboard.
-	await page.getByTestId('game-menu-trigger').click();
-	const menuManagement = page.getByRole('group', { name: /management panels/i });
-	await expect(menuManagement).toBeVisible();
-	await menuManagement.getByRole('button', { name: /dashboard/i }).click();
-	const dashboard = page.getByRole('dialog', { name: /dashboard/i });
-	await expect(dashboard).toBeVisible();
+	const dashboard = await openPanel(page, 'daily');
 	await expect(dashboard.locator('#sandbox-progression')).toHaveCount(0);
-	await dashboard.getByRole('button', { name: /close dashboard/i }).click();
-	await expect(page.getByRole('dialog', { name: /dashboard/i })).toHaveCount(0);
+	await closePanel(page, 'daily');
+	await expect(panel(page, 'daily')).toHaveCount(0);
 
 	// Resume round trip: return the active city to harbor-city so the reload
 	// lands on the retail map, then assert the authored cap survives with no
 	// claims materialized.
-	await openMapMenuItem(page, /world map/i);
+	await switchMap(page, 'world');
 	await page.getByRole('button', { name: 'Harbor City', exact: true }).click();
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await page.reload();

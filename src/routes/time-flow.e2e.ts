@@ -8,6 +8,19 @@ import {
 	createEmptySaveStore,
 	validateSaveStoreSnapshot
 } from '../lib/persistence/saveCodec';
+import {
+	closePanel,
+	dayReadout,
+	openChallengeCatalog,
+	openPanel,
+	pauseButton,
+	pauseSimulation,
+	readDay,
+	readDisabledReason,
+	resumeAutoSave,
+	resumeSimulation,
+	selectSimulationSpeed
+} from './gameE2eHelpers';
 
 test.beforeEach(async ({ page }) => {
 	await page.addInitScript(
@@ -41,8 +54,8 @@ test('first paint boot mark clears and the time controls explain why they wait',
 	await page.goto('/');
 
 	await expect(page.locator('#app-boot')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeDisabled();
-	await expect(page.locator('.control-desk')).toContainText('Found a store to start time.');
+	await expect(pauseButton(page)).toBeDisabled();
+	expect(await readDisabledReason(page)).toContain('Found a store to start time.');
 });
 
 test('simulation advances automatically at the selected speed and stops while paused', async ({
@@ -53,28 +66,19 @@ test('simulation advances automatically at the selected speed and stops while pa
 		value: sandboxSave()
 	});
 	await page.goto('/');
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /^saves$/i }).click();
-	// Scope to the dialog: the paused control desk also exposes a Resume button.
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
+	await resumeAutoSave(page, 'escape');
 
-	const day = page.locator('.control-desk .day');
+	const day = dayReadout(page);
 	await expect(day).toHaveText('1');
-	await page.keyboard.press('Escape');
 
 	// Resume the auto-tick (loading a save starts paused so the player can
 	// review the state before time flows).
-	await page.getByRole('button', { name: 'Resume', exact: true }).click();
+	await resumeSimulation(page);
 
-	await page.getByRole('button', { name: '5×', exact: true }).click();
-	await expect
-		.poll(async () => Number(((await day.textContent()) ?? '').match(/\d+/)?.[0] ?? 0))
-		.toBeGreaterThan(1);
+	await selectSimulationSpeed(page, 5);
+	await expect.poll(() => readDay(page)).toBeGreaterThan(1);
 
-	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await pauseSimulation(page);
 	const pausedDay = await day.textContent();
 	await page.waitForTimeout(1_200);
 	await expect(day).toHaveText(pausedDay ?? '');
@@ -86,27 +90,20 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 		value: sandboxSave()
 	});
 	await page.goto('/');
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /^saves$/i }).click();
-	// Scope to the dialog: the paused control desk also exposes a Resume button.
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
+	await resumeAutoSave(page, 'escape');
 
-	const day = page.locator('.control-desk .day');
+	const day = dayReadout(page);
 	await expect(day).toHaveText('1');
-	await page.keyboard.press('Escape');
 
 	// Freeze virtual time BEFORE resuming the auto-tick, so the day timer is
 	// armed under the fake setTimeout (a real timer armed before installation
 	// would survive the later fake clearTimeout and fire in real time).
 	await page.clock.pauseAt(Date.now());
-	await page.getByRole('button', { name: 'Resume', exact: true }).click();
+	await resumeSimulation(page);
 
 	// Switch to 5x (1000ms/day). Changing speed re-arms
 	// the timer for a fresh, deterministic 1000ms delay at the frozen instant T0.
-	await page.getByRole('button', { name: '5×', exact: true }).click();
+	await selectSimulationSpeed(page, 5);
 	await page.clock.runFor(0);
 
 	// Advance most of the 1000ms interval without crossing the day boundary.
@@ -116,11 +113,9 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 	// company policy. Management panels intentionally do not block the clock, so
 	// this is exactly the case where subscribing the timer to the whole snapshot
 	// would clear the pending timeout and restart the day delay.
-	await page.getByRole('button', { name: /policies/i }).click();
-	const policies = page.getByRole('dialog', { name: /policies/i });
-	await expect(policies).toBeVisible();
+	const policies = await openPanel(page, 'rules');
 	await policies.getByLabel(/pricing/i).selectOption('premium');
-	await policies.getByRole('button', { name: /close policies/i }).click();
+	await closePanel(page, 'rules');
 	await page.clock.runFor(0);
 
 	// Deadline assertion: at 999ms since arming the day must not have
@@ -136,13 +131,7 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 });
 
 async function startFirstProfitChallenge(page: import('@playwright/test').Page): Promise<void> {
-	const menuTrigger = page.getByTestId('game-menu-trigger');
-	if ((await menuTrigger.getAttribute('aria-expanded')) !== 'true') {
-		await menuTrigger.click();
-	}
-	await page.getByRole('button', { name: 'Challenge catalog', exact: true }).click();
-	const catalog = page.getByRole('dialog', { name: 'Challenge catalog' });
-	await expect(catalog).toBeVisible();
+	const catalog = await openChallengeCatalog(page);
 	await catalog
 		.getByRole('article')
 		.filter({ has: page.getByRole('heading', { name: 'First Profit', exact: true }) })
@@ -160,18 +149,18 @@ test('automatic day clock keeps advancing across a non-day mutation in scenario 
 	await page.goto('/');
 	await startFirstProfitChallenge(page);
 
-	const day = page.locator('.control-desk .day');
+	const day = dayReadout(page);
 	await expect(day).toHaveText('1');
 
 	// Freeze virtual time BEFORE resuming the auto-tick, so the day timer is
 	// armed under the fake setTimeout (a real timer armed before installation
 	// would survive the later fake clearTimeout and fire in real time).
 	await page.clock.pauseAt(Date.now());
-	await page.getByRole('button', { name: 'Resume', exact: true }).click();
+	await resumeSimulation(page);
 
 	// Switch to 5x (1000ms/day). Changing speed re-arms
 	// the timer for a fresh, deterministic 1000ms delay at the frozen instant T0.
-	await page.getByRole('button', { name: '5×', exact: true }).click();
+	await selectSimulationSpeed(page, 5);
 	await page.clock.runFor(0);
 
 	// Advance most of the 1000ms interval without crossing the day boundary.
@@ -192,11 +181,9 @@ test('automatic day clock keeps advancing across a non-day mutation in scenario 
 	// auto-tick: resetTransientViewState() must be keyed on run identity
 	// (runId/status), not the run object reference, which changes on every
 	// command publish.
-	await page.getByRole('button', { name: /policies/i }).click();
-	const policies = page.getByRole('dialog', { name: /policies/i });
-	await expect(policies).toBeVisible();
+	const policies = await openPanel(page, 'rules');
 	await policies.getByLabel(/pricing/i).selectOption('standard');
-	await policies.getByRole('button', { name: /close policies/i }).click();
+	await closePanel(page, 'rules');
 	// Wait for the scenario command to finish persisting so advanceDay is true
 	// again before the day timer fires.
 	await expect(page.locator('main.app')).toHaveAttribute('data-scenario-command-pending', 'false');
@@ -224,17 +211,10 @@ test('world view blocks the auto-tick and resumes on return to a playable map', 
 		value: sandboxSave()
 	});
 	await page.goto('/');
-	await page.getByRole('button', { name: /^menu$/i }).click();
-	await page.getByRole('button', { name: /^saves$/i }).click();
-	// Scope to the dialog: the paused control desk also exposes a Resume button.
-	await page
-		.getByRole('dialog', { name: /saves/i })
-		.getByRole('button', { name: /^resume$/i })
-		.click();
+	await resumeAutoSave(page, 'escape');
 
-	const day = page.locator('.control-desk .day');
+	const day = dayReadout(page);
 	await expect(day).toHaveText('1');
-	await page.keyboard.press('Escape');
 
 	// Freeze virtual time BEFORE resuming the auto-tick so the day timer is
 	// armed under the fake setTimeout. A timer scheduled with the real
@@ -243,8 +223,8 @@ test('world view blocks the auto-tick and resumes on return to a playable map', 
 	// fire in real time and advance the day uncontrollably. Arming under fake
 	// timers lets that cleanup actually cancel it.
 	await page.clock.pauseAt(Date.now());
-	await page.getByRole('button', { name: 'Resume', exact: true }).click();
-	await page.getByRole('button', { name: '5×', exact: true }).click();
+	await resumeSimulation(page);
+	await selectSimulationSpeed(page, 5);
 	await page.clock.runFor(0);
 
 	// Switch to the world map. The ControlDesk is hidden there, so the time
@@ -267,9 +247,7 @@ test('world view blocks the auto-tick and resumes on return to a playable map', 
 	await expect(page.locator('main.app')).toHaveAttribute('data-simulation-blocked', 'false');
 	await page.clock.runFor(0);
 	await page.clock.runFor(1_100);
-	await expect
-		.poll(async () => Number(((await day.textContent()) ?? '').match(/\d+/)?.[0] ?? 0))
-		.toBeGreaterThan(1);
+	await expect.poll(() => readDay(page)).toBeGreaterThan(1);
 
 	await page.clock.resume();
 });
