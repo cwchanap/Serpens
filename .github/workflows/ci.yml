@@ -33,6 +33,11 @@ jobs:
       - name: Sync SvelteKit
         run: bun run prepare
 
+      - name: Restore game assets
+        uses: ./.github/actions/restore-assets
+        with:
+          gdrive-credentials: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
+
       - name: Lint
         run: bun run lint
 
@@ -64,6 +69,11 @@ jobs:
 
       - name: Sync SvelteKit
         run: bun run prepare
+
+      - name: Restore game assets
+        uses: ./.github/actions/restore-assets
+        with:
+          gdrive-credentials: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -132,6 +142,11 @@ jobs:
 
       - name: Sync SvelteKit
         run: bun run prepare
+
+      - name: Restore game assets
+        uses: ./.github/actions/restore-assets
+        with:
+          gdrive-credentials: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4

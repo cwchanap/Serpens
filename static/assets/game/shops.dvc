@@ -1,0 +1,6 @@
+outs:
+- md5: fcf2c017129b2612ae6e22ae8acb1d32.dir
+  size: 7555354
+  nfiles: 4
+  hash: md5
+  path: shops

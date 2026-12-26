@@ -1,0 +1,36 @@
+name: Restore game assets
+description: >
+  Puts the DVC-tracked files back into static/assets/game. Uses the Actions cache when the
+  pointers have not changed, and otherwise pulls from the Google Drive remote.
+inputs:
+  gdrive-credentials:
+    description: JSON key of a service account that can view the Drive folder
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Cache game assets
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: static/assets/game/*/
+        key: game-assets-${{ hashFiles('static/assets/game/*.dvc') }}
+
+    - name: Pull game assets from Google Drive
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GDRIVE_CREDENTIALS_DATA: ${{ inputs.gdrive-credentials }}
+      run: |
+        if [ -z "$GDRIVE_CREDENTIALS_DATA" ]; then
+          echo "::error::The GDRIVE_CREDENTIALS_DATA secret is not available, so game assets cannot be pulled."
+          exit 1
+        fi
+        python3 -m venv "$RUNNER_TEMP/dvc"
+        "$RUNNER_TEMP/dvc/bin/pip" install --quiet --require-hashes -r requirements-dvc.txt
+        "$RUNNER_TEMP/dvc/bin/dvc" remote modify --local gdrive_storage gdrive_use_service_account true
+        "$RUNNER_TEMP/dvc/bin/dvc" pull -j 4
+
+    - name: Verify game assets
+      shell: bash
+      run: bun scripts/check-assets.ts

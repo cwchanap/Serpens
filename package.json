@@ -4,8 +4,9 @@
 	"version": "0.0.1",
 	"type": "module",
 	"scripts": {
-		"dev": "vite dev",
-		"build": "vite build",
+		"assets:check": "bun scripts/check-assets.ts",
+		"dev": "bun run assets:check && vite dev",
+		"build": "bun run assets:check && vite build",
 		"preview": "vite preview",
 		"tauri": "tauri",
 		"tauri:dev": "tauri dev",

@@ -1,0 +1,6 @@
+outs:
+- md5: 96c704997ec8756c45b50cbc5942214b.dir
+  size: 2945551
+  nfiles: 10
+  hash: md5
+  path: world

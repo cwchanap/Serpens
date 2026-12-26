@@ -1,0 +1,6 @@
+[core]
+    analytics = false
+    autostage = true
+    remote = gdrive_storage
+['remote "gdrive_storage"']
+    url = gdrive://1DJMF7GCRaTd4KwdFcVqvZmIL5dRnyEc_
