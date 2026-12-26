@@ -15,9 +15,9 @@ import {
 	openChallengeCatalog,
 	openPanel,
 	pauseButton,
-	pauseSimulation,
 	readDay,
 	resumeAutoSave,
+	resumeButton,
 	resumeSimulation,
 	selectSimulationSpeed
 } from './gameE2eHelpers';
@@ -78,7 +78,8 @@ test('simulation advances automatically at the selected speed and stops while pa
 	await selectSimulationSpeed(page, 5);
 	await expect.poll(() => readDay(page)).toBeGreaterThan(1);
 
-	await pauseSimulation(page);
+	await pauseButton(page).click();
+	await expect(resumeButton(page)).toBeVisible();
 	const pausedDay = await day.textContent();
 	await page.waitForTimeout(1_200);
 	await expect(day).toHaveText(pausedDay ?? '');
