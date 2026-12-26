@@ -132,7 +132,6 @@ interface SurfaceProps {
 	activity: MapActivityBatch;
 	isMapPaused: boolean;
 	railKeyboardEnabled: boolean;
-	availability: MutationAvailability;
 	disabledReason: string | null;
 	onCancelRailBuild: () => void;
 }
@@ -172,7 +171,6 @@ function mountSurface(holder: Holder = baseHolder(), overrides: Partial<SurfaceP
 		activity: { seq: 0, activities: [] },
 		isMapPaused: false,
 		railKeyboardEnabled: true,
-		availability: live.availability,
 		disabledReason: null,
 		onCancelRailBuild: vi.fn(),
 		...overrides
@@ -183,8 +181,7 @@ function mountSurface(holder: Holder = baseHolder(), overrides: Partial<SurfaceP
 		void result.rerender({
 			...props,
 			game: live.game,
-			fallback: live.fallback,
-			availability: live.availability
+			fallback: live.fallback
 		});
 	}
 	return { result, session, commands, holder: live, props, sync };
@@ -239,7 +236,7 @@ describe('MapSurfaceHost', () => {
 		expect(mounted.session.selectedLogisticsRouteId).toBeNull();
 	});
 
-	it('forwards the latest delivered transfer to the selected world inspector', async () => {
+	it('exposes the latest delivered transfer for the selected world city through the session', async () => {
 		const mounted = mountSurface({
 			...baseHolder(),
 			game: {
@@ -252,15 +249,9 @@ describe('MapSurfaceHost', () => {
 		// Breadbasket Basin is a locked industry city: inspecting it keeps the
 		// world view while the delivered transfer surfaces for it.
 		await mounted.session.selectWorldCity('breadbasket-basin');
-
-		await expect
-			.element(page.getByRole('region', { name: 'Latest industry-to-industry transfer' }))
-			.toBeVisible();
-		await expect
-			.element(
-				page.getByText('Arrived day 9 · 12 units of Water · Industry City → Breadbasket Basin')
-			)
-			.toBeVisible();
+		await vi.waitFor(() => {
+			expect(mounted.session.latestDeliveredTransfer?.id).toBe('transfer-7');
+		});
 	});
 
 	it('derives both map snapshots itself from the live game or fallback', async () => {

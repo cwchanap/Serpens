@@ -46,8 +46,8 @@ describe('game labels', () => {
 		expect(labels.policyField('pricing')).toBe('Pricing');
 		expect(labels.scoreKey('profit')).toBe('Profit score');
 		expect(labels.mapView('retail')).toBe('Retail');
-		expect(labels.managementPanel('stores')).toBe('Stores');
-		expect(labels.managementPanel('finance')).toBe('Finance');
+		expect(labels.destination('stores')).toBe('Stores');
+		expect(labels.tab('finance')).toBe('Finance');
 		expect(labels.loanPurpose('workingCapital')).toBe('Working capital');
 		expect(labels.loanStatus('delinquent')).toBe('Delinquent');
 		expect(labels.loanTerm(56)).toBe('56 days');

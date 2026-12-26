@@ -45,7 +45,6 @@ function renderPanel(
 		onLoadSlot: (slotId: string) => void;
 		onDeleteSlot: (slotId: string) => void;
 		onNewGame: () => void;
-		onClose: () => void;
 	}> = {}
 ) {
 	const props = {
@@ -62,7 +61,6 @@ function renderPanel(
 		onLoadSlot: vi.fn(),
 		onDeleteSlot: vi.fn(),
 		onNewGame: vi.fn(),
-		onClose: vi.fn(),
 		...overrides
 	};
 
@@ -72,34 +70,12 @@ function renderPanel(
 }
 
 describe('SavePanel', () => {
-	it('titles the saves dialog neutrally without the desktop qualifier', async () => {
-		renderPanel();
-
-		await expect.element(page.getByRole('heading', { name: 'Saves', exact: true })).toBeVisible();
-	});
-
-	it.each([
-		{ locale: 'en' as const, eyebrow: 'Game data', title: 'Saves' },
-		{ locale: 'ja' as const, eyebrow: 'ゲームデータ', title: 'セーブ' },
-		{ locale: 'zh-Hant' as const, eyebrow: '遊戲資料', title: '存檔' }
-	])(
-		'uses a distinct $locale eyebrow above the saves title',
-		async ({ locale, eyebrow, title }) => {
-			expect.assertions(2);
-
-			renderPanel({ i18n: createI18n(locale) });
-
-			await expect.element(page.getByText(eyebrow, { exact: true })).toBeVisible();
-			await expect.element(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-		}
-	);
-
 	it('shows auto-save and manual slots', async () => {
 		expect.assertions(4);
 
 		renderPanel();
 
-		await expect.element(page.getByRole('dialog', { name: 'Saves' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Saves', exact: true })).toBeVisible();
 		await expect.element(page.getByText('Day 5 · 1 store')).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: 'Harbor Run' })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Resume' })).toBeEnabled();
@@ -118,19 +94,17 @@ describe('SavePanel', () => {
 		expect(page.getByRole('textbox', { name: 'Slot name' })).toHaveValue('');
 	});
 
-	it('dispatches load, delete, resume, and close actions', async () => {
-		expect.assertions(4);
+	it('dispatches load, delete and resume actions', async () => {
+		expect.assertions(3);
 		const props = renderPanel();
 
 		await page.getByRole('button', { name: 'Resume' }).click();
 		await page.getByRole('button', { name: 'Load' }).click();
 		await page.getByRole('button', { name: 'Delete' }).click();
-		await page.getByRole('button', { name: 'Close' }).click();
 
 		expect(props.onResumeAutoSave).toHaveBeenCalledOnce();
 		expect(props.onLoadSlot).toHaveBeenCalledWith(manualSlot.id);
 		expect(props.onDeleteSlot).toHaveBeenCalledWith(manualSlot.id);
-		expect(props.onClose).toHaveBeenCalledOnce();
 	});
 
 	it('disables save controls without an active game', async () => {
@@ -185,7 +159,9 @@ describe('SavePanel', () => {
 
 		renderPanel({ i18n: createI18n('ja') });
 
-		await expect.element(page.getByRole('dialog', { name: 'セーブ' })).toBeVisible();
-		await expect.element(page.getByRole('dialog', { name: 'Saves' })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('region', { name: 'セーブ', exact: true })).toBeVisible();
+		await expect
+			.element(page.getByRole('region', { name: 'Saves', exact: true }))
+			.not.toBeInTheDocument();
 	});
 });

@@ -29,6 +29,7 @@ import type { MutationAvailability } from './gameRouteController';
 import type { PendingFinancedPurchase } from './financePurchaseReview';
 import { createConstructionUi, type ConstructionUiCommands } from './constructionUi.svelte';
 import ConstructionControls from './ConstructionControls.svelte';
+import FinancePurchaseReviewHost from './FinancePurchaseReviewHost.svelte';
 
 const starter = createRoutePreviewGame();
 const starterCity = starter.cities[0]!;
@@ -117,7 +118,7 @@ interface Mounted {
 	ui: ReturnType<typeof createConstructionUi>;
 	commands: SpyCommands;
 	selections: Array<['retail' | 'industry', string]>;
-	counters: { cleared: number; pauses: number; menuOpens: number };
+	counters: { cleared: number; pauses: number; menuOpens: number; startPlacements: number };
 	sfx: Array<string>;
 	holder: Holder;
 }
@@ -125,7 +126,7 @@ interface Mounted {
 function mountConstruction(holder: Holder = baseHolder()): Mounted {
 	const commands = spyCommands();
 	const selections: Array<['retail' | 'industry', string]> = [];
-	const counters = { cleared: 0, pauses: 0, menuOpens: 0 };
+	const counters = { cleared: 0, pauses: 0, menuOpens: 0, startPlacements: 0 };
 	const sfx: Array<string> = [];
 	// Live-getter contract: the page feeds construction from $state atoms, so
 	// the fixture holder must be reactive for replacement assertions to
@@ -153,12 +154,14 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		},
 		onMenuOpen: () => {
 			counters.menuOpens += 1;
+		},
+		onStartPlacement: () => {
+			counters.startPlacements += 1;
 		}
 	});
 	render(ConstructionControls, {
 		ui,
 		i18n: createI18n('en'),
-		cash: live.game?.cash ?? 0,
 		view: live.view,
 		guidanceVisible: false,
 		onOpenAdvisor: () => {}
@@ -698,17 +701,29 @@ it('arming replaces rail and other placements and clears selections', () => {
 	ui.armIndustry('flour-mill');
 	expect(ui.isPlacementModeActive).toBe(true);
 	expect(mounted.counters.cleared).toBe(1);
+	expect(mounted.counters.startPlacements).toBe(1);
 
 	ui.armRetail('grocery');
 	expect(ui.isPlacementModeActive).toBe(true);
 	expect(ui.railMode).toEqual({ step: 'idle' });
 	expect(mounted.counters.cleared).toBe(2);
+	expect(mounted.counters.startPlacements).toBe(2);
 	expect(sfx.filter((cue) => cue === 'sfx.build.arm')).toHaveLength(2);
 
 	ui.toggleRail();
 	expect(ui.railMode).toEqual({ step: 'origin' });
+	expect(mounted.counters.startPlacements).toBe(3);
 	ui.armIndustry('flour-mill');
 	expect(ui.railMode).toEqual({ step: 'idle' });
+	expect(mounted.counters.startPlacements).toBe(4);
+
+	// Rail routing entry (alert/inspector handoff) reports a construction start too.
+	ui.enterRailRouting({
+		step: 'routing',
+		originBuildingId: 'building-1',
+		waypoints: []
+	});
+	expect(mounted.counters.startPlacements).toBe(5);
 
 	// Rail toggle is guarded outside the industry view and without permission.
 	mounted.holder.view = 'retail';
@@ -718,6 +733,7 @@ it('arming replaces rail and other placements and clears selections', () => {
 	mounted.holder.availability = allAvailability({ buildRail: false });
 	ui.toggleRail();
 	expect(ui.railMode).toEqual({ step: 'idle' });
+	expect(mounted.counters.startPlacements).toBe(5);
 });
 
 it('scenario mode without a resolved definition offers no industry types', () => {
@@ -878,6 +894,16 @@ it('build menu options and review confirm reach the session', async () => {
 			annualInterestRateBps: 725,
 			estimatedPeakPayment: 40
 		}
+	});
+	render(FinancePurchaseReviewHost, {
+		get review() {
+			return ui.purchaseReview;
+		},
+		cash: holder.game?.cash ?? 0,
+		i18n,
+		formatApr: i18n.format.apr,
+		onConfirm: ui.confirmReview,
+		onDismiss: ui.closeReview
 	});
 	await page.getByRole('button', { name: i18n.t('financePanel.financedPurchase.confirm') }).click();
 	expect(commands.financeRetailStore).toHaveBeenCalledOnce();

@@ -507,8 +507,7 @@ describe('game copy builders', () => {
 				{
 					id: `manager-exception:${manager.id}`,
 					kind: 'manager-exception',
-					managerId: manager.id,
-					managementPanelId: 'staff'
+					managerId: manager.id
 				},
 				createI18n(locale)
 			);
@@ -530,8 +529,7 @@ describe('game copy builders', () => {
 				id: 'manager-exception:deleted-manager',
 				kind: 'manager-exception',
 				managerId: 'deleted-manager',
-				message: 'Retained fallback message',
-				managementPanelId: 'staff'
+				message: 'Retained fallback message'
 			},
 			createI18n('en')
 		);
@@ -669,8 +667,7 @@ describe('game copy builders', () => {
 			{
 				id: 'event-modifier:event-modifier-4',
 				kind: 'event-modifier',
-				modifierId: 'event-modifier-4',
-				managementPanelId: 'decisions'
+				modifierId: 'event-modifier-4'
 			},
 			createI18n('en')
 		);
@@ -679,7 +676,6 @@ describe('game copy builders', () => {
 			id: 'event-modifier:event-modifier-4',
 			kind: 'event-modifier',
 			modifierId: 'event-modifier-4',
-			managementPanelId: 'decisions',
 			message: 'Active modifier: Supplier terms'
 		});
 	});

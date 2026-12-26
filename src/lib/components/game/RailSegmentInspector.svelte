@@ -29,7 +29,6 @@
 		// doesn't re-derive the whole-city segment set on every render frame.
 		allSegments: RailSegment[];
 		i18n: I18nBundle;
-		onClose: () => void;
 		onUpgradeSegment: (segmentId: string) => void;
 		onDemolishSegment: (segmentId: string) => void;
 		canUpgradeRail?: boolean;
@@ -43,7 +42,6 @@
 		segments,
 		allSegments,
 		i18n,
-		onClose,
 		onUpgradeSegment,
 		onDemolishSegment,
 		canUpgradeRail = true,
@@ -130,13 +128,6 @@
 	aria-label={i18n.t('railSegmentInspector.title')}
 	{@attach blockMapInteraction}
 >
-	<button
-		type="button"
-		class="close"
-		aria-label={i18n.t('industryTileInspector.close')}
-		onclick={onClose}>×</button
-	>
-
 	<div class="heading">
 		<div>
 			<p>{i18n.t('railSegmentInspector.eyebrow')}</p>
@@ -257,26 +248,6 @@
 			inset 0 0 0 2px var(--paper-100),
 			inset 0 0 0 3px var(--brass-500),
 			var(--shadow-paper);
-	}
-
-	.close {
-		position: absolute;
-		top: 0.7rem;
-		right: 0.7rem;
-		width: 1.9rem;
-		height: 1.9rem;
-		padding: 0;
-		border: 1px solid var(--ink-700);
-		border-radius: 999px;
-		background: var(--paper-50);
-		color: var(--ink-700);
-		font-family: var(--font-ui);
-		font-weight: 700;
-		text-align: center;
-	}
-
-	.close:hover {
-		background: var(--paper-200);
 	}
 
 	.heading {

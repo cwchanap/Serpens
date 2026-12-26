@@ -251,7 +251,6 @@ function renderPlanner(
 		onSelectProduct?: (productId: ProductId) => void;
 		onSelectHorizon?: (days: SupplyPlannerHorizonDays) => void;
 		onAction?: (action: SupplyPlannerAction) => void;
-		onClose?: () => void;
 	} = {}
 ) {
 	return render(SupplyAdvisor, {
@@ -263,8 +262,7 @@ function renderPlanner(
 		i18n: options.i18n ?? i18n,
 		onSelectProduct: options.onSelectProduct ?? vi.fn(),
 		onSelectHorizon: options.onSelectHorizon ?? vi.fn(),
-		onAction: options.onAction ?? vi.fn(),
-		onClose: options.onClose ?? vi.fn()
+		onAction: options.onAction ?? vi.fn()
 	});
 }
 
@@ -1050,19 +1048,6 @@ describe('SupplyAdvisor', () => {
 		await expect.element(page.getByText(/producer recipe is available/i)).toBeVisible();
 		renderPlanner({ status: 'invalid', reason: 'invalid-request' });
 		await expect.element(page.getByText(/planner request is invalid/i)).toBeVisible();
-	});
-
-	it('preserves dialog close, backdrop dismissal, and focus behavior', async () => {
-		expect.assertions(5);
-		const onClose = vi.fn();
-		renderPlanner(readyResult(), { onClose });
-		await expect.element(page.getByRole('dialog', { name: /supply advisor/i })).toBeVisible();
-		await expect.element(page.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
-		await page.getByRole('button', { name: /close supply advisor/i }).click();
-		expect(onClose).toHaveBeenCalledTimes(1);
-		document.querySelector<HTMLButtonElement>('.backdrop-button')!.click();
-		expect(onClose).toHaveBeenCalledTimes(2);
-		expect(document.activeElement?.classList.contains('backdrop-button')).toBe(false);
 	});
 });
 

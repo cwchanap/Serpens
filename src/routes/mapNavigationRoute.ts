@@ -1,5 +1,6 @@
 import type { GameAlert } from '$lib/game/alerts';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
+import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import type { GameState, ProductId, WorldCityId } from '$lib/game/types';
 import {
 	getWorldCityStatus,
@@ -9,12 +10,7 @@ import {
 } from '$lib/game/world';
 import { decisionContextWorldCityNotAvailableYet } from '$lib/game/decisionContext';
 import type { I18nBundle } from '$lib/i18n';
-import {
-	resolveAlertNavigation,
-	resolveStockAlertDestination,
-	type AlertPanelNavigation,
-	type AlertWorldRouteNavigation
-} from './alertNavigation';
+import { resolveAlertNavigation, resolveStockAlertDestination } from './alertNavigation';
 import type { PendingFinancedPurchase } from './financePurchaseReview';
 
 export function selectMapHeading(
@@ -122,8 +118,13 @@ export function resolveWorldCityFinancing(
 }
 
 type MapAlertDestination =
-	| (AlertPanelNavigation & { kind: 'panel' })
-	| AlertWorldRouteNavigation
+	| {
+			kind: 'destination';
+			destination: GameDestinationId;
+			tab: GameTabId | null;
+			focusedFinanceLoanId: string | null;
+	  }
+	| { kind: 'world-route'; routeId: string }
 	| {
 			kind: 'retail';
 			cityIdToSelect: WorldCityId | null;
@@ -145,10 +146,10 @@ export function resolveMapAlertDestination(
 	canSelectCity: boolean
 ): MapAlertDestination | null {
 	const navigation = resolveAlertNavigation(alert);
-	if (navigation) {
-		return 'kind' in navigation ? navigation : { kind: 'panel', ...navigation };
+	if (navigation?.kind === 'destination' || navigation?.kind === 'world-route') {
+		return navigation;
 	}
-	if (alert.kind === 'store-stock' || alert.kind === 'store-stock-risk') {
+	if (navigation?.kind === 'store') {
 		const destination = game ? resolveStockAlertDestination(alert, game) : null;
 		if (!destination || !game) return null;
 		let cityIdToSelect: WorldCityId | null = null;
@@ -168,12 +169,7 @@ export function resolveMapAlertDestination(
 			productId: destination.productId
 		};
 	}
-	if (
-		(alert.kind === 'factory-blocked' ||
-			alert.kind === 'industry-warehouse-missing' ||
-			alert.kind === 'industry-rail-disconnected') &&
-		alert.tileId
-	) {
+	if (navigation?.kind === 'building' && alert.tileId) {
 		let cityIdToSelect: WorldCityId | null = null;
 		if (game && alert.cityId && alert.cityId !== game.activeIndustryCityId) {
 			if (!isWorldCityId(alert.cityId) || !canSelectCity || !allowedCityIds.includes(alert.cityId))
@@ -184,12 +180,7 @@ export function resolveMapAlertDestination(
 			kind: 'industry',
 			cityIdToSelect,
 			tileId: alert.tileId,
-			fix:
-				alert.kind === 'industry-warehouse-missing'
-					? 'warehouse'
-					: alert.kind === 'industry-rail-disconnected'
-						? 'rail'
-						: null,
+			fix: navigation.preferredFix,
 			buildingId: alert.buildingId
 		};
 	}

@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -22,6 +23,17 @@ import MapInspectorHost from './MapInspectorHost.svelte';
 import MapSurfaceHost from './MapSurfaceHost.svelte';
 import RetailSimulationPage from './+page.svelte';
 import { createMapSession, type MapSessionCommands } from './mapSession.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('./MapInspectorHost.svelte', async (importOriginal) => {
@@ -726,7 +738,6 @@ it('the root alert path still rejects unchanged city selection', async () => {
 		await loadAutosaveThroughPage();
 		const session = inspectorProps().session;
 
-		await page.getByRole('button', { name: /alert/i }).click();
 		await page.getByRole('button', { name: /Store #2: Bottled Water/i }).click();
 
 		// `unchanged` must abort the deep-link: no view switch, no tile, no focus.
@@ -737,7 +748,6 @@ it('the root alert path still rejects unchanged city selection', async () => {
 
 		// A committed selection deep-links as before.
 		selectAlertCity.mockResolvedValue({ status: 'sandbox-committed', changed: true });
-		await page.getByRole('button', { name: /alert/i }).click();
 		await page.getByRole('button', { name: /Store #2: Bottled Water/i }).click();
 		expect(session.activeMapView).toBe('retail');
 		expect(session.selectedTileId).toBe(campusTile);
@@ -769,7 +779,6 @@ it('an unavailable warehouse fix falls back to inspection', async () => {
 		await loadAutosaveThroughPage();
 		const session = inspectorProps().session;
 
-		await page.getByRole('button', { name: /alert/i }).click();
 		await page.getByRole('button', { name: /no warehouse/i }).click();
 
 		expect(session.activeMapView).toBe('industry');
@@ -844,9 +853,6 @@ it('surface activity filters split production from retail movements', async () =
 		},
 		isMapPaused: false,
 		railKeyboardEnabled: false,
-		get availability() {
-			return holder.availability;
-		},
 		disabledReason: null,
 		onCancelRailBuild: () => {}
 	});

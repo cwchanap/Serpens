@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
 import type { ScenarioResultsViewModel } from '$lib/i18n/scenarioCopy';
@@ -55,7 +55,7 @@ describe('ScenarioResultsDialog', () => {
 			onClose: vi.fn()
 		});
 
-		await expect.element(page.getByRole('dialog', { name: 'Challenge results' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
 		await expect.element(page.getByText('Challenge completed', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('Silver', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('880 points', { exact: true })).toBeVisible();
@@ -71,13 +71,8 @@ describe('ScenarioResultsDialog', () => {
 		expect(onSandbox).toHaveBeenCalledOnce();
 	});
 
-	it('shows failed evidence and restores focus after Escape closes the dialog', async () => {
-		expect.assertions(5);
-		const opener = document.createElement('button');
-		opener.textContent = 'Advance day';
-		document.body.append(opener);
-		onTestFinished(() => opener.remove());
-		opener.focus();
+	it('shows failed evidence and closes on Escape', async () => {
+		expect.assertions(4);
 		const onClose = vi.fn();
 		const { unmount } = render(ScenarioResultsDialog, {
 			view: {
@@ -116,7 +111,6 @@ describe('ScenarioResultsDialog', () => {
 		);
 		expect(onClose).toHaveBeenCalledOnce();
 		await unmount();
-		expect(document.activeElement).toBe(opener);
 	});
 
 	it('keeps committed results visible while exposing localized restart retry and dismiss actions', async () => {
@@ -162,7 +156,7 @@ describe('ScenarioResultsDialog', () => {
 		expect(document.activeElement).toBe(await dismiss.element());
 		await dismiss.click();
 		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
-		await expect.element(page.getByRole('dialog', { name: 'Challenge results' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
 		await expect.element(page.getByText('Challenge completed', { exact: true })).toBeVisible();
 		expect(document.activeElement).toBe(
 			await page.getByRole('button', { name: 'Restart challenge' }).element()
@@ -171,18 +165,10 @@ describe('ScenarioResultsDialog', () => {
 		expect(onDismissError).toHaveBeenCalledOnce();
 	});
 
-	it('restores the opener focus when a successful retry removes the dialog', async () => {
-		expect.assertions(5);
-		const opener = document.createElement('button');
-		opener.textContent = 'Open results';
-		document.body.append(opener);
-		opener.focus();
-		expect(document.activeElement).toBe(opener);
-		const rendered: { current: ReturnType<typeof render> | null } = { current: null };
-		const onRetry = vi.fn(async () => {
-			await rendered.current?.unmount();
-		});
-		rendered.current = render(ScenarioResultsDialog, {
+	it('clears the error block when a successful retry removes the results', async () => {
+		expect.assertions(3);
+		const onRetry = vi.fn();
+		const rendered = render(ScenarioResultsDialog, {
 			view,
 			i18n: createI18n('en'),
 			pending: false,
@@ -197,16 +183,24 @@ describe('ScenarioResultsDialog', () => {
 
 		await page.getByRole('button', { name: 'Retry' }).click();
 		expect(onRetry).toHaveBeenCalledOnce();
-		await expect
-			.element(page.getByRole('dialog', { name: 'Challenge results' }))
-			.not.toBeInTheDocument();
+		await rendered.rerender({
+			view,
+			i18n: createI18n('en'),
+			pending: false,
+			error: null,
+			onRestart: vi.fn(),
+			onCatalog: vi.fn(),
+			onSandbox: vi.fn(),
+			onRetry,
+			onDismissError: vi.fn(),
+			onClose: vi.fn()
+		});
 		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
-		expect(document.activeElement).toBe(opener);
-		opener.remove();
+		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
 	});
 
-	it('keeps one labelled dialog with a distinct name, outcome, medal and score hierarchy', async () => {
-		expect.assertions(10);
+	it('keeps a distinct outcome, medal and score hierarchy', async () => {
+		expect.assertions(8);
 
 		render(ScenarioResultsDialog, {
 			view,
@@ -221,13 +215,7 @@ describe('ScenarioResultsDialog', () => {
 			onClose: vi.fn()
 		});
 
-		// Exactly one labelled target carries the dialog name.
-		await expect.element(page.getByRole('dialog', { name: 'Challenge results' })).toBeVisible();
-		expect(document.querySelectorAll('#scenario-results-title')).toHaveLength(1);
-		// Heading order: dialog title (h2) then outcome (h3).
-		await expect
-			.element(page.getByRole('heading', { level: 2, name: 'Challenge results' }))
-			.toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
 		await expect
 			.element(page.getByRole('heading', { level: 3, name: 'Challenge completed' }))
 			.toBeVisible();
@@ -246,69 +234,5 @@ describe('ScenarioResultsDialog', () => {
 		expect(medalStyle.fontWeight).toBe('700');
 		expect(scoreStyle.fontWeight).toBe('400');
 		expect(medalStyle.color).not.toBe(scoreStyle.color);
-	});
-
-	it('covers the founding screen with an opaque backdrop while results are shown', async () => {
-		expect.assertions(9);
-
-		const founding = document.createElement('div');
-		founding.textContent = 'Found a store to start time';
-		founding.style.position = 'fixed';
-		founding.style.inset = '0';
-		founding.style.zIndex = '1';
-		document.body.append(founding);
-		onTestFinished(() => founding.remove());
-		// The app shell (layout.css) defines the palette tokens globally; mirror
-		// the backdrop token here so computed styles resolve in isolation.
-		document.documentElement.style.setProperty('--walnut-900', '#14100a');
-
-		const mounted = render(ScenarioResultsDialog, {
-			view,
-			i18n: createI18n('en'),
-			pending: false,
-			error: null,
-			onRestart: vi.fn(),
-			onCatalog: vi.fn(),
-			onSandbox: vi.fn(),
-			onRetry: vi.fn(),
-			onDismissError: vi.fn(),
-			onClose: vi.fn()
-		});
-
-		const backdrop = document.querySelector('.results-backdrop') as HTMLElement;
-		expect(backdrop).not.toBeNull();
-		const cover = backdrop.getBoundingClientRect();
-		expect(cover.width).toBeGreaterThanOrEqual(window.innerWidth);
-		expect(cover.height).toBeGreaterThanOrEqual(window.innerHeight);
-		// Fully opaque: nothing behind the dialog can show through. Fail loudly
-		// if the computed color cannot be interpreted — no silent opacity.
-		const background = getComputedStyle(backdrop).backgroundColor;
-		const match = /rgba?\(([^)]+)\)/.exec(background);
-		expect(match, `unparseable computed color: ${background}`).not.toBeNull();
-		const channels = match![1]!.trim().split(/[\s,/]+/);
-		// rgb() is fully opaque by definition; rgba() carries its alpha channel.
-		const alpha = channels.length === 3 ? 1 : Number(channels[3]);
-		expect(
-			channels.length === 3 || channels.length === 4,
-			`unparseable computed color: ${background}`
-		).toBe(true);
-		expect(alpha).toBe(1);
-		// The founding behind the dialog is not the topmost element at its center.
-		const foundingRect = founding.getBoundingClientRect();
-		const covered = document.elementFromPoint(
-			foundingRect.left + foundingRect.width / 2,
-			foundingRect.top + foundingRect.height / 2
-		);
-		expect(covered).not.toBe(founding);
-		expect(backdrop.contains(covered)).toBe(true);
-
-		await mounted.unmount();
-		// Control: with the results dismissed the founding is reachable again.
-		expect(
-			document.elementFromPoint(
-				foundingRect.left + foundingRect.width / 2,
-				foundingRect.top + foundingRect.height / 2
-			)
-		).toBe(founding);
 	});
 });

@@ -19,8 +19,7 @@ describe('alert text finance snapshot', () => {
 				{
 					id: 'covenantRisk',
 					kind: 'covenantRisk',
-					message: 'stale',
-					managementPanelId: 'finance'
+					message: 'stale'
 				},
 				game,
 				i18n

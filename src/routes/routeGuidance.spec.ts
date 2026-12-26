@@ -9,7 +9,7 @@ import {
 } from './routeGuidance';
 
 const game = createNewGame('convenience', 1);
-const cashAlert: GameAlert = { id: 'runway', kind: 'lowCashRunway', managementPanelId: 'finance' };
+const cashAlert: GameAlert = { id: 'runway', kind: 'lowCashRunway' };
 const stockAlert: GameAlert = { id: 'stock', kind: 'store-stock', storeId: game.stores[0]!.id };
 const base = {
 	game,
@@ -101,13 +101,25 @@ describe('guidance action handoffs', () => {
 		}
 	);
 	it.each([
-		[{ kind: 'first-result' }, 'dashboard'],
-		[{ kind: 'result-evidence' }, 'dashboard'],
-		[{ kind: 'assign-idle-staff', count: 1 }, 'staff'],
-		[{ kind: 'release-idle-staff', count: 2 }, 'staff'],
-		[{ kind: 'review-payroll' }, 'staff'],
-		[{ kind: 'pause-routes', count: 3 }, 'logistics']
-	] satisfies [RouteGuidanceAction, string][])('routes %j to %s', (action, panelId) => {
-		expect(resolveGuidanceHandoff(action)).toEqual({ kind: 'panel', panelId });
-	});
+		[{ kind: 'first-result' }, { kind: 'destination', destination: 'money', tab: 'daily' }],
+		[{ kind: 'result-evidence' }, { kind: 'destination', destination: 'money', tab: 'daily' }],
+		[
+			{ kind: 'assign-idle-staff', count: 1 },
+			{ kind: 'destination', destination: 'staff', tab: 'staff' }
+		],
+		[
+			{ kind: 'release-idle-staff', count: 2 },
+			{ kind: 'destination', destination: 'staff', tab: 'staff' }
+		],
+		[{ kind: 'review-payroll' }, { kind: 'destination', destination: 'staff', tab: 'staff' }],
+		[
+			{ kind: 'pause-routes', count: 3 },
+			{ kind: 'destination', destination: 'supply', tab: 'routes' }
+		]
+	] satisfies [RouteGuidanceAction, ReturnType<typeof resolveGuidanceHandoff>][])(
+		'routes %j to %j',
+		(action, expected) => {
+			expect(resolveGuidanceHandoff(action)).toEqual(expected);
+		}
+	);
 });

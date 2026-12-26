@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { focusTrap } from '$lib/a11y/focusTrap';
 	import type { I18nBundle } from '$lib/i18n';
 	import type {
 		ScenarioCatalogActionResult,
@@ -89,7 +88,7 @@
 	function handleKeydown(event: KeyboardEvent): void {
 		if (event.key !== 'Escape') return;
 		event.preventDefault();
-		event.stopPropagation();
+		event.stopImmediatePropagation();
 		if (confirmation) {
 			confirmation = null;
 		} else {
@@ -231,157 +230,128 @@
 	}
 </script>
 
-<div class="catalog-backdrop">
-	<div
-		class="catalog paper"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="scenario-catalog-title"
-		tabindex="-1"
-		onkeydown={handleKeydown}
-		{@attach focusTrap}
-	>
-		<header>
-			<h2 id="scenario-catalog-title">{i18n.t('scenarioCatalog.title')}</h2>
-			<button type="button" aria-label={i18n.t('scenarioCatalog.close')} onclick={onClose}>×</button
-			>
-		</header>
+<svelte:window onkeydowncapture={handleKeydown} />
 
-		{#if operationError}
-			<div class="operation-error" role="alert">
-				<p>{operationError}</p>
-				<button type="button" disabled={pending} onclick={() => void onRetry()}>
-					{i18n.t('scenarioCatalog.retry')}
-				</button>
-			</div>
-		{/if}
+<div class="catalog paper" role="region" aria-label={i18n.t('scenarioCatalog.title')}>
+	{#if operationError}
+		<div class="operation-error" role="alert">
+			<p>{operationError}</p>
+			<button type="button" disabled={pending} onclick={() => void onRetry()}>
+				{i18n.t('scenarioCatalog.retry')}
+			</button>
+		</div>
+	{/if}
 
-		<div class="cards">
-			{#each cards as card (card.id)}
-				<article class:unavailable={!card.available}>
-					<h3>{card.title}</h3>
-					<p>{card.summary}</p>
-					<p>{card.briefing}</p>
-					<p>{card.strategyHint}</p>
-					<p>{card.dayLimitLabel} · {card.seedLabel} · {card.eligibilityLabel}</p>
-					<p>{card.allowedContentSummary}</p>
-					<ul>
-						{#each card.objectiveSummaries as objective, objectiveIndex (objectiveIndex)}
-							<li>{objective}</li>
-						{/each}
-					</ul>
-					{#if card.activeVersionLabel}<p>{card.activeVersionLabel}</p>{/if}
-					{#if card.best}
-						<p>{card.best.medalLabel} · {card.best.scoreLabel}</p>
+	<div class="cards">
+		{#each cards as card (card.id)}
+			<article class:unavailable={!card.available}>
+				<h3>{card.title}</h3>
+				<p>{card.summary}</p>
+				<p>{card.briefing}</p>
+				<p>{card.strategyHint}</p>
+				<p>{card.dayLimitLabel} · {card.seedLabel} · {card.eligibilityLabel}</p>
+				<p>{card.allowedContentSummary}</p>
+				<ul>
+					{#each card.objectiveSummaries as objective, objectiveIndex (objectiveIndex)}
+						<li>{objective}</li>
+					{/each}
+				</ul>
+				{#if card.activeVersionLabel}<p>{card.activeVersionLabel}</p>{/if}
+				{#if card.best}
+					<p>{card.best.medalLabel} · {card.best.scoreLabel}</p>
+				{/if}
+				{#if card.priorVersionResult}
+					<p>
+						{i18n.t('scenarioCatalog.priorVersion')}: {card.priorVersionResult.medalLabel} ·
+						{card.priorVersionResult.scoreLabel}
+					</p>
+				{/if}
+				{#if card.unavailableReason}<p role="alert">{card.unavailableReason}</p>{/if}
+				<div class="actions">
+					<button
+						type="button"
+						disabled={pending || !persistenceReady || !card.available}
+						aria-label={`${card.primaryLabel} ${card.title}`}
+						onclick={() =>
+							void (card.primaryAction === 'resume' ? onResume(card) : requestStart(card))}
+					>
+						{card.primaryLabel}
+					</button>
+					{#if card.showRestart}
+						<button
+							type="button"
+							disabled={pending || !persistenceReady}
+							aria-label={`${i18n.t('scenarioCatalog.restart')} ${card.title}`}
+							onclick={() => void onRestart(card)}
+						>
+							{i18n.t('scenarioCatalog.restart')}
+						</button>
 					{/if}
-					{#if card.priorVersionResult}
-						<p>
-							{i18n.t('scenarioCatalog.priorVersion')}: {card.priorVersionResult.medalLabel} ·
-							{card.priorVersionResult.scoreLabel}
-						</p>
-					{/if}
-					{#if card.unavailableReason}<p role="alert">{card.unavailableReason}</p>{/if}
-					<div class="actions">
+					{#if card.showStartCurrent}
 						<button
 							type="button"
 							disabled={pending || !persistenceReady || !card.available}
-							aria-label={`${card.primaryLabel} ${card.title}`}
-							onclick={() =>
-								void (card.primaryAction === 'resume' ? onResume(card) : requestStart(card))}
+							aria-label={`${i18n.t('scenarioCatalog.startCurrent')} ${card.title}`}
+							onclick={() => void requestStartCurrent(card)}
 						>
-							{card.primaryLabel}
+							{i18n.t('scenarioCatalog.startCurrent')}
 						</button>
-						{#if card.showRestart}
-							<button
-								type="button"
-								disabled={pending || !persistenceReady}
-								aria-label={`${i18n.t('scenarioCatalog.restart')} ${card.title}`}
-								onclick={() => void onRestart(card)}
-							>
-								{i18n.t('scenarioCatalog.restart')}
-							</button>
-						{/if}
-						{#if card.showStartCurrent}
-							<button
-								type="button"
-								disabled={pending || !persistenceReady || !card.available}
-								aria-label={`${i18n.t('scenarioCatalog.startCurrent')} ${card.title}`}
-								onclick={() => void requestStartCurrent(card)}
-							>
-								{i18n.t('scenarioCatalog.startCurrent')}
-							</button>
-						{/if}
-						<button
-							type="button"
-							disabled={pending}
-							aria-label={i18n.t('scenarioCatalog.copyCode', { title: card.title })}
-							onclick={() => void copyCode(card)}
-						>
-							{i18n.t('scenarioCatalog.copyCode', { title: card.title })}
-						</button>
-					</div>
-				</article>
-			{/each}
-		</div>
-
-		<form
-			onsubmit={(event) => {
-				event.preventDefault();
-				void importCode();
-			}}
-		>
-			<label for="scenario-share-code">{i18n.t('scenarioCatalog.shareCode')}</label>
-			<input id="scenario-share-code" bind:value={shareCode} />
-			<button type="submit" disabled={pending || !persistenceReady}
-				>{i18n.t('scenarioCatalog.importCode')}</button
-			>
-		</form>
-
-		<div aria-live="polite">{announcement}</div>
-		{#if confirmation}
-			<div class="confirmation" role="alertdialog" aria-label={confirmation.message}>
-				<p>{confirmation.message}</p>
-				<button
-					bind:this={confirmButton}
-					type="button"
-					disabled={pending}
-					onclick={() => void confirmReplacement()}
-				>
-					{i18n.t('scenarioCatalog.confirmReplacement')}
-				</button>
-				<button type="button" onclick={() => (confirmation = null)}>
-					{i18n.t('scenarioCatalog.cancel')}
-				</button>
-			</div>
-		{/if}
+					{/if}
+					<button
+						type="button"
+						disabled={pending}
+						aria-label={i18n.t('scenarioCatalog.copyCode', { title: card.title })}
+						onclick={() => void copyCode(card)}
+					>
+						{i18n.t('scenarioCatalog.copyCode', { title: card.title })}
+					</button>
+				</div>
+			</article>
+		{/each}
 	</div>
+
+	<form
+		onsubmit={(event) => {
+			event.preventDefault();
+			void importCode();
+		}}
+	>
+		<label for="scenario-share-code">{i18n.t('scenarioCatalog.shareCode')}</label>
+		<input id="scenario-share-code" bind:value={shareCode} />
+		<button type="submit" disabled={pending || !persistenceReady}
+			>{i18n.t('scenarioCatalog.importCode')}</button
+		>
+	</form>
+
+	<div aria-live="polite">{announcement}</div>
+	{#if confirmation}
+		<div class="confirmation" role="alertdialog" aria-label={confirmation.message}>
+			<p>{confirmation.message}</p>
+			<button
+				bind:this={confirmButton}
+				type="button"
+				disabled={pending}
+				onclick={() => void confirmReplacement()}
+			>
+				{i18n.t('scenarioCatalog.confirmReplacement')}
+			</button>
+			<button type="button" onclick={() => (confirmation = null)}>
+				{i18n.t('scenarioCatalog.cancel')}
+			</button>
+		</div>
+	{/if}
 </div>
 
 <style>
-	.catalog-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 80;
-		display: grid;
-		place-items: center;
-		background: rgb(20 16 10 / 70%);
-		padding: 1rem;
-	}
 	.catalog {
-		width: min(70rem, 100%);
-		max-height: 92vh;
-		overflow: auto;
 		padding: 1rem;
+		color: var(--ink-700);
 	}
-	header,
 	.actions,
 	form {
 		display: flex;
 		gap: 0.6rem;
 		align-items: center;
-	}
-	header {
-		justify-content: space-between;
 	}
 	.cards {
 		display: grid;

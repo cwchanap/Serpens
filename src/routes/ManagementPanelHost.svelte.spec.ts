@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -6,21 +7,28 @@ import {
 	withRecurringRoutes
 } from '$lib/game/interCityLogistics.testUtils';
 import { decisionContextCashPressure } from '$lib/game/decisionContext';
+import { INDUSTRIAL_BUILDING_TYPES } from '$lib/game/industry';
 import { getStaffXpForLevel } from '$lib/game/staffLeveling';
 import { buildDailyResultView } from '$lib/game/reports';
 import { simulateDay } from '$lib/game/simulateDay';
 import { createNewGame } from '$lib/game/state';
-import type { DecisionItem, GameState, ProductId, RecurringRoute } from '$lib/game/types';
+import type {
+	DecisionItem,
+	GameState,
+	IndustrialBuildingTypeId,
+	RecurringRoute
+} from '$lib/game/types';
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
 import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
 import { createI18n, type I18nBundle } from '$lib/i18n';
-import type { ManagementPanelId } from '$lib/game/keyboardShortcuts';
 import { createRoutePreviewGame } from './routePreviewGame';
 import {
 	createManagementUi,
 	type ManagementUi,
 	type ManagementUiCommands
 } from './managementUi.svelte';
+import { createSupplyPlannerUi, type SupplyPlannerUi } from './supplyPlannerUi.svelte';
+import type { SupplyPlannerHandoffHost } from './supplyPlannerRoute';
 import { createMutationAvailability, type MutationAvailability } from './gameRouteController';
 import ManagementPanelHost from './ManagementPanelHost.svelte';
 import ManagementPanelHostHarness from './ManagementPanelHostHarness.svelte';
@@ -34,8 +42,22 @@ vi.mock('$lib/components/game/logisticsPanel', async (importOriginal) => {
 	return { ...original, buildLogisticsPanelView: vi.fn(original.buildLogisticsPanelView) };
 });
 
+type OpenAt =
+	| 'goals'
+	| 'events'
+	| 'stores'
+	| 'rules'
+	| 'staff'
+	| 'daily'
+	| 'reports'
+	| 'finance'
+	| 'chains'
+	| 'routes'
+	| 'advisor';
+
 interface HostProps {
 	ui: ManagementUi;
+	planner: SupplyPlannerUi;
 	game: GameState | null;
 	fallback: GameState;
 	mode: 'sandbox' | 'scenario';
@@ -43,8 +65,6 @@ interface HostProps {
 	availability: MutationAvailability;
 	disabledReason: string | null;
 	commands: ManagementUiCommands;
-	plannerProductIds: readonly ProductId[];
-	onPlanProduct: (productId: ProductId) => void;
 	onRouteRemoved: (routeId: string) => void;
 }
 
@@ -161,28 +181,99 @@ function mutationAvailability(overrides: Partial<MutationAvailability> = {}): Mu
 	};
 }
 
-function hostProps(
-	overrides: Partial<HostProps> & { openAt?: ManagementPanelId | null } = {}
-): HostProps {
-	const game = compositionGame();
+function openAtEntry(ui: ManagementUi, openAt: OpenAt): void {
+	switch (openAt) {
+		case 'goals':
+			ui.openDestination('goals');
+			break;
+		case 'events':
+			ui.openDestination('events');
+			break;
+		case 'rules':
+			ui.openDestination('stores', 'rules');
+			break;
+		case 'stores':
+			ui.openDestination('stores', 'stores');
+			break;
+		case 'staff':
+			ui.openDestination('staff', 'staff');
+			break;
+		case 'daily':
+			ui.openDestination('money', 'daily');
+			break;
+		case 'reports':
+			ui.openDestination('money', 'reports');
+			break;
+		case 'finance':
+			ui.openDestination('money', 'finance');
+			break;
+		case 'chains':
+			ui.openDestination('supply', 'chains');
+			break;
+		case 'routes':
+			ui.openDestination('supply', 'routes');
+			break;
+		case 'advisor':
+			ui.openDestination('supply', 'advisor');
+			break;
+	}
+}
+
+type HostPropsOverrides = Partial<HostProps> & {
+	openAt?: OpenAt | null;
+	plannerHost?: Partial<SupplyPlannerHandoffHost>;
+	plannerBuildingTypeIds?: IndustrialBuildingTypeId[];
+};
+
+function hostProps(overrides: HostPropsOverrides = {}): HostProps {
+	const game = overrides.game !== undefined ? overrides.game : compositionGame();
 	const i18n = createI18n('en');
-	const ui = createManagementUi({ getI18n: () => i18n, onOpen: vi.fn() });
-	const { openAt = 'dashboard', ...rest } = overrides;
-	if (openAt) ui.open(openAt);
-	return {
+	const availability = overrides.availability ?? mutationAvailability();
+	const mode = overrides.mode ?? 'sandbox';
+	const ui = createManagementUi({
+		getOpenContext: () => ({ hasGame: game !== null, mode }),
+		onOpen: vi.fn()
+	});
+	const planner = createSupplyPlannerUi({
+		getGame: () => game,
+		getRetailCityId: () => 'harbor-city',
+		getAllowedProductIds: () => ['bottled-water', 'snacks'],
+		getAllowedIndustryBuildingTypeIds: () =>
+			overrides.plannerBuildingTypeIds ?? ['water-pump', 'warehouse'],
+		getAllowedIndustrialPlacements: () => null,
+		getAvailability: () => availability,
+		createHost: (): SupplyPlannerHandoffHost => ({
+			getGame: () => game,
+			closeOverlays: vi.fn(),
+			switchToSupplyCity: async () => false,
+			armIndustryPlacement: vi.fn(),
+			selectIndustryTile: vi.fn(),
+			openLogistics: vi.fn(),
+			openStores: vi.fn(),
+			enterRailBuildMode: vi.fn(),
+			canBuildRail: true,
+			canManageLogistics: true,
+			canSetRetailSupplySource: true,
+			...overrides.plannerHost
+		}),
+		isAdvisorTabActive: () => ui.isAdvisorTabActive(),
+		onOpenAdvisor: () => ui.openDestination('supply', 'advisor')
+	});
+	const { openAt = 'daily', fallback, disabledReason, commands, onRouteRemoved } = overrides;
+	const props: HostProps = {
 		ui,
+		planner,
 		game,
-		fallback: createRoutePreviewGame(),
-		mode: 'sandbox',
+		fallback: fallback ?? createRoutePreviewGame(),
+		mode,
 		i18n,
-		availability: mutationAvailability(),
-		disabledReason: 'Unavailable in this challenge.',
-		commands: managementCommands(),
-		plannerProductIds: [],
-		onPlanProduct: vi.fn(),
-		onRouteRemoved: vi.fn(),
-		...rest
+		availability,
+		disabledReason: disabledReason ?? 'Unavailable in this challenge.',
+		commands: commands ?? managementCommands(),
+		onRouteRemoved: onRouteRemoved ?? vi.fn()
 	};
+	if (openAt) openAtEntry(ui, openAt);
+	return props;
 }
 
 async function clickRouteRemoveButton(routeId: string): Promise<void> {
@@ -217,20 +308,17 @@ function deferredRemoval(): {
 }
 
 describe('ManagementPanelHost', () => {
-	it('changes the report chart window from the tower header', async () => {
+	it('changes the report chart window from the reports tab', async () => {
 		let game = compositionGame();
 		for (let day = 0; day < 20; day++) game = simulateDay(game);
 		render(ManagementPanelHost, hostProps({ openAt: 'reports', game }));
-		await expect.element(page.getByText('Days 18–31', { exact: true })).toBeVisible();
 		const trend = page.getByTestId('revenue-trend');
 		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(14);
 		const week = page.getByRole('button', { name: '7d', exact: true });
-		expect(week.element().closest('.tower-header')).not.toBeNull();
+		expect(week.element().closest('.reports-tab')).not.toBeNull();
 		await week.click();
-		await expect.element(page.getByText('Days 25–31', { exact: true })).toBeVisible();
 		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(7);
 		await page.getByRole('button', { name: '30d', exact: true }).click();
-		await expect.element(page.getByText('Days 12–31', { exact: true })).toBeVisible();
 		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(20);
 	});
 
@@ -244,109 +332,107 @@ describe('ManagementPanelHost', () => {
 		await sevenDay.click();
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'true');
 
-		// A rendered Dashboard swap keeps the mounted host — and its reportDays.
-		props.ui.open('dashboard');
-		await expect.element(page.getByRole('dialog', { name: 'Dashboard' })).toBeVisible();
-		props.ui.open('reports');
-		await expect.element(page.getByRole('dialog', { name: 'Reports' })).toBeVisible();
+		// A tab swap within the same Money drawer keeps the mounted host — and its reportDays.
+		props.ui.openDestination('money', 'daily');
+		await expect.element(page.getByTestId('daily-result')).toBeVisible();
+		props.ui.openDestination('money', 'reports');
+		await expect
+			.element(page.getByRole('region', { name: props.i18n.t('reportsPanel.title') }))
+			.toBeVisible();
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'true');
 
 		// The user close unmounts the host through the conditional mount;
 		// reopening mounts a fresh host with the default 14-day window.
-		const reportsLabel = props.ui.menu.find((item) => item.id === 'reports')!.label;
 		await page
 			.getByRole('button', {
-				name: props.i18n.t('route.controlTower.closePanel', { panel: reportsLabel })
+				name: props.i18n.t('route.controlTower.closePanel', { panel: 'Money' })
 			})
 			.click();
 		await vi.waitFor(() => expect(rootOutput('host-mounted')).toBe('none'));
-		props.ui.open('reports');
-		await expect.element(page.getByRole('dialog', { name: 'Reports' })).toBeVisible();
+		props.ui.openDestination('money', 'reports');
+		await expect
+			.element(page.getByRole('region', { name: props.i18n.t('reportsPanel.title') }))
+			.toBeVisible();
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'false');
 		await expect
 			.element(page.getByRole('button', { name: '14d', exact: true }))
 			.toHaveAttribute('aria-pressed', 'true');
 	});
 
-	it('switches tower panels without closing and leaves the active tab alone', async () => {
-		expect.assertions(3);
-		const props = hostProps({ openAt: 'dashboard' });
+	it('switches drawer tabs without closing on the active tab', async () => {
+		expect.assertions(4);
+		const props = hostProps({ openAt: 'daily' });
 		render(ManagementPanelHost, props);
 
 		const tabs = page.getByRole('navigation');
-		await tabs.getByRole('button', { name: 'Dashboard', exact: true }).click();
-		expect(props.ui.activePanelId).toBe('dashboard');
+		await tabs.getByRole('button', { name: 'Daily', exact: true }).click();
+		expect(props.ui.activeDestination).toBe('money');
+		expect(props.ui.activeTab).toBe('daily');
 		await tabs.getByRole('button', { name: 'Reports', exact: true }).click();
-		expect(props.ui.activePanelId).toBe('reports');
-		await expect.element(page.getByRole('dialog', { name: 'Reports' })).toBeVisible();
+		expect(props.ui.activeTab).toBe('reports');
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 	});
 
 	it('keeps focus inside the dialog when a card action swaps the keyed panel', async () => {
 		expect.assertions(3);
-		const props = hostProps({ openAt: 'dashboard' });
+		const props = hostProps({ openAt: 'daily' });
 		render(ManagementPanelHost, props);
 
 		await page
 			.getByTestId('daily-result')
 			.getByRole('button', { name: 'Reports', exact: true })
 			.click();
-		expect(props.ui.activePanelId).toBe('reports');
+		expect(props.ui.activeTab).toBe('reports');
 
-		const dialog = page.getByRole('dialog', { name: 'Reports' });
+		const dialog = page.getByRole('dialog', { name: 'Money' });
 		await vi.waitFor(() => {
-			expect(document.activeElement?.getAttribute('data-panel-id')).toBe('reports');
+			expect(document.activeElement?.getAttribute('data-tab-id')).toBe('reports');
 		});
 		expect(dialog.element().contains(document.activeElement)).toBe(true);
 	});
 
 	it('routes the daily result Reports and Finance actions through the owner', async () => {
 		expect.assertions(2);
-		const props = hostProps({ openAt: 'dashboard' });
+		const props = hostProps({ openAt: 'daily' });
 		render(ManagementPanelHost, props);
 		const card = page.getByTestId('daily-result');
 
 		await card.getByRole('button', { name: 'Reports', exact: true }).click();
-		expect(props.ui.activePanelId).toBe('reports');
-		props.ui.open('dashboard');
-		await card.getByRole('button', { name: 'Finance', exact: true }).click();
-		expect(props.ui.activePanelId).toBe('finance');
+		expect(props.ui.activeTab).toBe('reports');
+		props.ui.openDestination('money', 'daily');
+		await page
+			.getByTestId('daily-result')
+			.getByRole('button', { name: 'Finance', exact: true })
+			.click();
+		expect(props.ui.activeTab).toBe('finance');
 	});
 
 	it('renders no fabricated cash in the dashboard card before a company exists', async () => {
 		expect.assertions(1);
-		render(ManagementPanelHost, hostProps({ openAt: 'dashboard', game: null }));
+		render(ManagementPanelHost, hostProps({ openAt: 'daily', game: null }));
 
 		expect(page.getByTestId('daily-result-current-cash').elements()).toHaveLength(0);
 	});
 
-	it('renders the dashboard dialog shell with its label, day, and cash', async () => {
-		expect.assertions(4);
-		const props = hostProps({ openAt: 'dashboard' });
+	it('renders the money drawer shell with its title and tabs', async () => {
+		expect.assertions(5);
+		const props = hostProps({ openAt: 'daily' });
 		render(ManagementPanelHost, props);
 
-		await expect.element(page.getByRole('dialog', { name: 'Dashboard' })).toBeVisible();
-		await expect.element(page.getByRole('heading', { level: 2, name: 'Dashboard' })).toBeVisible();
-		const status = page.getByRole('group', {
-			name: props.i18n.t('route.controlTower.panelStatus', { panel: 'Dashboard' })
-		});
+		const moneyDialog = page.getByRole('dialog', { name: 'Money' });
+		await expect.element(moneyDialog).toBeVisible();
+		expect(moneyDialog.element().getAttribute('data-variant')).toBe('wide');
+		await expect.element(page.getByRole('heading', { level: 2, name: 'Money' })).toBeVisible();
 		await expect
-			.element(
-				status.getByText(
-					props.i18n.t('topBar.day', {
-						day: props.i18n.format.integer(props.game!.day)
-					})
-				)
-			)
-			.toBeVisible();
-		await expect
-			.element(status.getByText(props.i18n.format.currency(props.game!.cash)))
-			.toBeVisible();
+			.element(page.getByRole('button', { name: 'Daily', exact: true }))
+			.toHaveAttribute('aria-pressed', 'true');
+		await expect.element(page.getByTestId('daily-result')).toBeVisible();
 	});
 
 	it('renders the daily result card above the scorecard from the host-derived view', async () => {
 		expect.assertions(5);
 		const game = simulateDay(compositionGame());
-		const props = hostProps({ openAt: 'dashboard', game });
+		const props = hostProps({ openAt: 'daily', game });
 		render(ManagementPanelHost, props);
 
 		const view = buildDailyResultView(game.reports)!;
@@ -373,7 +459,7 @@ describe('ManagementPanelHost', () => {
 	it('shows the labeled current cash from game state, not the report cashAfter', async () => {
 		expect.assertions(3);
 		const game = { ...simulateDay(compositionGame()), cash: 999_987 };
-		const props = hostProps({ openAt: 'dashboard', game });
+		const props = hostProps({ openAt: 'daily', game });
 		render(ManagementPanelHost, props);
 
 		const cashAfter = buildDailyResultView(game.reports)!.latest.cashAfter;
@@ -386,7 +472,7 @@ describe('ManagementPanelHost', () => {
 		);
 	});
 
-	it('treats a backdrop dismissal as the user close, keeping the finance focus', async () => {
+	it('treats the shell close as the user close, keeping the finance focus', async () => {
 		expect.assertions(5);
 		const preset: RecurringRouteInput = {
 			originCityId: 'industry-city',
@@ -398,19 +484,18 @@ describe('ManagementPanelHost', () => {
 			transportCostPerUnit: 2,
 			priority: 0
 		};
-		const props = hostProps({ openAt: 'logistics' });
+		const props = hostProps({ openAt: 'routes' });
 		props.ui.focusFinance('loan-1');
 		props.ui.openLogistics('route-1', preset);
 		render(ManagementPanelHost, props);
 
-		const backdropDismissButton = await page
+		await page
 			.getByRole('button', {
-				name: props.i18n.t('route.controlTower.dismiss', { panel: 'Logistics' })
+				name: props.i18n.t('route.controlTower.closePanel', { panel: 'Supply' })
 			})
-			.element();
-		backdropDismissButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			.click();
 
-		expect(props.ui.activePanelId).toBeNull();
+		expect(props.ui.activeDestination).toBeNull();
 		// Anchor: the user close clears the logistics handoff...
 		expect(props.ui.focusedLogisticsRouteId).toBeNull();
 		expect(props.ui.logisticsRoutePreset).toBeNull();
@@ -464,7 +549,7 @@ describe('ManagementPanelHost', () => {
 
 	it('renders the decision queue and active modifiers in the decisions panel', async () => {
 		expect.assertions(2);
-		const props = hostProps({ openAt: 'decisions' });
+		const props = hostProps({ openAt: 'events' });
 		render(ManagementPanelHost, props);
 
 		await expect
@@ -476,15 +561,19 @@ describe('ManagementPanelHost', () => {
 	});
 
 	it('preserves the focused finance loan and renders finance when metrics exist', async () => {
-		expect.assertions(2);
+		expect.assertions(3);
 		const game = compositionGame();
 		const focusedFinanceLoanId = game.finance.loans[0]!.id;
 		const props = hostProps({ openAt: 'finance', game });
 		props.ui.focusFinance(focusedFinanceLoanId);
 		render(ManagementPanelHost, props);
 
-		const dialog = await page.getByRole('dialog', { name: 'Finance' }).element();
-		expect(dialog.getAttribute('data-focused-finance-loan')).toBe(focusedFinanceLoanId);
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		expect(
+			document
+				.querySelector('[data-focused-finance-loan]')
+				?.getAttribute('data-focused-finance-loan')
+		).toBe(focusedFinanceLoanId);
 		await expect
 			.element(
 				page
@@ -497,7 +586,7 @@ describe('ManagementPanelHost', () => {
 	it('maps policy mutation availability to the policy control', async () => {
 		expect.assertions(1);
 		const props = hostProps({
-			openAt: 'policies',
+			openAt: 'rules',
 			availability: mutationAvailability({ updatePolicy: false })
 		});
 		render(ManagementPanelHost, props);
@@ -508,7 +597,7 @@ describe('ManagementPanelHost', () => {
 	it('keeps company policy editable while scoped policy controls are unavailable', async () => {
 		expect.assertions(3);
 		const props = hostProps({
-			openAt: 'policies',
+			openAt: 'rules',
 			availability: mutationAvailability({ scopedPolicy: false })
 		});
 		render(ManagementPanelHost, props);
@@ -586,7 +675,7 @@ describe('ManagementPanelHost', () => {
 	it('maps decision mutation availability to decision actions', async () => {
 		expect.assertions(1);
 		const props = hostProps({
-			openAt: 'decisions',
+			openAt: 'events',
 			availability: mutationAvailability({ resolveDecision: false })
 		});
 		render(ManagementPanelHost, props);
@@ -596,7 +685,7 @@ describe('ManagementPanelHost', () => {
 
 	it('renders the logistics operations branch with explicit callbacks', async () => {
 		expect.assertions(4);
-		const props = hostProps({ openAt: 'logistics' });
+		const props = hostProps({ openAt: 'routes' });
 		render(ManagementPanelHost, props);
 
 		await expect
@@ -621,7 +710,7 @@ describe('ManagementPanelHost', () => {
 
 	it('forwards a planner route preset to the existing form without creating a route', async () => {
 		const game = createTwoIndustryCityGame();
-		const props = hostProps({ openAt: 'logistics', game });
+		const props = hostProps({ openAt: 'routes', game });
 		props.ui.openLogistics(null, {
 			originCityId: 'breadbasket-basin',
 			destinationCityId: 'industry-city',
@@ -640,7 +729,7 @@ describe('ManagementPanelHost', () => {
 
 	it('waits for a committed deferred removal before clearing the matching selection and focus', async () => {
 		const game = routesGame();
-		const props = hostProps({ openAt: 'logistics', game });
+		const props = hostProps({ openAt: 'routes', game });
 		const { remove, settle } = deferredRemoval();
 		props.commands.removeRecurringRoute = remove;
 		props.ui.openLogistics('route-1');
@@ -667,7 +756,7 @@ describe('ManagementPanelHost', () => {
 
 	it('keeps an unrelated selection and a focus moved while the removal is pending', async () => {
 		const game = routesGame();
-		const props = hostProps({ openAt: 'logistics', game });
+		const props = hostProps({ openAt: 'routes', game });
 		const { remove, settle } = deferredRemoval();
 		props.commands.removeRecurringRoute = remove;
 		props.ui.openLogistics('route-1');
@@ -695,7 +784,7 @@ describe('ManagementPanelHost', () => {
 	it('clears nothing when a deferred removal settles unavailable or rejected', async () => {
 		const game = routesGame();
 
-		const unavailable = hostProps({ openAt: 'logistics', game });
+		const unavailable = hostProps({ openAt: 'routes', game });
 		const unavailableRemoval = deferredRemoval();
 		unavailable.commands.removeRecurringRoute = unavailableRemoval.remove;
 		unavailable.ui.openLogistics('route-1');
@@ -713,7 +802,7 @@ describe('ManagementPanelHost', () => {
 		expect(rootOutput('root-removal-notifications')).toBe('0');
 		await unavailableView.unmount();
 
-		const rejected = hostProps({ openAt: 'logistics', game });
+		const rejected = hostProps({ openAt: 'routes', game });
 		const rejectedRemoval = deferredRemoval();
 		rejected.commands.removeRecurringRoute = rejectedRemoval.remove;
 		rejected.ui.openLogistics('route-1');
@@ -733,7 +822,7 @@ describe('ManagementPanelHost', () => {
 
 	it('preflights a removal away when no live game exists', async () => {
 		const game = routesGame();
-		const props = hostProps({ openAt: 'logistics', game: null, fallback: game });
+		const props = hostProps({ openAt: 'routes', game: null, fallback: game });
 		props.ui.openLogistics('route-1');
 		renderHarness({ ...props, initialSelectedRouteId: 'route-1' });
 
@@ -758,7 +847,7 @@ describe('ManagementPanelHost', () => {
 
 	it('renders the product chains panel branch', async () => {
 		expect.assertions(1);
-		const props = hostProps({ openAt: 'productChains' });
+		const props = hostProps({ openAt: 'chains' });
 		render(ManagementPanelHost, props);
 
 		await expect
@@ -773,36 +862,117 @@ describe('ManagementPanelHost', () => {
 		vi.mocked(getFinanceMetrics).mockClear();
 		vi.mocked(buildLogisticsPanelView).mockClear();
 
-		const props = hostProps({ openAt: 'dashboard' });
+		const props = hostProps({ openAt: 'daily' });
 		render(ManagementPanelHost, props);
-		await expect.element(page.getByRole('dialog', { name: 'Dashboard' })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 		expect(getFinanceMetrics).not.toHaveBeenCalled();
 		expect(buildLogisticsPanelView).not.toHaveBeenCalled();
 
-		props.ui.open('finance');
-		await expect.element(page.getByRole('dialog', { name: 'Finance' })).toBeVisible();
+		props.ui.openDestination('money', 'finance');
+		await expect
+			.element(page.getByRole('region', { name: props.i18n.t('financePanel.title') }))
+			.toBeVisible();
 		expect(getFinanceMetrics).toHaveBeenCalled();
 
-		props.ui.open('logistics');
-		await expect.element(page.getByRole('dialog', { name: 'Logistics' })).toBeVisible();
+		props.ui.openDestination('supply', 'routes');
+		await expect.element(page.getByRole('dialog', { name: 'Supply' })).toBeVisible();
 		expect(buildLogisticsPanelView).toHaveBeenCalled();
 	});
 
-	it('renders the sandbox progression ladder only for a live sandbox game', async () => {
+	it('renders every moved destination in the wide shell variant', async () => {
+		for (const openAt of [
+			'goals',
+			'events',
+			'stores',
+			'rules',
+			'staff',
+			'daily',
+			'reports',
+			'finance',
+			'chains',
+			'routes',
+			'advisor'
+		] as const) {
+			const view = render(ManagementPanelHost, hostProps({ openAt }));
+			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('wide');
+			await view.unmount();
+		}
+	});
+
+	it('opens the Advisor tab and forwards category, horizon and action through the real owner', async () => {
+		const handoffs: string[] = [];
+		const props = hostProps({
+			openAt: 'advisor',
+			plannerBuildingTypeIds: Object.keys(INDUSTRIAL_BUILDING_TYPES) as IndustrialBuildingTypeId[],
+			plannerHost: {
+				closeOverlays: () => handoffs.push('closeOverlays'),
+				switchToSupplyCity: async (cityId) => {
+					handoffs.push(`switch:${cityId}`);
+					return true;
+				},
+				armIndustryPlacement: (buildingTypeId) => handoffs.push(`arm:${buildingTypeId}`),
+				selectIndustryTile: (tileId) => handoffs.push(`inspect:${tileId}`),
+				openLogistics: (routeId, preset) =>
+					handoffs.push(routeId === null && preset ? 'logistics:preset' : `logistics:${routeId}`),
+				openStores: (cityId) => handoffs.push(`stores:${cityId}`),
+				enterRailBuildMode: (mode) => handoffs.push(`rail:${mode.originBuildingId}`)
+			}
+		});
+		render(ManagementPanelHost, props);
+		const advisor = page.getByRole('region', { name: props.i18n.t('supplyAdvisor.dialog') });
+		await expect.element(advisor).toBeVisible();
+
+		const category = advisor.getByRole('combobox', {
+			name: props.i18n.t('supplyAdvisor.category')
+		});
+		await expect.element(category).toHaveValue('bottled-water');
+		await category.selectOptions(['snacks']);
+		expect(props.planner.context.productId).toBe('snacks');
+		await advisor
+			.getByRole('button', {
+				name: props.i18n.t('supplyAdvisor.horizonDays', { days: 7 }),
+				exact: true
+			})
+			.click();
+		expect(props.planner.context.horizonDays).toBe(7);
+
+		const result = props.planner.result;
+		if (result?.status !== 'ready') throw new Error('expected a ready advisor plan');
+		const action = result.plan.recommendation.action;
+		const actionButton = document.querySelector<HTMLButtonElement>('.build-next');
+		expect(actionButton?.disabled).toBe(false);
+		actionButton!.click();
+		await vi.waitFor(() => expect(handoffs[0]).toBe('closeOverlays'));
+		if (action.kind === 'build-producer') {
+			expect(handoffs).toEqual([
+				'closeOverlays',
+				`switch:${result.plan.snapshot.supplyCityId}`,
+				`arm:${action.buildingTypeId}`
+			]);
+		} else if (action.kind === 'create-route') {
+			expect(handoffs).toEqual(['closeOverlays', 'logistics:preset']);
+		} else if (action.kind === 'change-supply-source') {
+			expect(handoffs).toEqual(['closeOverlays', `stores:${action.retailCityId}`]);
+		} else {
+			throw new Error(`unexpected advisor action in fixture: ${action.kind}`);
+		}
+	});
+
+	it('renders the sandbox progression ladder in Goals for a live sandbox game only', async () => {
 		expect.assertions(3);
-		const sandboxView = render(ManagementPanelHost, hostProps({ openAt: 'dashboard' }));
+		const sandboxView = render(ManagementPanelHost, hostProps({ openAt: 'goals' }));
 		await expect.element(page.getByRole('heading', { name: 'Company progression' })).toBeVisible();
 		await sandboxView.unmount();
 
-		// Scenario mode passes a live game too — the ladder must stay hidden.
+		// Scenario mode resolves Goals to daily, which has no company steps.
 		const scenarioView = render(
 			ManagementPanelHost,
-			hostProps({ openAt: 'dashboard', mode: 'scenario' })
+			hostProps({ openAt: 'goals', mode: 'scenario' })
 		);
 		await expect.element(page.getByText('Company progression')).not.toBeInTheDocument();
 		await scenarioView.unmount();
 
-		render(ManagementPanelHost, hostProps({ openAt: 'dashboard', game: null }));
+		render(ManagementPanelHost, hostProps({ openAt: 'goals', game: null }));
 		await expect.element(page.getByText('Company progression')).not.toBeInTheDocument();
 	});
 });

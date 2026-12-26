@@ -19,7 +19,6 @@
 		onLoadSlot: (slotId: string) => void | Promise<void>;
 		onDeleteSlot: (slotId: string) => void | Promise<void>;
 		onNewGame: () => void;
-		onClose: () => void;
 	}
 
 	let {
@@ -35,8 +34,7 @@
 		onSaveSlot,
 		onLoadSlot,
 		onDeleteSlot,
-		onNewGame,
-		onClose
+		onNewGame
 	}: Props = $props();
 
 	let slotName = $state('');
@@ -93,173 +91,124 @@
 	}
 </script>
 
-<div class="save-backdrop">
-	<button
-		type="button"
-		class="save-backdrop-button"
-		aria-label={i18n.t('savePanel.dismiss')}
-		onclick={onClose}
-	></button>
-
-	<div
-		class="save-panel paper"
-		role="dialog"
-		aria-modal="true"
-		aria-label={i18n.t('savePanel.dialog')}
-	>
-		<header>
-			<div>
-				<p class="eyebrow">{i18n.t('savePanel.eyebrow')}</p>
-				<h2>{i18n.t('savePanel.title')}</h2>
-			</div>
-			<button type="button" class="close" aria-label={i18n.t('savePanel.close')} onclick={onClose}>
-				{i18n.t('savePanel.close')}
-			</button>
-		</header>
-
-		<section class="auto-save" aria-label={i18n.t('savePanel.autoSection')}>
-			<div>
-				<h3>
-					{i18n.t('savePanel.autoSave')}
-					<span class="auto-chip">{i18n.t('savePanel.autoChip')}</span>
-				</h3>
-				{#if autoSave}
-					<p>{formatSlotDetails(autoSave)}</p>
-				{:else}
-					<p>{i18n.t('savePanel.noAutoSave')}</p>
-				{/if}
-			</div>
-			<button type="button" disabled={!autoSave} onclick={() => void onResumeAutoSave()}
-				>{i18n.t('savePanel.resume')}</button
-			>
-		</section>
-
-		<section aria-label={i18n.t('savePanel.createSection')}>
-			<h3>{i18n.t('savePanel.newSlot')}</h3>
-			<div class="new-slot">
-				<label>
-					<span>{i18n.t('savePanel.slotName')}</span>
-					<input bind:value={slotName} />
-				</label>
-				<button type="button" disabled={!canSaveNewSlot} onclick={saveNewSlot}
-					>{i18n.t('savePanel.saveSlot')}</button
-				>
-			</div>
-		</section>
-
-		<section aria-label={i18n.t('savePanel.manualSection')}>
-			<h3>{i18n.t('savePanel.manualSlots')}</h3>
-			{#if slots.length > 0}
-				<div class="slots">
-					{#each slots as slot (slot.id)}
-						<article>
-							<span class="slot-seal" aria-hidden="true">{i18n.format.integer(slot.day)}</span>
-							<div>
-								<h4>{slot.name}</h4>
-								<p>{formatManualSlotDetails(slot)}</p>
-							</div>
-							<div class="slot-actions">
-								<button type="button" onclick={() => void onLoadSlot(slot.id)}
-									>{i18n.t('savePanel.load')}</button
-								>
-								<button
-									type="button"
-									disabled={!activeGame}
-									onclick={() => void onSaveSlot(slot.name, slot.id)}
-								>
-									{i18n.t('savePanel.overwrite')}
-								</button>
-								<button type="button" onclick={() => void onDeleteSlot(slot.id)}
-									>{i18n.t('savePanel.delete')}</button
-								>
-							</div>
-						</article>
-					{/each}
-				</div>
+<div class="save-panel paper" role="region" aria-label={i18n.t('savePanel.dialog')}>
+	<section class="auto-save" aria-label={i18n.t('savePanel.autoSection')}>
+		<div>
+			<h3>
+				{i18n.t('savePanel.autoSave')}
+				<span class="auto-chip">{i18n.t('savePanel.autoChip')}</span>
+			</h3>
+			{#if autoSave}
+				<p>{formatSlotDetails(autoSave)}</p>
 			{:else}
-				<p class="empty">{i18n.t('savePanel.noManualSlots')}</p>
+				<p>{i18n.t('savePanel.noAutoSave')}</p>
 			{/if}
-		</section>
+		</div>
+		<button type="button" disabled={!autoSave} onclick={() => void onResumeAutoSave()}
+			>{i18n.t('savePanel.resume')}</button
+		>
+	</section>
 
-		<section class="new-game" aria-label={i18n.t('savePanel.newGameSection')}>
-			<h3>{i18n.t('savePanel.newGameSection')}</h3>
-			<p class="new-game-hint">{i18n.t('savePanel.newGameHint')}</p>
-			<div class="new-game-actions">
+	<section aria-label={i18n.t('savePanel.createSection')}>
+		<h3>{i18n.t('savePanel.newSlot')}</h3>
+		<div class="new-slot">
+			<label>
+				<span>{i18n.t('savePanel.slotName')}</span>
+				<input bind:value={slotName} />
+			</label>
+			<button type="button" disabled={!canSaveNewSlot} onclick={saveNewSlot}
+				>{i18n.t('savePanel.saveSlot')}</button
+			>
+		</div>
+	</section>
+
+	<section aria-label={i18n.t('savePanel.manualSection')}>
+		<h3>{i18n.t('savePanel.manualSlots')}</h3>
+		{#if slots.length > 0}
+			<div class="slots">
+				{#each slots as slot (slot.id)}
+					<article>
+						<span class="slot-seal" aria-hidden="true">{i18n.format.integer(slot.day)}</span>
+						<div>
+							<h4>{slot.name}</h4>
+							<p>{formatManualSlotDetails(slot)}</p>
+						</div>
+						<div class="slot-actions">
+							<button type="button" onclick={() => void onLoadSlot(slot.id)}
+								>{i18n.t('savePanel.load')}</button
+							>
+							<button
+								type="button"
+								disabled={!activeGame}
+								onclick={() => void onSaveSlot(slot.name, slot.id)}
+							>
+								{i18n.t('savePanel.overwrite')}
+							</button>
+							<button type="button" onclick={() => void onDeleteSlot(slot.id)}
+								>{i18n.t('savePanel.delete')}</button
+							>
+						</div>
+					</article>
+				{/each}
+			</div>
+		{:else}
+			<p class="empty">{i18n.t('savePanel.noManualSlots')}</p>
+		{/if}
+	</section>
+
+	<section class="new-game" aria-label={i18n.t('savePanel.newGameSection')}>
+		<h3>{i18n.t('savePanel.newGameSection')}</h3>
+		<p class="new-game-hint">{i18n.t('savePanel.newGameHint')}</p>
+		<div class="new-game-actions">
+			<button
+				type="button"
+				disabled={!canStartNewSandboxGame}
+				onclick={() => (confirmingNewGame = true)}>{i18n.t('savePanel.newGame')}</button
+			>
+			{#if confirmingNewGame}
 				<button
 					type="button"
 					disabled={!canStartNewSandboxGame}
-					onclick={() => (confirmingNewGame = true)}>{i18n.t('savePanel.newGame')}</button
+					onclick={() => {
+						confirmingNewGame = false;
+						onNewGame();
+					}}
 				>
-				{#if confirmingNewGame}
-					<button
-						type="button"
-						disabled={!canStartNewSandboxGame}
-						onclick={() => {
-							confirmingNewGame = false;
-							onNewGame();
-						}}
-					>
-						{i18n.t('savePanel.confirmNewGame')}
-					</button>
-					<button type="button" onclick={() => (confirmingNewGame = false)}
-						>{i18n.t('savePanel.cancelNewGame')}</button
-					>
-				{/if}
-			</div>
-		</section>
+					{i18n.t('savePanel.confirmNewGame')}
+				</button>
+				<button type="button" onclick={() => (confirmingNewGame = false)}
+					>{i18n.t('savePanel.cancelNewGame')}</button
+				>
+			{/if}
+		</div>
+	</section>
 
-		{#if diagnostics.length > 0}
-			<p class="diagnostics" role="alert">
-				{i18n.t(
-					(diagnostics.length === 1
-						? 'savePanel.droppedRecords.one'
-						: 'savePanel.droppedRecords.other') as never,
-					{ count: i18n.format.integer(diagnostics.length) }
-				)}
-			</p>
-		{/if}
-		{#if status}
-			<p class="status" role="status">{status}</p>
-		{/if}
-		{#if error}
-			<p class="error" role="alert">{error}</p>
-		{/if}
-	</div>
+	{#if diagnostics.length > 0}
+		<p class="diagnostics" role="alert">
+			{i18n.t(
+				(diagnostics.length === 1
+					? 'savePanel.droppedRecords.one'
+					: 'savePanel.droppedRecords.other') as never,
+				{ count: i18n.format.integer(diagnostics.length) }
+			)}
+		</p>
+	{/if}
+	{#if status}
+		<p class="status" role="status">{status}</p>
+	{/if}
+	{#if error}
+		<p class="error" role="alert">{error}</p>
+	{/if}
 </div>
 
 <style>
-	.save-backdrop {
-		position: fixed;
-		inset: 0;
-		z-index: 60;
-		display: grid;
-		place-items: center;
-		padding: 1rem;
-		background: rgba(20, 16, 10, 0.74);
-		backdrop-filter: blur(4px);
-	}
-
-	.save-backdrop-button {
-		position: absolute;
-		inset: 0;
-		padding: 0;
-		border: 0;
-		background: transparent;
-	}
-
 	.save-panel {
-		position: relative;
-		z-index: 1;
 		display: grid;
-		width: min(760px, 100%);
-		max-height: calc(100vh - 2rem);
 		gap: 1rem;
-		overflow: auto;
 		padding: 1.1rem 1.25rem;
 		color: var(--ink-700);
 	}
 
-	header,
 	.auto-save,
 	article,
 	.slot-actions,
@@ -268,35 +217,23 @@
 		gap: 0.75rem;
 	}
 
-	header,
 	.auto-save,
 	article {
 		align-items: center;
 		justify-content: space-between;
 	}
 
-	header {
-		padding-bottom: 0.75rem;
-		border-bottom: 1px solid var(--brass-500);
-	}
-
-	h2,
 	h3,
 	h4,
 	p {
 		margin: 0;
 	}
 
-	h2,
 	h3,
 	h4 {
 		font-family: var(--font-display);
 		font-weight: 400;
 		color: var(--ink-700);
-	}
-
-	h2 {
-		font-size: 1.35rem;
 	}
 
 	h3 {
@@ -397,20 +334,10 @@
 		outline: none;
 	}
 
-	.close,
 	.slot-actions button,
 	.auto-save button,
 	.new-slot button {
 		flex: 0 0 auto;
-	}
-
-	.eyebrow {
-		color: var(--brass-700);
-		font-family: var(--font-ui);
-		font-size: 0.7rem;
-		font-weight: 700;
-		letter-spacing: 0.18em;
-		text-transform: uppercase;
 	}
 
 	.auto-chip {
@@ -467,8 +394,7 @@
 		font-family: var(--font-body);
 	}
 
-	@media (max-width: 700px) {
-		header,
+	@container shell (max-width: 700px) {
 		.auto-save,
 		article,
 		.slot-actions,

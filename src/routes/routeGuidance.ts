@@ -1,5 +1,6 @@
 import type { GameAlert } from '$lib/game/alerts';
 import { selectCashRecovery, type CashRecoveryStep } from '$lib/game/cashRecovery';
+import type { GameDestinationId, GameTabId } from '$lib/game/navigation';
 import {
 	isSandboxOpeningWindow,
 	selectOpeningGuidance,
@@ -33,7 +34,7 @@ export type RouteGuidanceAction = OpeningGuidance | CashRecoveryStep;
 
 type GuidanceHandoff =
 	| { kind: 'alert'; alert: GameAlert }
-	| { kind: 'panel'; panelId: 'dashboard' | 'staff' | 'logistics' };
+	| { kind: 'destination'; destination: GameDestinationId; tab: GameTabId | null };
 
 export function resolveGuidanceHandoff(action: RouteGuidanceAction): GuidanceHandoff {
 	switch (action.kind) {
@@ -42,14 +43,15 @@ export function resolveGuidanceHandoff(action: RouteGuidanceAction): GuidanceHan
 		case 'restock':
 		case 'finance':
 			return { kind: 'alert', alert: action.alert };
+		// First-result guidance opens the daily result.
 		case 'first-result':
 		case 'result-evidence':
-			return { kind: 'panel', panelId: 'dashboard' };
+			return { kind: 'destination', destination: 'money', tab: 'daily' };
 		case 'assign-idle-staff':
 		case 'release-idle-staff':
 		case 'review-payroll':
-			return { kind: 'panel', panelId: 'staff' };
+			return { kind: 'destination', destination: 'staff', tab: 'staff' };
 		case 'pause-routes':
-			return { kind: 'panel', panelId: 'logistics' };
+			return { kind: 'destination', destination: 'supply', tab: 'routes' };
 	}
 }

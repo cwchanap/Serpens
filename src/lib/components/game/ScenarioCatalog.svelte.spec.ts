@@ -115,7 +115,7 @@ describe('ScenarioCatalog', () => {
 		const onRestart = vi.fn();
 		renderCatalog({ onStart, onResume, onRestart });
 
-		await expect.element(page.getByRole('dialog', { name: 'Challenge catalog' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Challenge catalog' })).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: 'First Profit' })).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: 'Import Squeeze' })).toBeVisible();
 		await expect.element(page.getByRole('heading', { name: 'Local Lifeline' })).toBeVisible();
@@ -355,12 +355,8 @@ describe('ScenarioCatalog', () => {
 		await expect.element(page.getByRole('heading', { name: 'First Profit' })).toBeVisible();
 	});
 
-	it('closes with Escape and restores focus to the opener', async () => {
-		expect.assertions(2);
-		const opener = document.createElement('button');
-		opener.textContent = 'Open challenges';
-		document.body.append(opener);
-		opener.focus();
+	it('closes with Escape', async () => {
+		expect.assertions(1);
 		const onClose = vi.fn();
 		const { result } = renderCatalog({ cards: [cards[0]!], onClose });
 
@@ -369,8 +365,6 @@ describe('ScenarioCatalog', () => {
 		);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		await result.unmount();
-		expect(document.activeElement).toBe(opener);
-		opener.remove();
 	});
 
 	it('disables Start/Resume/Restart/StartCurrent/Import while persistence is not ready', async () => {

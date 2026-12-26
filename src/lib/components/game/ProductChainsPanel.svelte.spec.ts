@@ -129,8 +129,7 @@ function withImportedProductChainEdge(game: GameState): GameState {
 
 describe('ProductChainsPanel', () => {
 	it('shows assigned warehouse stock in the overview and preserves the full product graph', async () => {
-		const onClose = vi.fn();
-		render(ProductChainsPanel, { game: cityScopedChainGame(), i18n: createI18n('en'), onClose });
+		render(ProductChainsPanel, { game: cityScopedChainGame(), i18n: createI18n('en') });
 		await page.getByTestId('category-stamp-snacks').click();
 		await expect.element(page.getByRole('button', { name: /^Warehouse,/ })).toBeVisible();
 		await expect.element(page.getByText('8 held', { exact: true })).toBeVisible();
@@ -145,8 +144,6 @@ describe('ProductChainsPanel', () => {
 		expect(
 			document.querySelector('[data-node-id="product:snacks"]')?.getAttribute('data-node-kind')
 		).toBe('material');
-		await page.getByRole('button', { name: 'Close Product Chains', exact: true }).click();
-		expect(onClose).toHaveBeenCalledOnce();
 	});
 
 	it('emits the selected product when the Supply Advisor entry is activated', async () => {

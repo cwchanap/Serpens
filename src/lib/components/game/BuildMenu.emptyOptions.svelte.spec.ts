@@ -38,8 +38,7 @@ describe('BuildMenu empty industry options', () => {
 			retailOptions,
 			industryLockedReason: null,
 			onChooseRetail: vi.fn(),
-			onChooseIndustry: vi.fn(),
-			onClose: vi.fn()
+			onChooseIndustry: vi.fn()
 		});
 		await expect.element(page.getByText(/no industrial buildings available/i)).toBeVisible();
 	});

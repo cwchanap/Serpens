@@ -8,102 +8,197 @@ function context(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
 		isInteractiveTarget: false,
 		hasModifier: false,
 		hasBlockingOverlay: false,
-		isMenuOpen: false,
+		openModalDestination: null,
 		activeMapView: 'retail',
 		hasGame: true,
+		mode: 'sandbox',
 		...overrides
 	};
 }
 
 describe('resolveShortcutAction', () => {
-	it('toggles the build menu on "b" and "B"', () => {
-		expect.assertions(2);
+	it('toggles the build menu on "b"/"B" and blocks it on the world map', () => {
+		expect.assertions(3);
 		expect(resolveShortcutAction(context({ key: 'b' }))).toEqual({ type: 'toggle-build' });
 		expect(resolveShortcutAction(context({ key: 'B' }))).toEqual({ type: 'toggle-build' });
-	});
-
-	it('still toggles build while another menu is open', () => {
-		expect.assertions(1);
-		expect(resolveShortcutAction(context({ key: 'b', isMenuOpen: true }))).toEqual({
-			type: 'toggle-build'
-		});
-	});
-
-	it('does not toggle build on the world view', () => {
-		expect.assertions(1);
 		expect(resolveShortcutAction(context({ key: 'b', activeMapView: 'world' }))).toBeNull();
 	});
 
-	it('toggles each management panel by its mnemonic key', () => {
-		expect.assertions(9);
+	it('maps every destination shortcut letter in a founded sandbox game', () => {
+		expect.assertions(10);
 		expect(resolveShortcutAction(context({ key: 'o' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'dashboard'
-		});
-		expect(resolveShortcutAction(context({ key: 'p' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'policies'
-		});
-		expect(resolveShortcutAction(context({ key: 'h' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'staff'
+			type: 'toggle-destination',
+			destination: 'goals',
+			tab: null
 		});
 		expect(resolveShortcutAction(context({ key: 't' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'stores'
+			type: 'toggle-destination',
+			destination: 'stores',
+			tab: 'stores'
 		});
-		expect(resolveShortcutAction(context({ key: 'c' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'decisions'
+		expect(resolveShortcutAction(context({ key: 'p' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'stores',
+			tab: 'rules'
 		});
-		expect(resolveShortcutAction(context({ key: 'r' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'reports'
+		expect(resolveShortcutAction(context({ key: 'h' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'staff',
+			tab: 'staff'
 		});
 		expect(resolveShortcutAction(context({ key: 'g' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'productChains'
-		});
-		expect(resolveShortcutAction(context({ key: 'f' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'finance'
+			type: 'toggle-destination',
+			destination: 'supply',
+			tab: 'chains'
 		});
 		expect(resolveShortcutAction(context({ key: 'l' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'logistics'
+			type: 'toggle-destination',
+			destination: 'supply',
+			tab: 'routes'
+		});
+		expect(resolveShortcutAction(context({ key: 'r' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'reports'
+		});
+		expect(resolveShortcutAction(context({ key: 'f' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'finance'
+		});
+		expect(resolveShortcutAction(context({ key: 'c' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'events',
+			tab: null
+		});
+		expect(resolveShortcutAction(context({ key: 'L' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'supply',
+			tab: 'routes'
 		});
 	});
 
-	it('opens logistics case-insensitively and switches from another soft panel', () => {
+	it('opens daily with O before founding and in a challenge', () => {
 		expect.assertions(2);
-		expect(resolveShortcutAction(context({ key: 'L', isMenuOpen: true }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'logistics'
-		});
-		expect(resolveShortcutAction(context({ key: 'l', isMenuOpen: true }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'logistics'
-		});
-	});
-
-	it('matches panel keys case-insensitively and while another menu is open', () => {
-		expect.assertions(2);
-		expect(resolveShortcutAction(context({ key: 'O' }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'dashboard'
-		});
-		expect(resolveShortcutAction(context({ key: 'r', isMenuOpen: true }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'reports'
-		});
-	});
-
-	it('opens a management panel even before a game exists', () => {
-		expect.assertions(1);
 		expect(resolveShortcutAction(context({ key: 'o', hasGame: false }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'dashboard'
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'daily'
 		});
+		expect(resolveShortcutAction(context({ key: 'o', mode: 'scenario' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'daily'
+		});
+	});
+
+	it('maps every shortcut letter in a challenge as well (O opens daily)', () => {
+		expect.assertions(11);
+		const challenge = (key: string) => context({ key, mode: 'scenario' });
+		expect(resolveShortcutAction(challenge('b'))).toEqual({ type: 'toggle-build' });
+		expect(resolveShortcutAction(challenge('t'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'stores',
+			tab: 'stores'
+		});
+		expect(resolveShortcutAction(challenge('p'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'stores',
+			tab: 'rules'
+		});
+		expect(resolveShortcutAction(challenge('h'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'staff',
+			tab: 'staff'
+		});
+		expect(resolveShortcutAction(challenge('g'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'supply',
+			tab: 'chains'
+		});
+		expect(resolveShortcutAction(challenge('l'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'supply',
+			tab: 'routes'
+		});
+		expect(resolveShortcutAction(challenge('r'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'reports'
+		});
+		expect(resolveShortcutAction(challenge('f'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'finance'
+		});
+		expect(resolveShortcutAction(challenge('o'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'daily'
+		});
+		expect(resolveShortcutAction(challenge('c'))).toEqual({
+			type: 'toggle-destination',
+			destination: 'events',
+			tab: null
+		});
+		expect(resolveShortcutAction(challenge('W'))).toBeNull();
+	});
+
+	it('keeps other letters working while a drawer/tray is open', () => {
+		expect.assertions(3);
+		expect(resolveShortcutAction(context({ key: 'h' }))).toEqual({
+			type: 'toggle-destination',
+			destination: 'staff',
+			tab: 'staff'
+		});
+		expect(resolveShortcutAction(context({ key: '1' }))).toEqual({ type: 'view', view: 'retail' });
+		expect(resolveShortcutAction(context({ key: ' ' }))).toEqual({ type: 'toggle-pause' });
+	});
+
+	it('allows a modal its own letter again but blocks every other letter', () => {
+		expect.assertions(8);
+		expect(
+			resolveShortcutAction(
+				context({ key: 'o', hasBlockingOverlay: true, openModalDestination: 'goals' })
+			)
+		).toEqual({ type: 'toggle-destination', destination: 'goals', tab: null });
+		expect(
+			resolveShortcutAction(
+				context({ key: 'c', hasBlockingOverlay: true, openModalDestination: 'events' })
+			)
+		).toEqual({ type: 'toggle-destination', destination: 'events', tab: null });
+		expect(
+			resolveShortcutAction(
+				context({ key: 'c', hasBlockingOverlay: true, openModalDestination: 'goals' })
+			)
+		).toBeNull();
+		expect(
+			resolveShortcutAction(
+				context({ key: 'o', hasBlockingOverlay: true, openModalDestination: 'events' })
+			)
+		).toBeNull();
+		expect(
+			resolveShortcutAction(
+				context({ key: 'b', hasBlockingOverlay: true, openModalDestination: 'goals' })
+			)
+		).toBeNull();
+		expect(
+			resolveShortcutAction(
+				context({ key: 'o', hasBlockingOverlay: true, openModalDestination: null })
+			)
+		).toBeNull();
+		expect(resolveShortcutAction(context({ key: 'o', hasBlockingOverlay: true }))).toBeNull();
+		// Outside text fields only: typing still owns the key.
+		expect(
+			resolveShortcutAction(
+				context({
+					key: 'o',
+					isTypingTarget: true,
+					hasBlockingOverlay: true,
+					openModalDestination: 'goals'
+				})
+			)
+		).toBeNull();
 	});
 
 	it('toggles pause on Space only when a game exists', () => {
@@ -113,7 +208,6 @@ describe('resolveShortcutAction', () => {
 	});
 
 	it('leaves WASD unclaimed for the active Phaser map', () => {
-		// Route-level shortcuts must not shadow continuous camera movement.
 		expect.assertions(4);
 		expect(resolveShortcutAction(context({ key: 'w' }))).toBeNull();
 		expect(resolveShortcutAction(context({ key: 'a' }))).toBeNull();
@@ -131,21 +225,18 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(context({ key: '3' }))).toEqual({ type: 'view', view: 'world' });
 	});
 
-	it('suppresses view navigation but keeps the time toggle while a soft menu is open', () => {
-		expect.assertions(2);
-		expect(resolveShortcutAction(context({ key: '2', isMenuOpen: true }))).toBeNull();
-		expect(resolveShortcutAction(context({ key: ' ', isMenuOpen: true }))).toEqual({
-			type: 'toggle-pause'
-		});
-	});
-
-	it('ignores every shortcut while typing or when a modal overlay is open', () => {
-		expect.assertions(5);
+	it('ignores shortcuts while typing or when a non-letter modal is open', () => {
+		expect.assertions(6);
 		expect(resolveShortcutAction(context({ key: 'b', isTypingTarget: true }))).toBeNull();
-		expect(resolveShortcutAction(context({ key: 'b', hasBlockingOverlay: true }))).toBeNull();
-		expect(resolveShortcutAction(context({ key: 'o', hasBlockingOverlay: true }))).toBeNull();
+		expect(resolveShortcutAction(context({ key: 'o', isTypingTarget: true }))).toBeNull();
 		expect(resolveShortcutAction(context({ key: 'l', isTypingTarget: true }))).toBeNull();
 		expect(resolveShortcutAction(context({ key: 'L', hasModifier: true }))).toBeNull();
+		expect(
+			resolveShortcutAction(
+				context({ key: 'o', hasBlockingOverlay: true, openModalDestination: null })
+			)
+		).toBeNull();
+		expect(resolveShortcutAction(context({ key: ' ', hasBlockingOverlay: true }))).toBeNull();
 	});
 
 	it('suppresses only activation keys when a focused interactive control owns the keypress', () => {
@@ -153,15 +244,17 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(context({ key: ' ', isInteractiveTarget: true }))).toBeNull();
 		expect(resolveShortcutAction(context({ key: 'Enter', isInteractiveTarget: true }))).toBeNull();
 		expect(resolveShortcutAction(context({ key: 'o', isInteractiveTarget: true }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'dashboard'
+			type: 'toggle-destination',
+			destination: 'goals',
+			tab: null
 		});
 		expect(resolveShortcutAction(context({ key: 'b', isInteractiveTarget: true }))).toEqual({
 			type: 'toggle-build'
 		});
 		expect(resolveShortcutAction(context({ key: 'f', isInteractiveTarget: true }))).toEqual({
-			type: 'toggle-panel',
-			panel: 'finance'
+			type: 'toggle-destination',
+			destination: 'money',
+			tab: 'finance'
 		});
 	});
 
