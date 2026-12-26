@@ -11,12 +11,12 @@ import {
 import {
 	closePanel,
 	dayReadout,
+	disabledReason,
 	openChallengeCatalog,
 	openPanel,
 	pauseButton,
 	pauseSimulation,
 	readDay,
-	readDisabledReason,
 	resumeAutoSave,
 	resumeSimulation,
 	selectSimulationSpeed
@@ -55,7 +55,7 @@ test('first paint boot mark clears and the time controls explain why they wait',
 
 	await expect(page.locator('#app-boot')).toHaveCount(0);
 	await expect(pauseButton(page)).toBeDisabled();
-	expect(await readDisabledReason(page)).toContain('Found a store to start time.');
+	await expect(disabledReason(page)).toContainText('Found a store to start time.');
 });
 
 test('simulation advances automatically at the selected speed and stops while paused', async ({
