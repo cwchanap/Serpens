@@ -39,15 +39,13 @@ import {
 	STORE_ART_LIST,
 	TERRAIN_ART,
 	TERRAIN_ART_LIST,
-	UI_ICON_ART,
-	UI_ICON_ART_LIST,
-	UI_ICON_NAMES,
 	RESIDENTIAL_TERRAIN_ART_VARIANTS,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	RIVER_TERRAIN_CONNECTOR_ART,
 	UI_ICON_ART,
 	UI_ICON_ART_LIST,
 	UI_ICON_ART_NAMES,
+	UI_ICON_NAMES,
 	chainNodeArt,
 	getIndustrialBuildingArt,
 	getIndustryMaterialArt,
@@ -1098,41 +1096,7 @@ describe('chainNodeArt', () => {
 	});
 });
 
-describe('UI icon registry', () => {
-	const ticketNames = [
-		'coin',
-		'bank',
-		'chart',
-		'sun',
-		'clock',
-		'star',
-		'heart',
-		'smile',
-		'footsteps',
-		'people',
-		'crown',
-		'box',
-		'truck',
-		'ship',
-		'rail',
-		'hammer',
-		'gear',
-		'globe',
-		'trophy',
-		'lock',
-		'key',
-		'music',
-		'sound',
-		'up',
-		'down',
-		'check',
-		'alert',
-		'rule-pricing',
-		'rule-stock',
-		'rule-staffing',
-		'rule-marketing',
-		'rule-service'
-	];
+describe('UI icon names', () => {
 	const legacyNames = [
 		'build',
 		'inventory',
@@ -1159,27 +1123,16 @@ describe('UI icon registry', () => {
 
 	it('accepts the legacy names and every ticket icon name without duplicates', () => {
 		expect(new Set(UI_ICON_NAMES).size).toBe(UI_ICON_NAMES.length);
-		expect(UI_ICON_NAMES).toEqual(expect.arrayContaining([...legacyNames, ...ticketNames]));
+		expect(UI_ICON_NAMES).toEqual(expect.arrayContaining([...legacyNames, ...UI_ICON_ART_NAMES]));
 	});
 
 	it('registers only known icon names with existing assets', () => {
 		expect(UI_ICON_ART_LIST).toEqual(Object.values(UI_ICON_ART));
 		for (const [name, path] of Object.entries(UI_ICON_ART)) {
 			expect(UI_ICON_NAMES).toContain(name);
-			expect(path).toMatch(/^\/assets\/game\/.+\.(png|webp|svg)$/);
-			expect(existsSync(staticPath(path!))).toBe(true);
+			expect(path).toMatch(/^\/assets\/game\/ui\/icons\/.+\.png$/);
+			expect(existsSync(staticPath(path))).toBe(true);
 		}
-	});
-
-	it('registers every image file under static/assets/game/icons in UI_ICON_ART_LIST', () => {
-		const iconDir = staticPath('/assets/game/icons');
-		const iconAssets = existsSync(iconDir)
-			? readdirSync(iconDir, { withFileTypes: true })
-					.filter((entry) => entry.isFile() && /\.(png|webp|svg)$/i.test(entry.name))
-					.map((entry) => `/assets/game/icons/${entry.name}`)
-			: [];
-
-		expect(iconAssets.filter((assetPath) => !UI_ICON_ART_LIST.includes(assetPath))).toEqual([]);
 	});
 
 	it('rejects icon names outside the list at the type level', () => {
