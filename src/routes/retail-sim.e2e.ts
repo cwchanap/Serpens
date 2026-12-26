@@ -487,6 +487,7 @@ async function expectRestoredGameUi(
 	await expect(resumeButton(page)).toBeEnabled();
 	await expect(dayReadout(page)).toHaveText(String(input.day));
 	await expect(statusBar(page).getByLabel(`Day ${input.day}`, { exact: true })).toBeVisible();
+	await expect(cashReadout(page)).toHaveAttribute('aria-label', 'Cash');
 	await expect(cashReadout(page)).toHaveText(`$${input.cash.toLocaleString('en-US')}`);
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', String(input.storeCount));
 	if (input.stock && input.storeTile) {
@@ -4160,6 +4161,7 @@ test('Escape toggles the hamburger menu when nothing else is open', async ({ pag
 	await expect(menu.getByRole('button', { name: /retail city map/i })).toBeVisible();
 
 	// A second Escape closes it again — the key toggles the menu.
+	await expect(mapViewButton(page, 'retail')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(menu).toHaveCount(0);
 	await expect(mapViewButton(page, 'retail')).toBeVisible();

@@ -77,7 +77,7 @@ export function activeMapCanvas(page: Page): Locator {
 }
 
 export function mapViewButton(page: Page, view: GameMapView): Locator {
-	return statusBar(page).getByRole('button', { name: MAP_VIEW_LABELS[view] });
+	return statusBar(page).locator('.map-tabs').getByRole('button', { name: MAP_VIEW_LABELS[view] });
 }
 
 // ---- Panels --------------------------------------------------------------
