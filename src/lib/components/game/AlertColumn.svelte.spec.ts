@@ -157,7 +157,9 @@ describe('AlertColumn', () => {
 		expect(buttons[0]!.querySelector('img')?.getAttribute('src')).toContain(
 			'/assets/game/products/snacks.png'
 		);
-		expect(buttons[1]!.querySelector('svg')).not.toBeNull();
+		expect(buttons[1]!.querySelector('img')?.getAttribute('src')).toContain(
+			'/assets/game/ui/icons/bank.png'
+		);
 		expect(buttons[2]!.querySelector('.portrait')?.getAttribute('data-staff-id')).toBe(
 			'expansion-opportunity'
 		);
