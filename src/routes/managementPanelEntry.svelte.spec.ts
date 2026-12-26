@@ -141,7 +141,7 @@ it('reopens routes fresh from the Supply bar/tabs and from the l shortcut after 
 		expect(managementUi().logisticsRoutePreset).toEqual(routePreset());
 		await page
 			.getByRole('navigation', { name: /main bar/i })
-			.getByRole('button', { name: /^supply$/i })
+			.getByRole('button', { name: /^supply(,|$)/i })
 			.click();
 		await page
 			.getByRole('dialog', { name: 'Supply' })
@@ -173,7 +173,7 @@ it('keeps destination, retail placement and rail placement mutually exclusive', 
 		const mainBar = page.getByRole('navigation', { name: /main bar/i });
 
 		// Opening a destination clears the map selection left from bootstrap.
-		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await mainBar.getByRole('button', { name: /^money(,|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 		expect(managementUi().activeDestination).toBe('money');
 		expect(session.selectedTileId).toBeNull();
@@ -190,7 +190,7 @@ it('keeps destination, retail placement and rail placement mutually exclusive', 
 		await expect.element(page.getByRole('dialog', { name: /build menu/i })).not.toBeInTheDocument();
 
 		// Opening a destination cancels the armed placement.
-		await mainBar.getByRole('button', { name: /^stores$/i }).click();
+		await mainBar.getByRole('button', { name: /^stores(,|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Stores' })).toBeVisible();
 		await expect
 			.element(page.getByRole('status', { name: /placement status/i }))
@@ -201,13 +201,13 @@ it('keeps destination, retail placement and rail placement mutually exclusive', 
 		// destination, and opening a destination cancels it.
 		await userEvent.keyboard('2');
 		await expect.element(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
-		await mainBar.getByRole('button', { name: /^supply$/i }).click();
+		await mainBar.getByRole('button', { name: /^supply(,|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Supply' })).toBeVisible();
 		await mainBar.getByRole('button', { name: 'Build rail', exact: true }).click();
 		await expect.element(page.getByRole('status', { name: /placement status/i })).toBeVisible();
 		await expect.element(page.getByRole('dialog', { name: 'Supply' })).not.toBeInTheDocument();
 		expect(managementUi().activeDestination).toBeNull();
-		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await mainBar.getByRole('button', { name: /^money(,|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 		await expect
 			.element(page.getByRole('status', { name: /placement status/i }))
@@ -229,7 +229,7 @@ it('closes a destination on map selection and clears a store selection on destin
 		await expect.element(tileDialog).toBeVisible();
 		const mainBar = page.getByRole('navigation', { name: /main bar/i });
 
-		await mainBar.getByRole('button', { name: /^money$/i }).click();
+		await mainBar.getByRole('button', { name: /^money(,|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 		await expect.element(tileDialog).not.toBeInTheDocument();
 		expect(session.selectedTileId).toBeNull();

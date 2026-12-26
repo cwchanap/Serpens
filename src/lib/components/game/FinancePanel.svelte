@@ -916,7 +916,7 @@
 		background: var(--paper-50);
 		padding: 1rem;
 	}
-	@media (max-width: 520px) {
+	@container shell (max-width: 520px) {
 		.metrics,
 		.credit-grid {
 			grid-template-columns: 1fr;
@@ -992,7 +992,7 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.panel {
 			grid-template-columns: 1fr;
 		}
@@ -1086,7 +1086,7 @@
 		flex: 0 0 auto;
 		white-space: nowrap;
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		section[aria-labelledby='activity-heading'] {
 			grid-column: 1;
 		}
@@ -1225,7 +1225,7 @@
 	.loan-controls details[open] .loan-actions {
 		margin-top: 0.5rem;
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		section[aria-labelledby='activity-heading'] {
 			grid-row: auto;
 		}

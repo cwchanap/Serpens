@@ -97,32 +97,25 @@
 
 	let reportDays = $state(14);
 
+	const TAB_ICONS = {
+		stores: 'stores',
+		rules: 'rule-pricing',
+		staff: 'people',
+		chains: 'box',
+		routes: 'truck',
+		advisor: 'globe',
+		daily: 'sun',
+		reports: 'chart',
+		finance: 'bank'
+	} satisfies Record<GameTabId, NonNullable<GameShellTab['icon']>>;
+
 	const shelfTabs = $derived.by<GameShellTab[]>(() => {
-		const tabEntry = (id: GameTabId, icon: GameShellTab['icon']): GameShellTab => ({
+		if (!destination) return [];
+		return GAME_DESTINATION_TABLE[destination].tabs.map((id) => ({
 			id,
 			label: i18n.labels.tab(id),
-			icon
-		});
-		switch (destination) {
-			case 'stores':
-				return [tabEntry('stores', 'stores'), tabEntry('rules', 'rule-pricing')];
-			case 'staff':
-				return [tabEntry('staff', 'people')];
-			case 'supply':
-				return [
-					tabEntry('chains', 'box'),
-					tabEntry('routes', 'truck'),
-					tabEntry('advisor', 'globe')
-				];
-			case 'money':
-				return [
-					tabEntry('daily', 'sun'),
-					tabEntry('reports', 'chart'),
-					tabEntry('finance', 'bank')
-				];
-			default:
-				return [];
-		}
+			icon: TAB_ICONS[id]
+		}));
 	});
 	// Every moved panel body is old content until its redesign ticket lands.
 	const variant: GameShellVariant = 'wide';

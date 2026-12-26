@@ -1,7 +1,7 @@
 /**
  * HPA-778 navigation model: one pure table for destinations, their shell,
- * their tabs (first is default) and their shortcut keys. Replaces
- * `ManagementPanelId` and its label/shortcut maps at the Task 4 cutover.
+ * their tabs (first is default) and their shortcut keys. Alerts, guidance,
+ * shortcuts, labels and hosts all derive their destinations and tabs here.
  */
 
 export type GameDestinationId =

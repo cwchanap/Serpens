@@ -2,6 +2,7 @@ import '$lib/styles/tokens.css';
 import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { GAME_DESTINATION_TABLE } from '$lib/game/navigation';
 import { createI18n } from '$lib/i18n';
 import BottomBar from './BottomBar.svelte';
 
@@ -46,20 +47,63 @@ describe('BottomBar', () => {
 			'supply',
 			'money'
 		]);
+
+		// Shortcut attributes derive from the one navigation table.
+		const build = document.querySelector('.bar-build')!;
+		const buildKey = GAME_DESTINATION_TABLE.build.shortcuts[0]!.key.toUpperCase();
+		expect(build.getAttribute('aria-keyshortcuts')).toBe(buildKey);
+		expect(build.getAttribute('title')).toBe(`Build (${buildKey})`);
+		const labels = {
+			stores: 'Stores',
+			staff: 'Staff',
+			supply: 'Supply',
+			money: 'Money'
+		} as const;
+		for (const [id, label] of Object.entries(labels)) {
+			const table = GAME_DESTINATION_TABLE[id as keyof typeof labels];
+			const keys = table.shortcuts.map(({ key }) => key.toUpperCase());
+			const button = Array.from(document.querySelectorAll('.bottom-bar .bar-button')).find(
+				(node) => node.getAttribute('aria-label') === label
+			)!;
+			expect(button.getAttribute('aria-keyshortcuts')).toBe(keys.join(' '));
+			expect(button.getAttribute('title')).toBe(`${label} (${keys.join(' / ')})`);
+		}
 	});
 
-	it('shows alert badges from the read model badges', async () => {
+	it('shows alert badges from the read model badges and names them accessibly', async () => {
 		render(BottomBar, baseProps({ badges: { stores: 3, staff: 1, supply: 0, money: 2 } }));
 
+		const buttonFor = (label: string) =>
+			Array.from(document.querySelectorAll('.bottom-bar .bar-button')).find(
+				(node) =>
+					node.getAttribute('aria-label') === label ||
+					(node.getAttribute('aria-label') ?? '').startsWith(`${label},`)
+			);
 		const badgeFor = (label: string) =>
-			Array.from(document.querySelectorAll('.bottom-bar .bar-button'))
-				.find((node) => node.getAttribute('aria-label') === label)
-				?.querySelector('.bar-badge')?.textContent ?? null;
+			buttonFor(label)?.querySelector('.bar-badge')?.textContent ?? null;
 		expect(badgeFor('Stores')).toBe('3');
 		expect(badgeFor('Staff')).toBe('1');
 		expect(badgeFor('Money')).toBe('2');
 		expect(badgeFor('Supply')).toBeNull();
 		expect(document.querySelectorAll('.bar-badge')).toHaveLength(3);
+		expect(buttonFor('Stores')?.getAttribute('aria-label')).toBe('Stores, 3 alerts');
+		expect(buttonFor('Staff')?.getAttribute('aria-label')).toBe('Staff, 1 alert');
+		expect(buttonFor('Money')?.getAttribute('aria-label')).toBe('Money, 2 alerts');
+		expect(buttonFor('Supply')?.getAttribute('aria-label')).toBe('Supply');
+		expect(buttonFor('Stores')?.querySelector('.bar-badge')?.getAttribute('aria-hidden')).toBe(
+			'true'
+		);
+	});
+
+	it('highlights Stores while store detail is open', async () => {
+		const view = render(BottomBar, baseProps({ storesDetailOpen: true }));
+		await expect
+			.element(page.getByRole('button', { name: 'Stores' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		expect(
+			page.getByRole('button', { name: 'Stores' }).element().classList.contains('active')
+		).toBe(true);
+		await view.unmount();
 	});
 
 	it('adds the rail button beside Build only on the industry map', async () => {
@@ -169,6 +213,18 @@ describe('BottomBar', () => {
 			const rect = button.getBoundingClientRect();
 			expect(rect.left).toBeGreaterThanOrEqual(barRect.left);
 			expect(rect.right).toBeLessThanOrEqual(barRect.right);
+		}
+	});
+
+	it('gives all five phone buttons equal width', async () => {
+		await page.viewport(390, 844);
+		render(BottomBar, baseProps());
+		const widths = Array.from(document.querySelectorAll('.bottom-bar .bar-button')).map(
+			(node) => node.getBoundingClientRect().width
+		);
+		expect(widths).toHaveLength(5);
+		for (const width of widths) {
+			expect(width).toBeCloseTo(widths[0]!, 0);
 		}
 	});
 });

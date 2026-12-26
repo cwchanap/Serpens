@@ -412,13 +412,13 @@
 		outline: none;
 	}
 
-	@media (max-width: 980px) {
+	@container shell (max-width: 980px) {
 		.policy-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 
-	@media (max-width: 520px) {
+	@container shell (max-width: 520px) {
 		.scope-controls,
 		.policy-grid {
 			grid-template-columns: 1fr;

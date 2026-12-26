@@ -44,7 +44,7 @@ describe('retail supply controls before founding', () => {
 			render(RetailSimulationPage);
 
 			const bar = page.getByRole('navigation', { name: /main bar/i });
-			const stores = bar.getByRole('button', { name: /^stores$/i });
+			const stores = bar.getByRole('button', { name: /^stores(,|$)/i });
 			await expect.element(stores).toBeVisible();
 			await stores.click();
 

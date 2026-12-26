@@ -87,10 +87,15 @@ describe('TopStrip', () => {
 		);
 
 		await expect.element(page.getByTestId('cash-readout')).toHaveTextContent('$54,913');
+		const readout = page.getByTestId('cash-readout').element();
+		expect(readout.getAttribute('aria-hidden')).toBe('true');
+		expect(readout.getAttribute('aria-label')).toBeNull();
+		expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash: $54,913');
 		const change = document.querySelector('.cash-change')!;
 		expect(change.textContent).toContain('+$866');
 		expect(change.className).toContain('positive');
-		expect(change.getAttribute('aria-label')).toBe('Last report change: +$866');
+		expect(change.getAttribute('aria-label')).toBeNull();
+		expect(change.querySelector('.sr-only')?.textContent).toBe('Last report change: +$866');
 
 		const negative = render(
 			TopStrip,
@@ -101,7 +106,7 @@ describe('TopStrip', () => {
 				})
 			})
 		);
-		await expect.element(page.getByText('-$250')).toBeVisible();
+		await expect.element(page.getByText('-$250', { exact: true })).toBeVisible();
 		expect(document.querySelectorAll('.cash-change.negative')).toHaveLength(1);
 		await negative.unmount();
 	});
@@ -202,6 +207,30 @@ describe('TopStrip', () => {
 		await phone.unmount();
 	});
 
+	it('keeps the city block and map switch clear of a three-goal strip at 1000px', async () => {
+		await page.viewport(1000, 800);
+		const game = baseGame({
+			progression: { claims: [{ tierId: 'local-shop', claimedOnDay: 10 }] },
+			stores: [
+				{ ...baseGame().stores[0]!, id: 'store-1' },
+				{ ...baseGame().stores[0]!, id: 'store-2', level: 2 }
+			]
+		});
+		render(TopStrip, baseProps({ game }));
+		const goals = page.getByRole('button', { name: 'Next milestone: Neighborhood Chain' });
+		await expect.element(goals).toBeVisible();
+
+		const cityBlock = document.querySelector('.city-block')!.getBoundingClientRect();
+		const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+		const worldButton = document
+			.querySelector<HTMLElement>('.map-view-button:last-child')!
+			.getBoundingClientRect();
+		const resources = document.querySelector('.resources')!.getBoundingClientRect();
+		expect(cityBlock.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+		expect(worldButton.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+		expect(goalsRect.right).toBeLessThanOrEqual(resources.left + 0.5);
+	});
+
 	it('hides the goal strip in a challenge and before founding', async () => {
 		const scenario = render(TopStrip, baseProps({ mode: 'scenario' }));
 		expect(document.querySelector('.goals, .goals-trophy')).toBeNull();
@@ -234,6 +263,151 @@ describe('TopStrip', () => {
 		expect(document.querySelectorAll('.goal-counter')).toHaveLength(0);
 		await trophy.click();
 		expect(onOpenGoals).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the map switch reachable from the medallion at intermediate desktop widths', async () => {
+		const game = baseGame({ reports: [report({ day: 1, netCashChange: 866 })] });
+		for (const width of [601, 720, 900]) {
+			await page.viewport(width, 800);
+			const onSelectView = vi.fn();
+			const view = render(TopStrip, baseProps({ game, onSelectView }));
+			await expect.element(page.getByRole('heading', { name: 'Harbor City' })).toBeVisible();
+			const titleRect = document.querySelector('.city-title')!.getBoundingClientRect();
+			expect(titleRect.width).toBeGreaterThanOrEqual(60);
+			expect(titleRect.height).toBeGreaterThan(0);
+			const medallionRect = document
+				.querySelector('.top-strip .medallion')!
+				.getBoundingClientRect();
+			expect(titleRect.left).toBeGreaterThanOrEqual(medallionRect.right - 0.5);
+			const change = document.querySelector<HTMLElement>('.cash-change')!;
+			expect(change).not.toBeNull();
+			expect(change.textContent).toContain('+$866');
+			expect(change.getBoundingClientRect().width).toBeGreaterThan(0);
+			expect(getComputedStyle(change).display).not.toBe('none');
+
+			const medallion = page.getByRole('button', { name: 'Map view' });
+			await expect.element(medallion).toBeVisible();
+			const header = document.querySelector('.top-strip')!.getBoundingClientRect();
+			expect(header.left).toBeGreaterThanOrEqual(0);
+			expect(header.right).toBeLessThanOrEqual(width + 0.5);
+
+			await medallion.click();
+			const industry = page.getByRole('button', { name: 'Industry City Map' });
+			await expect.element(industry).toBeVisible();
+			const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+			const cashRect = document.querySelector('.cash-group')!.getBoundingClientRect();
+			const gearRect = document.querySelector('.gear-button')!.getBoundingClientRect();
+			expect(titleRect.right).toBeLessThanOrEqual(cashRect.left + 0.5);
+			expect(cashRect.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+			expect(goalsRect.right).toBeLessThanOrEqual(gearRect.left + 0.5);
+			expect(gearRect.right).toBeLessThanOrEqual(width + 0.5);
+			await industry.click();
+			expect(onSelectView).toHaveBeenCalledWith('industry');
+			await view.unmount();
+		}
+	});
+
+	it('keeps the title readable with three goals and large cash values at intermediate desktop widths', async () => {
+		const game = baseGame({
+			cash: 1_000_000_000,
+			progression: { claims: [{ tierId: 'local-shop', claimedOnDay: 10 }] },
+			reports: [report({ day: 1, netCashChange: 1_000_000_000 })]
+		});
+		for (const width of [601, 720, 900]) {
+			await page.viewport(width, 800);
+			const onSelectView = vi.fn();
+			const view = render(TopStrip, baseProps({ game, onSelectView }));
+
+			await expect.element(page.getByRole('heading', { name: 'Harbor City' })).toBeVisible();
+			const titleRect = document.querySelector('.city-title')!.getBoundingClientRect();
+			const header = document.querySelector('.top-strip')!.getBoundingClientRect();
+			const medallionRect = document
+				.querySelector('.top-strip .medallion')!
+				.getBoundingClientRect();
+			expect(document.querySelectorAll('.goal-counter')).toHaveLength(3);
+			expect(titleRect.width).toBeGreaterThanOrEqual(60);
+			expect(titleRect.left).toBeGreaterThanOrEqual(medallionRect.right - 0.5);
+			expect(titleRect.left).toBeGreaterThanOrEqual(header.left);
+			expect(titleRect.right).toBeLessThanOrEqual(header.right);
+
+			const cash = document.querySelector('.cash-value')!;
+			expect(cash.textContent).toBe('$1B');
+			expect(cash.getAttribute('title')).toBe('$1,000,000,000');
+			expect(cash.getBoundingClientRect().width).toBeGreaterThan(0);
+			expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe(
+				'Cash: $1,000,000,000'
+			);
+			const change = document.querySelector<HTMLElement>('.cash-change')!;
+			expect(change.textContent).toContain('+$1B');
+			expect(change.querySelector('.sr-only')?.textContent).toBe(
+				'Last report change: +$1,000,000,000'
+			);
+			expect(getComputedStyle(change).display).not.toBe('none');
+			expect(change.getBoundingClientRect().width).toBeGreaterThan(0);
+
+			const cashRect = document.querySelector('.cash-group')!.getBoundingClientRect();
+			const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+			const gearRect = document.querySelector('.gear-button')!.getBoundingClientRect();
+			expect(titleRect.right).toBeLessThanOrEqual(cashRect.left + 0.5);
+			expect(cashRect.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+			expect(goalsRect.right).toBeLessThanOrEqual(gearRect.left + 0.5);
+			expect(gearRect.right).toBeLessThanOrEqual(width + 0.5);
+			expect(header.left).toBeGreaterThanOrEqual(0);
+			expect(header.right).toBeLessThanOrEqual(width + 0.5);
+
+			const medallion = page.getByRole('button', { name: 'Map view' });
+			await expect.element(medallion).toBeVisible();
+			await medallion.click();
+			const industry = page.getByRole('button', { name: 'Industry City Map' });
+			await expect.element(industry).toBeVisible();
+			await industry.click();
+			expect(onSelectView).toHaveBeenCalledWith('industry');
+			await view.unmount();
+		}
+	});
+
+	it('keeps compact cash and three goal counters clear at narrow phone widths', async () => {
+		const game = baseGame({
+			cash: 12_345_678,
+			progression: { claims: [{ tierId: 'local-shop', claimedOnDay: 10 }] },
+			stores: [
+				{ ...baseGame().stores[0]!, id: 'store-1' },
+				{ ...baseGame().stores[0]!, id: 'store-2', level: 2 }
+			]
+		});
+		for (const width of [390, 320]) {
+			await page.viewport(width, 800);
+			const view = render(TopStrip, baseProps({ game }));
+			await expect
+				.element(page.getByRole('button', { name: 'Next milestone: Neighborhood Chain' }))
+				.toBeVisible();
+			const cash = document.querySelector('.cash-value')!;
+			expect(cash.textContent).toBe('$12.3M');
+			expect(cash.getAttribute('aria-hidden')).toBe('true');
+			expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash: $12,345,678');
+			expect(document.querySelectorAll('.goal-counter')).toHaveLength(3);
+
+			const header = document.querySelector('.top-strip')!.getBoundingClientRect();
+			const cashRect = document.querySelector('.cash-group')!.getBoundingClientRect();
+			const goalsRect = document.querySelector('.goals')!.getBoundingClientRect();
+			const gearRect = document.querySelector('.gear-button')!.getBoundingClientRect();
+			const counters = Array.from(document.querySelectorAll<HTMLElement>('.goal-counter')).map(
+				(node) => node.getBoundingClientRect()
+			);
+			expect(cashRect.left).toBeGreaterThanOrEqual(header.left - 0.5);
+			expect(cashRect.right).toBeLessThanOrEqual(goalsRect.left + 0.5);
+			expect(goalsRect.right).toBeLessThanOrEqual(gearRect.left + 0.5);
+			expect(gearRect.right).toBeLessThanOrEqual(header.right + 0.5);
+			expect(goalsRect.left).toBeGreaterThanOrEqual(header.left - 0.5);
+			for (let index = 0; index < counters.length; index += 1) {
+				expect(counters[index]!.left).toBeGreaterThanOrEqual(header.left - 0.5);
+				expect(counters[index]!.right).toBeLessThanOrEqual(header.right + 0.5);
+				if (index > 0) {
+					expect(counters[index]!.left).toBeGreaterThanOrEqual(counters[index - 1]!.right - 0.5);
+				}
+			}
+			await view.unmount();
+		}
 	});
 
 	it('opens the map switch from the medallion on phones', async () => {

@@ -94,6 +94,17 @@ describe('CityMap', () => {
 		expect(mockPause).toHaveBeenCalled();
 	});
 
+	it('drops the 520px floor inside the phone inset and keeps it on desktop', async () => {
+		render(CityMap, { snapshot: stubSnapshot, onTileSelected: vi.fn(), i18n });
+		const container = document.querySelector<HTMLDivElement>('.map-canvas')!;
+		container.style.width = '320px';
+		container.style.height = '200px';
+		await expect.poll(() => mockSetParentSize.mock.lastCall).toEqual([320, 200]);
+		container.style.width = '800px';
+		container.style.height = '200px';
+		await expect.poll(() => mockSetParentSize.mock.lastCall).toEqual([800, 520]);
+	});
+
 	it('renders the city map section and initializes the scene', async () => {
 		expect.assertions(2);
 

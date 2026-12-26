@@ -63,22 +63,20 @@
 <style>
 	.placement-status {
 		position: absolute;
-		left: 6rem;
-		bottom: 4.5rem;
+		left: var(--frame-edge-left);
+		bottom: var(--frame-float-bottom);
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-		max-width: min(32rem, calc(100vw - 2rem));
+		max-width: min(32rem, calc(100vw - var(--frame-edge-left) - var(--frame-edge-right)));
 		padding: 0.65rem 0.8rem;
 	}
 
 	/* While the guidance card owns the bottom strip, the plaque takes the
-	   non-overlapping slot directly above the measured card — the default
-	   4.5rem bottom edge sits inside the card's band, so the opaque plaque
-	   would otherwise paint over the card's reason text. The measured card
-	   height is inherited through --og-card-h from the root layout. */
+	   non-overlapping slot directly above the measured card. The measured
+	   card height is inherited through --og-card-h from the root layout. */
 	.placement-status.opening-guidance-visible {
-		bottom: calc(5.75rem + var(--og-card-h, 0px) + 0.5rem);
+		bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px) + 0.5rem);
 	}
 
 	.placement-status span {
@@ -87,19 +85,5 @@
 		font-family: var(--font-body);
 		font-size: 0.9rem;
 		font-style: italic;
-	}
-
-	@media (max-width: 600px) {
-		.placement-status {
-			left: 0.5rem;
-			bottom: 8.6rem;
-		}
-
-		/* Mobile mirror of the desktop slot: the card holds 8.6rem off the
-		   bottom, so the plaque clears the measured card top instead of
-		   landing on its bottom edge. */
-		.placement-status.opening-guidance-visible {
-			bottom: calc(8.6rem + var(--og-card-h, 0px) + 0.5rem);
-		}
 	}
 </style>

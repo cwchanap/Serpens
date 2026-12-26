@@ -1,5 +1,6 @@
 <!-- src/lib/components/game/ShortcutCheatSheet.svelte -->
 <script lang="ts">
+	import { GAME_DESTINATIONS, type GameShortcutKey } from '$lib/game/navigation';
 	import type { I18nBundle } from '$lib/i18n';
 
 	type ShortcutActionKey =
@@ -25,23 +26,60 @@
 
 	let { i18n }: Props = $props();
 
-	const shortcuts: Array<{ keys: string; actionKey: ShortcutActionKey }> = [
-		{ keys: 'B', actionKey: 'build' },
+	// Presentation metadata keyed by the table's shortcut key: routing letters
+	// and destinations come from GAME_DESTINATIONS, labels and display order here.
+	const SHORTCUT_ACTION_KEYS: Record<GameShortcutKey, ShortcutActionKey> = {
+		b: 'build',
+		t: 'stores',
+		p: 'rules',
+		h: 'staff',
+		g: 'chains',
+		l: 'routes',
+		r: 'reports',
+		f: 'finance',
+		o: 'goals',
+		c: 'events',
+		escape: 'escape'
+	};
+
+	const SHORTCUT_ORDER: Record<ShortcutActionKey, number> = {
+		build: 0,
+		cameraPan: 1,
+		mapViews: 2,
+		goals: 3,
+		stores: 4,
+		rules: 5,
+		staff: 6,
+		chains: 7,
+		routes: 8,
+		reports: 9,
+		finance: 10,
+		events: 11,
+		pauseResume: 12,
+		escape: 13,
+		cheatSheet: 14
+	};
+
+	const OTHER_SHORTCUTS: Array<{ keys: string; actionKey: ShortcutActionKey }> = [
 		{ keys: 'W / A / S / D', actionKey: 'cameraPan' },
 		{ keys: '1 / 2 / 3', actionKey: 'mapViews' },
-		{ keys: 'O', actionKey: 'goals' },
-		{ keys: 'T', actionKey: 'stores' },
-		{ keys: 'P', actionKey: 'rules' },
-		{ keys: 'H', actionKey: 'staff' },
-		{ keys: 'G', actionKey: 'chains' },
-		{ keys: 'L', actionKey: 'routes' },
-		{ keys: 'R', actionKey: 'reports' },
-		{ keys: 'F', actionKey: 'finance' },
-		{ keys: 'C', actionKey: 'events' },
 		{ keys: 'Space', actionKey: 'pauseResume' },
-		{ keys: 'Esc', actionKey: 'escape' },
 		{ keys: '?', actionKey: 'cheatSheet' }
 	];
+
+	function shortcutKeyLabel(key: GameShortcutKey): string {
+		return key === 'escape' ? 'Esc' : key.toUpperCase();
+	}
+
+	const shortcuts: Array<{ keys: string; actionKey: ShortcutActionKey }> = [
+		...GAME_DESTINATIONS.flatMap((destination) =>
+			destination.shortcuts.map(({ key }) => ({
+				keys: shortcutKeyLabel(key),
+				actionKey: SHORTCUT_ACTION_KEYS[key]
+			}))
+		),
+		...OTHER_SHORTCUTS
+	].sort((left, right) => SHORTCUT_ORDER[left.actionKey] - SHORTCUT_ORDER[right.actionKey]);
 </script>
 
 <div class="cheat-sheet paper">

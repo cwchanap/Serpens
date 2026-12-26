@@ -59,7 +59,8 @@
 	.game-tray {
 		position: fixed;
 		left: 50%;
-		bottom: calc(var(--frame-edge-bottom) + var(--frame-gap));
+		/* Clear the bottom bar and the delivery/time cluster at every width. */
+		bottom: var(--frame-float-bottom);
 		transform: translateX(-50%);
 		z-index: 40;
 		display: flex;
@@ -69,7 +70,7 @@
 		max-width: calc(100vw - 2 * var(--frame-edge-right));
 		max-height: min(
 			56dvh,
-			calc(100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - 2 * var(--frame-gap))
+			calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 2 * var(--frame-gap))
 		);
 		padding: 1rem 1.1rem 1.1rem;
 		border: 2px solid var(--frame-outline);
@@ -147,11 +148,16 @@
 		.game-tray.wide {
 			left: 0;
 			right: 0;
-			bottom: var(--frame-edge-bottom);
+			/* Rise above the bar and time cluster like the drawer, leaving the
+			   top of the map visible below the strip. */
+			bottom: var(--frame-float-bottom);
 			width: auto;
 			max-width: none;
 			transform: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - 1rem);
+			max-height: min(
+				56dvh,
+				calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 4rem)
+			);
 			border-radius: 16px 16px 0 0;
 		}
 

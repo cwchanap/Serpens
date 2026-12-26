@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -18,7 +19,19 @@ import {
 } from '$lib/persistence/saveCodec';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { createMapSession } from './mapSession.svelte';
+import MapSurfaceHost from './MapSurfaceHost.svelte';
 import RetailSimulationPage from './+page.svelte';
+
+vi.mock('phaser', () => ({
+	default: {
+		AUTO: 0,
+		Game: class {
+			destroy(): void {}
+		},
+		Scene: class {},
+		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
+	}
+}));
 
 // Production-connected coverage for the page's keyboard dispatch switches.
 // The adapter spec (routeKeyboard.svelte.spec.ts) mirrors the root dispatch in
@@ -48,6 +61,10 @@ vi.mock('$lib/audio/audioController', () => ({
 // owner's real methods (the clear-on-select rules make the UI itself unable
 // to produce that state).
 vi.mock('./mapSession.svelte', { spy: true });
+vi.mock('./MapSurfaceHost.svelte', async (importOriginal) => {
+	const original = await importOriginal<typeof import('./MapSurfaceHost.svelte')>();
+	return { ...original, default: vi.fn(original.default) };
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -110,6 +127,13 @@ function mountedSession() {
 	return vi.mocked(createMapSession).mock.results.at(-1)!.value;
 }
 
+function lastMapSurfaceKeyboardEnabled(): boolean {
+	const props = vi.mocked(MapSurfaceHost).mock.calls.at(-1)![1] as {
+		railKeyboardEnabled: boolean;
+	};
+	return props.railKeyboardEnabled;
+}
+
 const buildMenu = () => page.getByRole('dialog', { name: /build menu/i });
 
 /** Element-count probe: the menu is conditionally rendered, so closed = 0. */
@@ -168,6 +192,61 @@ it('drops the paired logistics selection when Escape clears a coexisting tile se
 		// The page's Escape clear pairs every non-logistics clear with a
 		// logistics clear, which also drops the management route focus.
 		expect(session.selectedLogisticsRouteId).toBeNull();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('Escape from store detail clears the retail selection so the tile card does not reopen', async () => {
+	const view = mountRoute(createNewGame('convenience', 42));
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		await page.getByRole('button', { name: /open details/i }).click();
+		const detail = page.getByRole('dialog').filter({
+			has: page.getByRole('tab', { name: /^stock$/i })
+		});
+		await expect.element(detail).toBeVisible();
+
+		await userEvent.keyboard('{Escape}');
+
+		await expect.element(detail).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('dialog', { name: /tile details/i }))
+			.not.toBeInTheDocument();
+		expect(session.selectedTileId).toBeNull();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('gates map held-key input while a panel field is focused and restores it on swap and close', async () => {
+	const view = mountRoute(createNewGame('convenience', 42));
+	try {
+		const session = mountedSession();
+		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
+		await userEvent.keyboard('t');
+		const stores = page.getByRole('dialog', { name: 'Stores' });
+		await expect.element(stores).toBeVisible();
+		await vi.waitFor(() => expect(lastMapSurfaceKeyboardEnabled()).toBe(true));
+
+		const supplySelect = stores.getByRole('combobox', {
+			name: /local supply source for harbor city/i
+		});
+		await supplySelect.click();
+		await vi.waitFor(() => expect(lastMapSurfaceKeyboardEnabled()).toBe(false));
+
+		// Swapping tabs clears the typing focus even while the drawer stays open.
+		await stores.getByRole('button', { name: 'Rules', exact: true }).click();
+		await vi.waitFor(() => expect(lastMapSurfaceKeyboardEnabled()).toBe(true));
+
+		// Closing the drawer after focusing a field restores map keyboard input.
+		await stores.getByRole('button', { name: 'Stores', exact: true }).click();
+		await stores.getByRole('combobox', { name: /local supply source for harbor city/i }).click();
+		await vi.waitFor(() => expect(lastMapSurfaceKeyboardEnabled()).toBe(false));
+		await stores.getByRole('button', { name: /close stores/i }).click();
+		await expect.element(stores).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(lastMapSurfaceKeyboardEnabled()).toBe(true));
 	} finally {
 		await view.unmount();
 	}

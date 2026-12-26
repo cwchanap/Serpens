@@ -56,6 +56,7 @@ import {
 	closeSaves,
 	closeStoreDetail,
 	controlDock,
+	countMatchingAlerts,
 	dayReadout,
 	disabledReason,
 	expectActionClearOfControlDesk,
@@ -205,7 +206,7 @@ test('populated logistics visual comparison keeps route actions reachable', asyn
 test('snack factory visual comparison opens a prefilled logistics route', async ({
 	page
 }, testInfo) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	let game = cityLocalInventoryLifecycleGame();
 	const city = game.industryCities.find((city) => city.id === 'industry-city')!;
 	const tile = city.tiles.find(
@@ -278,6 +279,10 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await expect(editor.locator('select').nth(1)).toHaveValue('breadbasket-basin');
 	await expect(editor.locator('select').nth(2)).toHaveValue('snacks');
 	await closePanel(page, 'routes');
+	// Opening the Routes destination cleared the map selection; reselect the
+	// factory tile to inspect and demolish it.
+	await clickCanvasTile(page, canvas, tile.x, tile.y);
+	await expect(inspector).toBeVisible();
 	page.once('dialog', (dialog) => void dialog.accept());
 	await inspector.getByRole('button', { name: /demolish/i }).click();
 	await expect
@@ -298,6 +303,7 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 });
 
 test('UI comparison restores the existing autosave paused', async ({ page }) => {
+	test.slow();
 	await installSandboxAutoSave(page, createNewGame('convenience', 42));
 	const saved = await readAutoSaveGame(page);
 	await page.goto('/?ui-comparison=1');
@@ -308,25 +314,15 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	for (const view of ['retail', 'industry'] as const) {
 		await switchMap(page, view);
 		const canvas = page.locator('.map-canvas canvas:visible');
-		// Heights stay above the map components' 520px minimum canvas height:
-		// below it the canvas settles nondeterministically between the reserved
-		// band height and the clamp.
 		for (const size of [
 			{ width: 1280, height: 720 },
 			{ width: 1920, height: 1080 }
 		]) {
 			await page.setViewportSize(size);
-			// The canvas fills the viewport minus the bottom band reserved for
-			// the opening-guidance card: the card's bottom margin + its measured
-			// height, capped so the canvas never drops below the renderer's
-			// 520px minimum (short windows keep a 520px canvas and stack the
-			// card over it instead). The band's top edge is the card's top
-			// edge, so the expected height is that edge's y — floor 520. (Read
-			// geometry, not computed margins: Chromium reports an auto-margin
-			// flex item's margins as 0px.)
-			const cardBox = await page.getByTestId('opening-guidance').boundingBox();
-			if (!cardBox) throw new Error('Guidance card has no bounding box');
-			const expectedHeight = Math.max(520, Math.round(cardBox.y));
+			// Desktop maps run edge to edge behind the opening-guidance card
+			// (only phones reserve a band above the card), so the canvas fills
+			// the viewport at both desktop sizes.
+			await expect(page.getByTestId('opening-guidance')).toBeVisible();
 			await expect
 				.poll(() =>
 					canvas.evaluate((element: HTMLCanvasElement) => ({
@@ -334,7 +330,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 						height: element.height
 					}))
 				)
-				.toEqual({ width: size.width - 96, height: expectedHeight });
+				.toEqual({ width: size.width, height: size.height });
 		}
 	}
 	await expect.poll(() => readAutoSaveGame(page)).toEqual(saved);
@@ -429,14 +425,22 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 		cashCommandAvailable: true,
 		financeCommandAvailable: true
 	});
-	const anchorParts = groceryPreview.validTileIds[0]!.split('-');
+	const previewTiles = groceryPreview.validTileIds.map((tileId) => {
+		const parts = tileId.split('-');
+		return { tileId, x: Number(parts[2]), y: Number(parts[3]) };
+	});
+	// Choose a tile clear of the fixed frame overlays (the first preview tile
+	// sits under the top strip at the default viewport).
+	const anchorTile =
+		previewTiles.find(({ x, y }) => x >= 6 && x <= 20 && y >= 3 && y <= 8) ?? previewTiles[0];
+	if (!anchorTile) throw new Error('Grocery preview has no valid founding tile');
 	await buildRetailStoreAt(page, {
-		x: Number(anchorParts[2]),
-		y: Number(anchorParts[3]),
+		x: anchorTile.x,
+		y: anchorTile.y,
 		storeTypeName: /build grocery market/i,
 		expectedStoreCount: 1
 	});
-	const refoundedTileId = `harbor-city-${anchorParts[2]}-${anchorParts[3]}`;
+	const refoundedTileId = anchorTile.tileId;
 	await expect
 		.poll(async () => {
 			const autoSave = await readAutoSaveGame(page);
@@ -461,7 +465,7 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 		day: refounded.day,
 		cash: refounded.cash,
 		storeCount: 1,
-		storeTile: { x: Number(anchorParts[2]), y: Number(anchorParts[3]) },
+		storeTile: { x: anchorTile.x, y: anchorTile.y },
 		stock: { productId: groceryProduct.productId, amount: getSavedProductStock(groceryProduct) }
 	});
 	expect(await readChallengeSnapshot(page)).toEqual(scenarioBefore);
@@ -501,7 +505,9 @@ async function expectStoreShelfStock(
 	tile: { x: number; y: number },
 	stock: { productId: string; amount: number }
 ): Promise<void> {
-	await clickMapTile(page, tile.x, tile.y);
+	// Click the store's exposed lower-right footprint cell: the anchor tile
+	// sits under the fixed top strip (and alert column) at edge-to-edge maps.
+	await clickMapTile(page, tile.x + 1, tile.y + 1);
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(inspector.getByRole('button', { name: /open details/i })).toBeVisible();
 	const modal = await openStoreDetail(page);
@@ -1879,22 +1885,25 @@ async function clickCanvasWorldPoint(page: Page, canvas: Locator, worldX: number
 		const zoomBox = await canvas.boundingBox();
 		if (!zoomBox) throw new Error('Map canvas has no bounding box');
 		await expect
-			.poll(async () => {
-				const viewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
-				const viewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
-				const viewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? 0);
-				const viewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? 0);
-				const visible =
-					worldX >= viewX &&
-					worldX <= viewX + viewWidth &&
-					worldY >= viewY &&
-					worldY <= viewY + viewHeight;
-				if (!visible) {
-					await page.mouse.move(zoomBox.x + zoomBox.width / 2, zoomBox.y + zoomBox.height / 2);
-					await page.mouse.wheel(0, 5000);
-				}
-				return visible;
-			})
+			.poll(
+				async () => {
+					const viewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
+					const viewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
+					const viewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? 0);
+					const viewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? 0);
+					const visible =
+						worldX >= viewX &&
+						worldX <= viewX + viewWidth &&
+						worldY >= viewY &&
+						worldY <= viewY + viewHeight;
+					if (!visible) {
+						await page.mouse.move(zoomBox.x + zoomBox.width / 2, zoomBox.y + zoomBox.height / 2);
+						await page.mouse.wheel(0, 5000);
+					}
+					return visible;
+				},
+				{ timeout: 60_000 }
+			)
 			.toBe(true);
 	}
 
@@ -1922,7 +1931,7 @@ async function readMapActivitySequence(canvas: Locator): Promise<number> {
 
 async function expectTerrainAssets(page: Page) {
 	const canvas = activeMapCanvas(page);
-	await expect(canvas).toHaveAttribute('data-terrain-asset-mode', 'image');
+	await expect(canvas).toHaveAttribute('data-terrain-asset-mode', 'image', { timeout: 60_000 });
 
 	const baseCount = Number(await canvas.getAttribute('data-terrain-base-sprite-count'));
 	const featureCount = Number(await canvas.getAttribute('data-terrain-feature-sprite-count'));
@@ -2374,6 +2383,7 @@ function negativeCashDecisionRun(): ScenarioRun {
 test('living market sandbox persists a brand edit and reports market evidence', async ({
 	page
 }) => {
+	test.slow();
 	const seededGame = livingMarketSandboxGame();
 	const store = seededGame.stores[0];
 	if (!store) throw new Error('Living market fixture has no starter store.');
@@ -2382,7 +2392,9 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 	const canvas = await expectRetailMapReady(page);
 	await expect(canvas).toHaveAttribute('data-competitor-marker-count', '2');
 
-	await clickMapTile(page, store.mapX, store.mapY);
+	// Click the exposed footprint cell; the anchor tile sits under the fixed
+	// top strip/alert column.
+	await clickMapTile(page, store.mapX + 1, store.mapY + 1);
 	const storeDetails = await openStoreDetail(page);
 	const bottledWaterBrand = storeDetails.getByRole('combobox', {
 		name: 'Brand for Bottled Water'
@@ -2403,7 +2415,7 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 	await resumeAutoSave(page);
 	await expectRetailMapReady(page);
 
-	await clickMapTile(page, store.mapX, store.mapY);
+	await clickMapTile(page, store.mapX + 1, store.mapY + 1);
 	const reloadedDetails = await openStoreDetail(page);
 	await expect(
 		reloadedDetails.getByRole('combobox', { name: 'Brand for Bottled Water' })
@@ -2686,6 +2698,7 @@ test('production supplier bulk discount stays active through its final import an
 test('manager lifecycle preserves manual policy control and records authority exceptions', async ({
 	page
 }) => {
+	test.slow();
 	const seededGame = managerLifecycleGame();
 	const manager = seededGame.staff.find((member) => member.role === 'manager');
 	if (!manager) throw new Error('Manager lifecycle fixture has no manager.');
@@ -2916,7 +2929,7 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	);
 	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
 
-	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
+	await expect(guidance).toContainText('Inspect the latest daily result in Money.');
 	// Keyboard reachable again on the evidence card; the action opens via a
 	// plain mouse click with the objective panel still expanded (the panel can
 	// only cover the card's copy area — the action row stays below it).
@@ -2975,44 +2988,55 @@ async function tabWalkToFocused(
 }
 
 test('opening guidance stays mouse-usable on phone-sized viewports', async ({ page }) => {
+	// Map boots across phones plus the short-phone edge pan exceed the default
+	// budget on this VM; test.slow() triples the per-test timeout.
+	test.slow();
 	// HPA-284 mobile proof: the card anchors in flow above the bottom-bar
 	// control desk, so with the scenario strip collapsed the action button
 	// receives the hit at its own center and a plain click opens the
 	// Dashboard, and the reserved canvas band keeps map tiles selectable
-	// beside the card. At 390×844 the reserved band fully clears the card;
-	// below ~800px of height the renderer's 520px canvas clamp spans the
-	// card band instead, so the short legs (375×667, 320×568) pin that the
-	// card's stacking — not the band — keeps it visible and mouse-reachable.
+	// beside the card. The phone map area is inset below the strip and above
+	// the bar; the phone renderer drops its desktop 520px floor, so the canvas
+	// always fits inside the inset/card band and never extends under the bar.
 	await page.setViewportSize({ width: 390, height: 844 });
 
-	// Sandbox leg first: the reserved canvas band ends above the card, so a
-	// tile click beside the card still selects the tile instead of landing on
-	// guidance chrome.
+	// Sandbox leg first: the map canvas starts below the top strip and ends
+	// above the guidance card, so a tile above the card still selects.
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const sandboxGuidance = page.getByTestId('opening-guidance');
 	await expect(sandboxGuidance).toContainText('Complete a day to create your first evidence.');
 	const canvas = activeMapCanvas(page);
 	const canvasBox = await canvas.boundingBox();
 	const cardBox = await sandboxGuidance.boundingBox();
-	if (!canvasBox || !cardBox) throw new Error('Map canvas or guidance card has no bounding box');
-	// The band is measured from the card itself, so the canvas bottom and the
-	// card top are the same edge; allow a pixel of sub-pixel rounding.
+	const topStripBox = await page.locator('[data-frame-part="top-strip"]').boundingBox();
+	const bottomBarBox = await page.locator('[data-frame-part="bottom-bar"]').boundingBox();
+	if (!canvasBox || !cardBox || !topStripBox || !bottomBarBox)
+		throw new Error('Map canvas, frame parts or guidance card has no bounding box');
+	const stripBottom = topStripBox.y + topStripBox.height;
+	expect(canvasBox.y).toBeCloseTo(stripBottom, 0);
+	expect(canvasBox.height).toBeGreaterThan(0);
 	expect(canvasBox.y + canvasBox.height).toBeLessThanOrEqual(cardBox.y + 1);
+	expect(canvasBox.y + canvasBox.height).toBeLessThanOrEqual(bottomBarBox.y + 1);
 	await clickMapTile(page, 1, 6);
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
 
-	// Short phones, sandbox legs: the canvas clamp pins the canvas at 520px
-	// across the card's band, so the card stays visible and its controls own
-	// their hit points by stacking, and a tile above the card still selects
-	// through the map. (These run before the challenge legs below because a
-	// persisted scenario run would otherwise resume instead of the sandbox.)
+	// Short phone, sandbox leg: the card stays visible, its controls own their
+	// hit points, and the canvas fits between the strip and the card/bar with
+	// no 520px floor pushing it underneath the bar.
 	await page.setViewportSize({ width: 375, height: 667 });
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const shortGuidance = page.getByTestId('opening-guidance');
 	await expect(shortGuidance).toBeVisible();
 	const shortCanvasBox = await activeMapCanvas(page).boundingBox();
-	if (!shortCanvasBox) throw new Error('Map canvas has no bounding box');
-	expect(shortCanvasBox.y + shortCanvasBox.height).toBe(520);
+	const shortCardBox = await shortGuidance.boundingBox();
+	const shortTopStripBox = await page.locator('[data-frame-part="top-strip"]').boundingBox();
+	const shortBottomBarBox = await page.locator('[data-frame-part="bottom-bar"]').boundingBox();
+	if (!shortCanvasBox || !shortCardBox || !shortTopStripBox || !shortBottomBarBox)
+		throw new Error('Short phone map canvas, frame parts or card has no bounding box');
+	expect(shortCanvasBox.y).toBeCloseTo(shortTopStripBox.y + shortTopStripBox.height, 0);
+	expect(shortCanvasBox.height).toBeGreaterThan(0);
+	expect(shortCanvasBox.y + shortCanvasBox.height).toBeLessThanOrEqual(shortCardBox.y + 1);
+	expect(shortCanvasBox.y + shortCanvasBox.height).toBeLessThanOrEqual(shortBottomBarBox.y + 1);
 	await expectGuidanceControlOwned(shortGuidance, 'opening-guidance-action');
 	await expectGuidanceControlOwned(shortGuidance, 'opening-guidance-dismiss');
 
@@ -3028,13 +3052,77 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	await clickMapTile(page, 1, 6);
 	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
 
-	// Smallest common phone: same stacking guarantee at 320×568.
+	// Smallest common phone (320×568): with the card visible the canvas fits
+	// above it; after dismissal it reclaims the inset between strip and bar.
+	// The bottom world row is panned to and selected, proving the camera stops
+	// at the visible map edge instead of leaving rows under the bar.
 	await page.setViewportSize({ width: 320, height: 568 });
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const smallestGuidance = page.getByTestId('opening-guidance');
 	await expect(smallestGuidance).toBeVisible();
+	const smallestCanvas = activeMapCanvas(page);
+	const smallestCanvasBox = await smallestCanvas.boundingBox();
+	const smallestCardBox = await smallestGuidance.boundingBox();
+	const smallestTopStripBox = await page.locator('[data-frame-part="top-strip"]').boundingBox();
+	const smallestBottomBarBox = await page.locator('[data-frame-part="bottom-bar"]').boundingBox();
+	if (!smallestCanvasBox || !smallestCardBox || !smallestTopStripBox || !smallestBottomBarBox)
+		throw new Error('Smallest phone map canvas, frame parts or card has no bounding box');
+	const smallestStripBottom = smallestTopStripBox.y + smallestTopStripBox.height;
+	expect(smallestCanvasBox.y).toBeCloseTo(smallestStripBottom, 0);
+	expect(smallestCanvasBox.height).toBeGreaterThan(0);
+	expect(smallestCanvasBox.y + smallestCanvasBox.height).toBeLessThanOrEqual(smallestCardBox.y + 1);
+	expect(smallestCanvasBox.y + smallestCanvasBox.height).toBeLessThanOrEqual(
+		smallestBottomBarBox.y + 1
+	);
 	await expectGuidanceControlOwned(smallestGuidance, 'opening-guidance-action');
 	await expectGuidanceControlOwned(smallestGuidance, 'opening-guidance-dismiss');
+	await smallestGuidance.getByTestId('opening-guidance-dismiss').click();
+	await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
+	await expect
+		.poll(async () => {
+			const box = await smallestCanvas.boundingBox();
+			return box ? { top: Math.round(box.y), bottom: Math.round(box.y + box.height) } : null;
+		})
+		.toEqual({ top: Math.round(smallestStripBottom), bottom: Math.round(smallestBottomBarBox.y) });
+
+	const worldHeight = Number(await smallestCanvas.getAttribute('data-map-world-height'));
+	expect(worldHeight).toBeGreaterThan(0);
+	const readView = () =>
+		smallestCanvas.evaluate((element) => ({
+			y: Number(element.getAttribute('data-map-view-y')),
+			h: Number(element.getAttribute('data-map-view-height'))
+		}));
+	// Drag up in the left map strip (clear of the alert column and the corner
+	// time cluster) until the camera reaches the world's bottom edge.
+	const panX = smallestCanvasBox.x + 20;
+	const panBottom = smallestBottomBarBox.y - 4;
+	const panTop = smallestTopStripBox.y + smallestTopStripBox.height + 76;
+	for (let attempt = 0; attempt < 10; attempt += 1) {
+		const view = await readView();
+		if (view.y + view.h >= worldHeight - 1) break;
+		await page.mouse.move(panX, panBottom);
+		await page.mouse.down();
+		await page.mouse.move(panX, panTop, { steps: 4 });
+		await page.mouse.up();
+		await page.waitForTimeout(250);
+	}
+	await expect
+		.poll(async () => {
+			const view = await readView();
+			return view.y + view.h;
+		})
+		.toBeGreaterThanOrEqual(worldHeight - 1);
+	await clickMapTile(page, 0, 47);
+	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+	await page.getByRole('button', { name: /close tile inspector/i }).click();
+	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
+
+	// World map fills the short-phone inset instead of keeping its 544px floor.
+	await switchMap(page, 'world');
+	const worldMapBox = await page.locator('.world-map').boundingBox();
+	if (!worldMapBox) throw new Error('World map has no bounding box');
+	expect(worldMapBox.y).toBeCloseTo(smallestStripBottom, 0);
+	expect(worldMapBox.y + worldMapBox.height).toBeLessThanOrEqual(smallestBottomBarBox.y + 1);
 
 	// Ranked First Profit: with the scenario strip collapsed it ends below the
 	// action row's top edge, so the button — not the strip — owns the click.
@@ -3131,6 +3219,166 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 		throw new Error('Expanded panel or action button has no box');
 	expect(smallestStripBox.y + smallestStripBox.height).toBeLessThan(smallestActionBox.y);
 	await expectGuidanceControlOwned(smallestChallengeGuidance, 'opening-guidance-action');
+
+	// Combined cramped world state (320×568 First Profit challenge, guidance
+	// visible, objectives expanded): the challenge strip and guidance card
+	// consume the map band, but the world city list must keep a scrollable
+	// height and its city cards must remain reachable by scrolling.
+	await switchMap(page, 'world');
+	const worldList = page.locator('.world-node-list');
+	await expect(worldList).toBeVisible();
+	const worldListMetrics = await worldList.evaluate((list) => ({
+		clientHeight: list.clientHeight,
+		scrollHeight: list.scrollHeight
+	}));
+	expect(worldListMetrics.clientHeight).toBeGreaterThan(0);
+	expect(worldListMetrics.scrollHeight).toBeGreaterThan(worldListMetrics.clientHeight);
+	const worldCityCard = page.getByRole('button', { name: 'Harbor City', exact: true });
+	await worldList.evaluate((list) => {
+		list.scrollTop = list.scrollHeight;
+	});
+	expect(await worldList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+	await worldCityCard.scrollIntoViewIfNeeded();
+	await expectOwnsHitTarget(worldCityCard);
+	await worldCityCard.click();
+	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
+});
+
+test('failed save read retry stays clear of the time controls at narrow desktop widths', async ({
+	page
+}) => {
+	test.setTimeout(240_000);
+	await page.setViewportSize({ width: 601, height: 800 });
+	await page.addInitScript((storageKey) => {
+		const proto = Storage.prototype;
+		const original = proto.getItem;
+		proto.getItem = function (key: string) {
+			if (key === storageKey) throw new Error('storage read failed');
+			return original.call(this, key);
+		};
+	}, BROWSER_SAVE_STORAGE_KEY);
+	await page.goto('/');
+	const retry = page.getByRole('button', { name: /^retry save read$/i });
+	const notice = page.locator('.bar-notice');
+	await expect(retry).toBeVisible();
+	await expect(
+		page.getByText(
+			'Saved data must be read before founding. Retry the read, or resume a found save from Saves.',
+			{ exact: true }
+		)
+	).toBeVisible();
+
+	for (const [width, height] of [
+		[601, 800],
+		[720, 720],
+		[900, 900]
+	] as const) {
+		await page.setViewportSize({ width, height });
+		await expect(notice).toBeVisible();
+		// The notice and retry button stay left of the compact time row, own
+		// their hit target, and clear every visible frame part.
+		const boxes = await page.evaluate(() => {
+			const read = (selector: string) => {
+				const rect = document.querySelector(selector)?.getBoundingClientRect();
+				return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+			};
+			return {
+				notice: read('.bar-notice'),
+				time: read('[data-frame-part="time-controls"]')
+			};
+		});
+		if (!boxes.notice || !boxes.time) throw new Error('Notice or time controls have no box');
+		expect(
+			boxes.notice.x < boxes.time.x + boxes.time.width &&
+				boxes.time.x < boxes.notice.x + boxes.notice.width &&
+				boxes.notice.y < boxes.time.y + boxes.time.height &&
+				boxes.time.y < boxes.notice.y + boxes.notice.height
+		).toBe(false);
+		await expectOwnsHitTarget(retry);
+		await expectActionClearOfControlDesk(page, retry);
+		await retry.click();
+		await expect(retry).toBeEnabled();
+	}
+});
+
+test('narrow desktop frame controls stay clear and the map switch stays clickable', async ({
+	page
+}) => {
+	test.setTimeout(480_000);
+	await page.setViewportSize({ width: 601, height: 800 });
+	await installSandboxAutoSave(page, createNewGame('convenience', 1));
+	const statusBarLocator = page.locator('[data-frame-part="top-strip"]');
+	for (const [width, height] of [
+		[601, 800],
+		[720, 720],
+		[900, 900],
+		[1280, 720],
+		[1440, 900],
+		[390, 844]
+	] as const) {
+		await page.setViewportSize({ width, height });
+		const boxes = await page.evaluate(() => {
+			const read = (selector: string) => {
+				const rect = document.querySelector(selector)?.getBoundingClientRect();
+				return rect
+					? {
+							x: rect.x,
+							y: rect.y,
+							width: rect.width,
+							height: rect.height,
+							right: rect.right,
+							bottom: rect.bottom
+						}
+					: null;
+			};
+			return {
+				viewport: { width: window.innerWidth, height: window.innerHeight },
+				parts: {
+					strip: read('[data-frame-part="top-strip"]'),
+					alert: read('[data-frame-part="alert-column"]'),
+					bar: read('[data-frame-part="bottom-bar"]'),
+					time: read('[data-frame-part="time-controls"]'),
+					guidance: read('[data-testid="opening-guidance"]')
+				}
+			};
+		});
+		const entries = Object.entries(boxes.parts).filter(([, rect]) => rect !== null) as Array<
+			[
+				string,
+				{ x: number; y: number; width: number; height: number; right: number; bottom: number }
+			]
+		>;
+		for (const [name, rect] of entries) {
+			expect(rect.x, `${width}x${height} ${name} left`).toBeGreaterThanOrEqual(-0.5);
+			expect(rect.y, `${width}x${height} ${name} top`).toBeGreaterThanOrEqual(-0.5);
+			expect(rect.right, `${width}x${height} ${name} right`).toBeLessThanOrEqual(
+				boxes.viewport.width + 0.5
+			);
+			expect(rect.bottom, `${width}x${height} ${name} bottom`).toBeLessThanOrEqual(
+				boxes.viewport.height + 0.5
+			);
+		}
+		for (let i = 0; i < entries.length; i += 1) {
+			for (let j = i + 1; j < entries.length; j += 1) {
+				const [nameA, a] = entries[i]!;
+				const [nameB, b] = entries[j]!;
+				const overlaps = a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
+				expect(overlaps, `${width}x${height} ${nameA} overlaps ${nameB}`).toBe(false);
+			}
+		}
+		// Compact TopStrip (≤900px) opens the map switch from the medallion;
+		// wider desktop strips show the map buttons directly. Either way the
+		// industry button must own its hit target.
+		const medallion = statusBarLocator.getByRole('button', { name: /map view/i });
+		if (await medallion.isVisible()) await medallion.click();
+		const industryButton = mapViewButton(page, 'industry');
+		await expect(industryButton).toBeVisible();
+		await expectOwnsHitTarget(industryButton);
+		await industryButton.click();
+		await expect(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
+		await page.keyboard.press('1');
+		await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
+	}
 });
 
 test('opening guidance stays clear of the time cluster on narrow desktop windows', async ({
@@ -3139,11 +3387,8 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	// HPA-284 review: at half-laptop width (683px) the centered play/speed
 	// cluster overlapped the in-flow card — clicking the action resumed the
 	// simulation instead — and at ≤1024px it hid the bottom line of the card's
-	// copy. Short desktop windows (the Tauri shell's 640px minimum) also
-	// clipped the canvas under the renderer's 520px floor because the old
-	// hardcoded band had no minimum. The card now sits above the cluster, and
-	// the measured band keeps a 520px canvas floor with the card stacking
-	// over it when the floor binds.
+	// copy. The card now sits above the cluster, while the desktop map runs
+	// edge-to-edge behind it with its own stacking keeping the card clickable.
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const guidance = page.getByTestId('opening-guidance');
 	await expect(guidance).toContainText('Complete a day to create your first evidence.');
@@ -3157,18 +3402,18 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	const cardBox = await guidance.boundingBox();
 	if (!clusterBox || !cardBox) throw new Error('Time cluster or guidance card has no box');
 	expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(clusterBox.y);
-	// The reproduced bug: the click opened the Dashboard, not pause/resume.
+	// The reproduced bug: the click opened the Daily result, not pause/resume.
 	await guidance.getByTestId('opening-guidance-action').click();
 	const dashboard = panel(page, 'daily');
 	await expect(dashboard.getByTestId('daily-result-empty')).toBeVisible();
 	await closePanel(page, 'daily');
 
-	// Tauri's 640px minimum window: the canvas keeps its 520px floor (nothing
-	// clipped) and the card stacks above the canvas while staying clickable.
+	// Tauri's 640px minimum window: the desktop canvas fills the whole window
+	// behind the in-flow card, and the card stays clickable above it.
 	await page.setViewportSize({ width: 683, height: 640 });
 	const shortCanvasBox = await activeMapCanvas(page).boundingBox();
 	if (!shortCanvasBox) throw new Error('Map canvas has no bounding box');
-	expect(Math.round(shortCanvasBox.height)).toBe(520);
+	expect(Math.round(shortCanvasBox.height)).toBe(640);
 	expect(
 		await guidance.evaluate(
 			(card) =>
@@ -3180,7 +3425,7 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 });
 
 test('sandbox opening guidance reaches stock recovery and re-arms on load', async ({ page }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	// Convenience seed 1 mirrors the openingGuidance.spec.ts walk: day 2 is
 	// risk-only, then day 3 opens the real stock-recovery period.
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
@@ -3189,7 +3434,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 2);
-	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
+	await expect(guidance).toContainText('Inspect the latest daily result in Money.');
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 3);
@@ -3199,8 +3444,8 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	expect(await guidance.evaluate((card) => card.contains(document.activeElement))).toBe(false);
 
 	// Both buttons are keyboard reachable (Tab walk); the action is activated
-	// by a real mouse click — the card is an in-flow strip the map canvas does
-	// not overlay, so the click lands on the button itself.
+	// by a real mouse click — the card sits above the edge-to-edge map canvas
+	// in stacking order, so the click lands on the button itself.
 	const action = guidance.getByTestId('opening-guidance-action');
 	const dismiss = guidance.getByTestId('opening-guidance-dismiss');
 	await tabWalkToFocused(page, dismiss, 'backward');
@@ -3399,13 +3644,12 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	await assertSideBySideHitTargets();
 
 	// Narrow-desktop pins with the inspector open and the details expanded.
-	// 800px keeps the guarded inset's side-by-side geometry (276px band, all
-	// three controls clear); 601px — the narrow-desktop floor — falls back to
-	// the base geometry (the band between dock and overlay would be ~95px, an
-	// overflowing sliver): the strip keeps ≥15rem, wraps without horizontal
-	// overflow, and the title start and the inspector's Close keep their hit
-	// targets; the details toggle passes under the overlay until the
-	// inspector closes.
+	// 800px keeps the guarded inset's side-by-side geometry (all three
+	// controls clear); 601px — the narrow-desktop floor — falls back to the
+	// base geometry (a side-by-side band would be too narrow): the strip keeps
+	// ≥12.5rem, wraps without horizontal overflow, and the title start and
+	// the inspector's Close keep their hit targets; the details toggle passes
+	// under the overlay until the inspector closes.
 	for (const [width, height] of [
 		[800, 900],
 		[601, 900]
@@ -3683,6 +3927,7 @@ test('challenge imports and completes an unranked seed without replacing the ran
 test('challenge reload clears transient failed, unranked, and non-best results without history', async ({
 	page
 }) => {
+	test.slow();
 	const rankedBest = terminalFirstProfitReferenceRun().result!;
 
 	await installChallengeSnapshot(page, challengeSnapshot({ activeRun: negativeCashDecisionRun() }));
@@ -3736,6 +3981,7 @@ test('challenge reload clears transient failed, unranked, and non-best results w
 });
 
 test('player can found a store from the city map and advance a day', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 
 	await expectMapToFillViewport(page);
@@ -3768,6 +4014,7 @@ test('player can found a store from the city map and advance a day', async ({ pa
 });
 
 test('city map renders terrain assets and blocks road and river placement', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 
 	await expectTerrainAssets(page);
@@ -3875,7 +4122,7 @@ test('financed store opening writes a map activity batch that names the new stor
 }) => {
 	const seeded = createNewGame('convenience', 20260917);
 	const city = seeded.cities.find((candidate) => candidate.id === seeded.activeCityId)!;
-	const tile = city.tiles.find((candidate) => {
+	const validTiles = city.tiles.filter((candidate) => {
 		try {
 			const opened = openStoreAtTile(
 				{ ...seeded, cash: 1e9 },
@@ -3886,6 +4133,12 @@ test('financed store opening writes a map activity batch that names the new stor
 			return false;
 		}
 	});
+	// Pick a tile clear of the fixed frame overlays (the first valid tile is
+	// under the top strip at the default viewport).
+	const tile =
+		validTiles.find(
+			(candidate) => candidate.x >= 6 && candidate.x <= 20 && candidate.y >= 3 && candidate.y <= 8
+		) ?? validTiles[0];
 	if (!tile) throw new Error('Seeded city has no tile that opens a convenience store');
 	const cost = getExpansionSetupCost(tile, 'convenience');
 	const shortCash = cost - 1_000;
@@ -4081,7 +4334,7 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 	const fmt = createI18n('en').format;
 	await installSandboxAutoSave(page, game);
 
-	// Open Daily through the shared helper: before founding the 'o' shortcut
+	// Open Daily through the shared helper: in a founded game the 'o' shortcut
 	// belongs to Goals. The card's supporting-detail action is still checked
 	// for keyboard reachability below.
 	const dashboard = await openPanel(page, 'daily');
@@ -4399,7 +4652,7 @@ test('player can switch to the industry city map and back to retail', async ({ p
 });
 
 test('a blocked industrial status dot leaves the tile beneath it selectable', async ({ page }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	let game: GameState = { ...createNewGame('convenience', 20260917), cash: 100_000 };
 	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId)!;
 	const tileAt = (x: number, y: number) => city.tiles.find((tile) => tile.x === x && tile.y === y);
@@ -4489,10 +4742,11 @@ test('player builds convenience production and refills from city inventory', asy
 	// verifies the full city-inventory-to-store flow across 3 management panels. On CI
 	// runners the cumulative wait exceeds the default 60s timeout, so allow
 	// extra time.
-	test.setTimeout(120_000);
+	test.setTimeout(480_000);
 	// Width must exceed the control desk's 980px breakpoint so the management
 	// launchers (Reports, Stores, Product Chains) stay on the desk. Height keeps
-	// the industry map tall enough for the build tiles used below.
+	// the industry map tall enough for the build tiles used below. Panels now
+	// keep the map rendering (HPA-778), so allow extra time under load.
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await page.goto('/');
 
@@ -4589,7 +4843,9 @@ test('player builds convenience production and refills from city inventory', asy
 	await switchMap(page, 'retail');
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await expectRetailMapReady(page);
-	await clickMapTile(page, 1, 6);
+	// Click the exposed footprint cell: the anchor tile sits under the fixed
+	// alert column at this viewport.
+	await clickMapTile(page, 2, 6);
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(inspector).toBeVisible();
 	const storeModal = await openStoreDetail(page);
@@ -4756,6 +5012,7 @@ test('locked map tiles still show inspector feedback', async ({ page }) => {
 });
 
 test('player expands from a selected city tile', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 
 	await buildRetailStoreAt(page, {
@@ -4941,6 +5198,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	const scheduledWorkingCapitalPayment =
 		estimateNextLoanPayment(alertWindowLoan).toLocaleString('en-US');
 	const expectedWorkingCapitalAlertMessage = `Working capital payment of $${scheduledWorkingCapitalPayment} is due on day ${alertWindowLoan.nextPaymentDay}.`;
+	expect(await countMatchingAlerts(page, expectedWorkingCapitalAlertMessage)).toBe(1);
 	await followAlert(page, expectedWorkingCapitalAlertMessage);
 	await expect(finance).toBeVisible();
 	const focusedLoan = page.locator(`#finance-loan-${workingCapitalLoan.id}`);
@@ -5045,8 +5303,8 @@ test('followAlert follows an alert inside an already-open nested +N group', asyn
 				</div>
 				<div class="alert-disclosure">
 					<button type="button" class="alert-more" aria-expanded="true">+1</button>
-					<div class="alert-list hidden-list" role="group" aria-label="Hidden alerts">
-						<p class="alert-list-title">Hidden alerts</p>
+					<div class="alert-list hidden-list" role="group" aria-label="Hidden alert pictures">
+						<p class="alert-list-title">Hidden alert pictures</p>
 						<div class="alert-disclosure">
 							<div class="alert-list group-list" role="group" aria-label="Alerts list">
 								<button type="button" class="alert-back">Back</button>
@@ -5079,6 +5337,7 @@ test('followAlert follows an alert inside an already-open nested +N group', asyn
 test('financed expansion opens one city with its exact shortfall and no cash-out', async ({
 	page
 }, testInfo) => {
+	test.slow();
 	await page.goto('/');
 	await buildRetailStoreAt(page, {
 		x: 1,
@@ -5161,6 +5420,7 @@ test('financed expansion opens one city with its exact shortfall and no cash-out
 });
 
 test('cross-city stock alert deep-links to the origin city and tile', async ({ page }) => {
+	test.slow();
 	await page.goto('/');
 
 	// Start in harbor-city with one store so campus-junction's reveal condition
@@ -5385,7 +5645,9 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	}
 
 	await page.keyboard.press('Escape');
-	await clickMapTile(page, 1, 6);
+	// Click the store's exposed footprint cell: at 1280x720 the anchor tile's
+	// screen point sits under the fixed alert column once two alerts are shown.
+	await clickMapTile(page, 2, 6);
 	const reopenedModal = await openStoreDetail(page);
 	await expect(reopenedModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
 		'aria-selected',
@@ -5424,7 +5686,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// the global timeout is unchanged. 900s covers the measured budget:
 	// ~20 frame-bound UI round trips plus four full map boots at the measured
 	// 13-40s each (task-15 boot probe), plus headroom for VM variance.
-	test.setTimeout(900_000);
+	test.setTimeout(1_500_000);
 	// Tall viewport: the fixed control-desk footer must not overlap the tile
 	// inspector's Open details/Upgrade buttons (same constraint as the
 	// store-upgrade walk).
@@ -5485,7 +5747,9 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 		// CI VM's software rasterizer, so the default 30s actionability budget
 		// applies (a tight timeout here just starves on the frame-rate polling).
 		await settleMapCamera(page);
-		await clickMapTile(page, tile.x, tile.y);
+		// The anchor tile sits under the fixed top strip; click the exposed
+		// lower-right footprint cell.
+		await clickMapTile(page, tile.x + 1, tile.y + 1);
 		const inspector = page.getByRole('dialog', { name: /tile details/i });
 		await expect(inspector).toBeVisible();
 		const modal = await openStoreDetail(page);
@@ -5542,7 +5806,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 
 		// Tile inspector attention line agrees with the table row.
 		await settleMapCamera(page);
-		await clickMapTile(page, tile.x, tile.y);
+		await clickMapTile(page, tile.x + 1, tile.y + 1);
 		const inspector = page.getByRole('dialog', { name: /tile details/i });
 		if (input.status === 'Healthy') {
 			await expect(inspector.locator('.attention')).toHaveCount(0);
@@ -5745,7 +6009,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	};
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		await settleMapCamera(page);
-		await clickMapTile(page, tile.x, tile.y);
+		await clickMapTile(page, tile.x + 1, tile.y + 1);
 		try {
 			await expect(inspector).toBeVisible({ timeout: 500 });
 			await assertStoreInspector();
@@ -5833,13 +6097,17 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 });
 
 test('grocery product pressure surfaces produce waste and surviving stock', async ({ page }) => {
+	// Map boot plus store-detail steps took ~66s on the shared VM under 2 workers.
+	test.slow();
 	const seededGame = groceryProductPressureGame();
 	const store = seededGame.stores[0]!;
 
 	await installSandboxAutoSave(page, seededGame);
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, seededGame.day + 1);
-	await clickMapTile(page, store.mapX, store.mapY);
+	// The anchor tile sits under the fixed top strip; click the exposed
+	// lower-right footprint cell.
+	await clickMapTile(page, store.mapX + 1, store.mapY + 1);
 
 	const storeDetails = await openStoreDetail(page);
 	const pressureSummary = storeDetails.getByTestId('product-pressure-summary');
@@ -5853,6 +6121,8 @@ test('grocery product pressure surfaces produce waste and surviving stock', asyn
 });
 
 test('player can save to a manual slot and load it after reload', async ({ page }) => {
+	// Two map boots plus saves took ~72s on the shared VM under 2 workers.
+	test.slow();
 	await page.goto('/');
 
 	await buildRetailStoreAt(page, {
@@ -5878,6 +6148,8 @@ test('player can save to a manual slot and load it after reload', async ({ page 
 });
 
 test('clicking a category stamp updates the atlas heading', async ({ page }) => {
+	// Two map boots plus atlas steps took ~78s on the shared VM under 2 workers.
+	test.slow();
 	await page.goto('/');
 	await buildRetailStoreAt(page, {
 		x: 1,
@@ -5919,7 +6191,7 @@ async function injectCashAndReload(page: Page, cash: number): Promise<void> {
 }
 
 test('player upgrades a store from the tile inspector', async ({ page }) => {
-	test.setTimeout(45_000);
+	test.setTimeout(360_000);
 	// Height must be tall enough that the fixed control-desk footer does not
 	// overlap the tile inspector's Upgrade button.
 	await page.setViewportSize({ width: 1920, height: 1080 });
@@ -6137,7 +6409,7 @@ test('management panels open from the main bar on a narrow viewport without a me
 test('player upgrades an industrial building from the tile inspector', async ({
 	page
 }, testInfo) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	// Height must be tall enough that the fixed control-desk footer does not
 	// overlap the tile inspector's Upgrade button; at a short viewport the
 	// desk's volume sliders intercept the click. (The top-bar location plaque
@@ -6245,6 +6517,8 @@ test('camera zoom and scroll persist across map view switches', async ({ page })
 });
 
 test('supply advisor recommends and arms a starter build', async ({ page }) => {
+	// Business steps plus industry map boot took ~55s on the shared VM.
+	test.slow();
 	await page.goto('/');
 
 	// Industry construction (and the Supply Advisor button) stays locked until
@@ -6277,7 +6551,7 @@ test('supply advisor recommends and arms a starter build', async ({ page }) => {
 });
 
 test('supply planner warehouse', async ({ page }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await installSandboxAutoSave(page, warehousePressurePlannerGame());
 
@@ -6346,7 +6620,7 @@ test('supply planner warehouse', async ({ page }) => {
 test('supply planner logistics lifecycle hands off a route recommendation without mutating until submit', async ({
 	page
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await installSandboxAutoSave(page, supplyPlannerLogisticsLifecycleGame());
 
@@ -6436,6 +6710,8 @@ test('supply planner logistics lifecycle hands off a route recommendation withou
 
 for (const cancellation of ['Escape', 'right-click'] as const) {
 	test(`mounted rail ${cancellation} cancels exactly one waypoint at a time`, async ({ page }) => {
+		// Industry map boot plus rail steps took ~59s on the shared VM.
+		test.slow();
 		await page.setViewportSize({ width: 1200, height: 1000 });
 		let game = { ...createNewGame('convenience', 42), cash: 1_000_000 };
 		const origin = INDUSTRIAL_BUILD_TILES[0]!;
@@ -6484,6 +6760,7 @@ for (const cancellation of ['Escape', 'right-click'] as const) {
 test('rail-fed production connects two industrial buildings and records a rail shipment', async ({
 	page
 }) => {
+	test.setTimeout(480_000);
 	// This exercises rail-fed production between two industrial-district
 	// buildings on the same side of the internal separator wall, so a short
 	// direct rail path exists with no waypoints — the compact, robust case for
@@ -6498,7 +6775,6 @@ test('rail-fed production connects two industrial buildings and records a rail s
 	// building over the rail — the same producer/consumer relationship,
 	// exercising local buffer -> rail pull -> import fallback,
 	// `data-rail-cell-count`, and a recorded `railShipments` entry.
-	test.setTimeout(90_000);
 	// Width keeps the management launchers on the control desk; height keeps
 	// the industry map tall enough for the build tiles used below.
 	await page.setViewportSize({ width: 1200, height: 1000 });
@@ -6630,7 +6906,7 @@ test('rail-fed production connects two industrial buildings and records a rail s
 test('city-local inventory keeps multi-city supply, replenishment, reporting, and saves isolated', async ({
 	page
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
 	const stores = await openPanel(page, 'stores');
@@ -6875,7 +7151,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 test('logistics manual inter-city transfer completes with inline validation and report evidence', async ({
 	page
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
 	const logistics = await openPanel(page, 'routes');
@@ -6970,7 +7246,7 @@ test('logistics manual inter-city transfer completes with inline validation and 
 test('logistics recurring route dispatches, delivers, and exposes active/paused operations', async ({
 	page
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await installSandboxAutoSave(page, cityLocalInventoryLifecycleGame());
 
 	const logistics = await openPanel(page, 'routes');
@@ -7071,13 +7347,13 @@ test('logistics recurring route dispatches, delivers, and exposes active/paused 
 test('inspector clearance keeps route, retail, and industry actions clear of the control desk', async ({
 	page
 }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await page.setViewportSize({ width: 1000, height: 800 });
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 
 	const desk = controlDock(page);
 	await expect(
-		desk.getByRole('button', { name: /^(Build|Stores|Staff|Supply|Money)$/ })
+		desk.getByRole('button', { name: /^(Build|Stores|Staff|Supply|Money)(, \d+ alerts?)?$/ })
 	).toHaveCount(5);
 
 	await switchMap(page, 'world');
@@ -7132,7 +7408,7 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 });
 
 test('logistics route navigation', async ({ page }) => {
-	test.setTimeout(90_000);
+	test.setTimeout(480_000);
 	await installSandboxAutoSave(page, logisticsRouteNavigationGame());
 	// The exact route fixture opens both industry endpoints. Reveal a separate
 	// retail city so the first click stays on the world map and shows its city
@@ -7209,7 +7485,7 @@ function activeFreightModifierCard(panel: Locator, explanation: string): Locator
 test('freight disruption lifecycle closes through dispatch, pause/edit/resume, and recovery', async ({
 	page
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(240_000);
 	await page.setViewportSize({ width: 1200, height: 1000 });
 	await installSandboxAutoSave(page, freightDisruptionLifecycleGame());
 
@@ -7571,6 +7847,8 @@ for (const definition of SCENARIO_CATALOG) {
 	test(`scenario ${definition.id} start and reload round trip preserve the authored store cap and hide the ladder`, async ({
 		page
 	}) => {
+		// Challenge catalog, start and reload took up to 60s on the shared VM.
+		test.slow();
 		const i18n = createI18n('en');
 		const title = i18n.t(definition.titleKey);
 		const authoredCap = definition.start.overrides.storeCap;

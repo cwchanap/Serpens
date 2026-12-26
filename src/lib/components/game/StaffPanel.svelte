@@ -613,7 +613,7 @@
 		flex-wrap: wrap;
 	}
 
-	@media (max-width: 720px) {
+	@container shell (max-width: 720px) {
 		.assigned-row,
 		.store-heading,
 		.person-heading {
@@ -692,7 +692,7 @@
 		border-radius: 50%;
 		flex-shrink: 0;
 	}
-	@media (max-width: 800px) {
+	@container shell (max-width: 800px) {
 		.panel {
 			grid-template-columns: 1fr;
 		}
@@ -909,7 +909,7 @@
 		background: var(--moss);
 		color: var(--paper-50);
 	}
-	@media (max-width: 800px) {
+	@container shell (max-width: 800px) {
 		.compact {
 			min-height: 0;
 		}

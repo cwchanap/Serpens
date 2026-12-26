@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
