@@ -91,6 +91,14 @@
 	function badgeCount(badge: AlertBadgeId): number {
 		return badges[badge] ?? 0;
 	}
+
+	function accessibleLabel(label: string, count: number): string {
+		if (count === 0) return label;
+		const alerts = i18n.t(count === 1 ? 'topBar.alertCount.one' : 'topBar.alertCount.other', {
+			count: i18n.format.integer(count)
+		});
+		return i18n.t('frame.bar.badgeLabel', { label, alerts });
+	}
 </script>
 
 <nav
@@ -153,7 +161,7 @@
 			<button
 				type="button"
 				class={['bar-button', { active: activeDestination === destination.id }]}
-				aria-label={label}
+				aria-label={accessibleLabel(label, count)}
 				aria-pressed={activeDestination === destination.id}
 				aria-keyshortcuts={destination.shortcuts}
 				title={`${label} (${destination.shortcutLabel})`}
@@ -369,12 +377,53 @@
 		cursor: not-allowed;
 	}
 
+	/* A centered bar would run under the time controls, so it moves left and shrinks to fit. */
+	@media (max-width: 1240px) {
+		.bottom-bar {
+			left: var(--frame-edge-left);
+			transform: none;
+			max-width: calc(
+				100vw - var(--frame-edge-left) - var(--frame-time-width) - var(--frame-edge-right)
+			);
+		}
+
+		.bar-button {
+			min-width: 0;
+		}
+
+		.bar-notice {
+			left: 0;
+			transform: none;
+			max-width: min(30rem, 100%);
+		}
+	}
+
+	@media (max-width: 800px) {
+		.bottom-bar {
+			left: 12px;
+			max-width: calc(100vw - 12px - var(--frame-time-width) - var(--frame-edge-right));
+			padding: 0 6px;
+		}
+
+		.bar-buttons {
+			gap: 2px;
+		}
+
+		.bar-button {
+			padding: 0 0 6px;
+		}
+
+		.bar-label {
+			font-size: 12px;
+		}
+	}
+
 	@media (max-width: 600px) {
 		.bottom-bar {
 			left: 8px;
 			right: 8px;
 			bottom: var(--frame-bar-bottom);
-			transform: none;
+			max-width: none;
 			height: var(--frame-bar-height);
 			padding: 0 6px;
 			border-radius: 18px;

@@ -64,16 +64,44 @@
 		'post-tier4-profitable-operating-month': 'coin'
 	};
 
-	const compact = $derived((innerWidth.current ?? 1440) <= 600);
+	const viewportWidth = $derived(innerWidth.current ?? 1440);
+	// Below this the map buttons no longer fit beside the goals and cash, so the
+	// strip takes its phone form. Keep in step with the media query in the styles.
+	const compact = $derived(viewportWidth <= 900);
 	let mapSwitchOpen = $state(false);
 
-	const dismissMapSwitchOnOutsidePointer: Attachment<HTMLElement> = (node) => {
-		return on(window, 'pointerdown', (event) => {
+	let medallionButton = $state<HTMLButtonElement | null>(null);
+
+	const dismissMapSwitch: Attachment<HTMLElement> = (node) => {
+		const detachPointer = on(window, 'pointerdown', (event) => {
 			if (!node.contains(event.target as Node)) {
 				mapSwitchOpen = false;
 			}
 		});
+		// Handled here so the page does not open its menu over the switch.
+		const detachEscape = on(node, 'keydown', (event) => {
+			if (event.key !== 'Escape') return;
+			event.preventDefault();
+			event.stopPropagation();
+			closeMapSwitch();
+		});
+		return () => {
+			detachPointer();
+			detachEscape();
+		};
 	};
+
+	function toggleMapSwitch(): void {
+		mapSwitchOpen = !mapSwitchOpen;
+		// WebKit does not focus a clicked button, and Escape needs focus in here.
+		medallionButton?.focus({ preventScroll: true });
+	}
+
+	/** The switch buttons are about to be hidden, so focus moves to the medallion first. */
+	function closeMapSwitch(): void {
+		mapSwitchOpen = false;
+		medallionButton?.focus({ preventScroll: true });
+	}
 
 	const medallionArt = $derived.by(() => {
 		switch (activeMapView) {
@@ -151,6 +179,13 @@
 		};
 	});
 
+	/** Six figures no longer fit beside three goals on a phone. */
+	function formatCash(cash: number): string {
+		return viewportWidth <= 600 && Math.abs(cash) >= 100_000
+			? compactFormats.currency.format(cash)
+			: i18n.format.currency(cash);
+	}
+
 	function formatGoalValueCompact(evidence: ObjectiveEvidence, value: number): string {
 		switch (METRIC_REGISTRY[evidence.metric].format) {
 			case 'currency':
@@ -183,27 +218,28 @@
 	);
 
 	function selectView(view: MapViewId): void {
-		mapSwitchOpen = false;
+		if (mapSwitchOpen) closeMapSwitch();
 		onSelectView(view);
 	}
 </script>
 
 <header
-	class="top-strip"
+	class={['top-strip', { 'switch-open': mapSwitchOpen }]}
 	aria-label={i18n.t('topBar.statusBar')}
 	data-frame-part="top-strip"
-	{@attach compact && mapSwitchOpen && dismissMapSwitchOnOutsidePointer}
+	{@attach compact && mapSwitchOpen && dismissMapSwitch}
 >
 	<div class="city-block">
 		{#if compact}
 			<button
+				bind:this={medallionButton}
 				type="button"
 				class="medallion medallion-button"
 				aria-label={i18n.t('gameMenu.mapView')}
 				aria-expanded={mapSwitchOpen}
 				aria-controls={mapSwitchId}
 				title={i18n.t('gameMenu.mapView')}
-				onclick={() => (mapSwitchOpen = !mapSwitchOpen)}
+				onclick={toggleMapSwitch}
 			>
 				<img src={asset(medallionArt)} alt="" />
 			</button>
@@ -212,7 +248,7 @@
 				<img src={asset(medallionArt)} alt="" />
 			</span>
 		{/if}
-		<h1 class="city-title">{title}</h1>
+		<h1 class="city-title" {title}>{title}</h1>
 		<nav
 			id={mapSwitchId}
 			class={['map-switch', { open: mapSwitchOpen }]}
@@ -280,8 +316,9 @@
 		{#if game}
 			<div class="cash-group">
 				<HudIcon name="coin" />
-				<span class="cash-value" aria-label={i18n.t('topBar.cash')} data-testid="cash-readout"
-					>{i18n.format.currency(game.cash)}</span
+				<span class="sr-only">{i18n.t('topBar.cash')}</span>
+				<span class="cash-value" title={i18n.format.currency(game.cash)} data-testid="cash-readout"
+					>{formatCash(game.cash)}</span
 				>
 				{#if lastReport}
 					<span
@@ -292,10 +329,12 @@
 								negative: lastReport.netCashChange < 0
 							}
 						]}
-						aria-label={i18n.t('frame.cash.change', {
-							change: i18n.format.signedCurrency(lastReport.netCashChange)
-						})}
 					>
+						<span class="sr-only"
+							>{i18n.t('frame.cash.change', {
+								change: i18n.format.signedCurrency(lastReport.netCashChange)
+							})}</span
+						>
 						{#if lastReport.netCashChange > 0}
 							<HudIcon name="up" />
 						{:else if lastReport.netCashChange < 0}
@@ -344,6 +383,11 @@
 		font-family: var(--font-ui);
 	}
 
+	/* The open phone map switch drops over the alert column, which shares z-index 30. */
+	.top-strip.switch-open {
+		z-index: 32;
+	}
+
 	.top-strip > * {
 		pointer-events: auto;
 	}
@@ -371,6 +415,7 @@
 		gap: 14px;
 		padding: 0 16px 0 86px;
 		min-width: 0;
+		max-width: 100%;
 	}
 
 	.medallion {
@@ -409,6 +454,9 @@
 		font-size: 25px;
 		font-weight: 400;
 		line-height: 1.05;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 		color: var(--frame-cream);
 	}
@@ -645,7 +693,44 @@
 		cursor: not-allowed;
 	}
 
-	@media (max-width: 600px) {
+	@media (max-width: 1279px) {
+		.top-strip {
+			grid-template-columns: minmax(0, 1fr) auto auto;
+		}
+
+		.city-block {
+			gap: 10px;
+			padding: 0 10px 0 82px;
+		}
+
+		.map-switch {
+			gap: 4px;
+		}
+
+		.map-view-button {
+			width: 44px;
+			height: 44px;
+		}
+
+		.goals {
+			gap: 8px;
+			padding: 0 12px;
+		}
+
+		.goal-medallion {
+			display: none;
+		}
+
+		.resources {
+			gap: 10px;
+		}
+
+		.cash-value {
+			font-size: 20px;
+		}
+	}
+
+	@media (max-width: 900px) {
 		.top-strip {
 			top: var(--frame-strip-top);
 			left: 10px;
@@ -828,6 +913,13 @@
 		.gear-button :global(img) {
 			width: 20px;
 			height: 20px;
+		}
+	}
+
+	@media (max-width: 380px) {
+		.cash-group > :global(svg),
+		.cash-group > :global(img) {
+			display: none;
 		}
 	}
 </style>

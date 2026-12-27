@@ -53,15 +53,24 @@
 			this.group = group;
 		}
 
-		readonly dismissOnOutsidePointer: Attachment<HTMLElement> = (node) => {
+		readonly dismissible: Attachment<HTMLElement> = (node) => {
 			this.node = node;
-			const detach = on(window, 'pointerdown', (event) => {
+			const detachPointer = on(window, 'pointerdown', (event) => {
 				if (this.open && !node.contains(event.target as Node)) {
 					this.close();
 				}
 			});
+			// Handled here, innermost list first, so the page does not open its menu.
+			const detachEscape = on(node, 'keydown', (event) => {
+				if (event.key !== 'Escape' || !this.open) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.close();
+				this.focusAfterRender(':scope > button');
+			});
 			return () => {
-				detach();
+				detachPointer();
+				detachEscape();
 				if (this.node === node) this.node = null;
 			};
 		};
@@ -74,11 +83,23 @@
 		show(): void {
 			this.group.activate(this);
 			this.open = true;
+			// WebKit does not focus a clicked button, and Escape needs focus in here.
+			this.focusTrigger();
 		}
 
 		close(): void {
 			this.open = false;
 			this.group.deactivate(this);
+		}
+
+		focusTrigger(): void {
+			this.node?.querySelector<HTMLElement>(':scope > button')?.focus({ preventScroll: true });
+		}
+
+		/** Close, keeping focus on the trigger so a panel opened next can return it. */
+		closeToTrigger(): void {
+			this.close();
+			this.focusTrigger();
 		}
 
 		focusAfterRender(selector: string): void {
@@ -129,6 +150,14 @@
 		return alert.message && alert.message.length > 0 ? alert.message : i18n.t('topBar.alerts');
 	}
 
+	function withDaysLeft(label: string, daysLeft: number | null): string {
+		if (daysLeft === null) return label;
+		return i18n.t(daysLeft === 1 ? 'frame.alerts.daysLeft.one' : 'frame.alerts.daysLeft.other', {
+			label,
+			count: i18n.format.integer(daysLeft)
+		});
+	}
+
 	function pictureLabel(picture: AlertPicture): string {
 		const first = picture.alerts[0];
 		if (!first) return i18n.t('topBar.alerts');
@@ -138,7 +167,7 @@
 					message,
 					count: i18n.format.integer(picture.count)
 				})
-			: message;
+			: withDaysLeft(message, picture.daysLeft);
 	}
 
 	function pictureBadge(picture: AlertPicture): string | null {
@@ -148,9 +177,10 @@
 	}
 
 	function effectsLabel(picture: AlertEffectsPicture): string {
-		return i18n.t('frame.alerts.effectsLabel', {
+		const label = i18n.t('frame.alerts.effectsLabel', {
 			count: i18n.format.integer(picture.activeCount)
 		});
+		return picture.activeCount > 1 ? label : withDaysLeft(label, picture.daysLeft);
 	}
 
 	function effectsBadge(picture: AlertEffectsPicture): string | null {
@@ -239,7 +269,7 @@
 				{@const picture = entry.picture}
 				{@const badge = pictureBadge(picture)}
 				{@const disclosure = new ListDisclosure(primaryDisclosures)}
-				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
+				<div class="alert-disclosure" {@attach disclosure.dismissible}>
 					<button
 						type="button"
 						class={['alert-picture', { selected: disclosure.open }]}
@@ -256,7 +286,7 @@
 						{/if}
 					</button>
 					{#if disclosure.open}
-						{@render groupList(picture, () => disclosure.close(), null)}
+						{@render groupList(picture, () => disclosure.closeToTrigger(), null)}
 					{/if}
 				</div>
 			{:else if entry.type === 'more'}
@@ -264,7 +294,7 @@
 					count: i18n.format.integer(entry.hiddenCount)
 				})}
 				{@const disclosure = new ListDisclosure(primaryDisclosures)}
-				<div class="alert-disclosure" {@attach disclosure.dismissOnOutsidePointer}>
+				<div class="alert-disclosure" {@attach disclosure.dismissible}>
 					<button
 						type="button"
 						class="alert-more"
@@ -285,13 +315,13 @@
 							{#each entry.pictures as picture (picture.id)}
 								{@const badge = pictureBadge(picture)}
 								{@const rowDisclosure = new ListDisclosure(hiddenDisclosures)}
-								<div class="alert-disclosure" {@attach rowDisclosure.dismissOnOutsidePointer}>
+								<div class="alert-disclosure" {@attach rowDisclosure.dismissible}>
 									{#if rowDisclosure.open}
 										{@render groupList(
 											picture,
 											() => {
 												rowDisclosure.close();
-												disclosure.close();
+												disclosure.closeToTrigger();
 											},
 											() => {
 												rowDisclosure.close();
@@ -305,7 +335,9 @@
 											aria-label={pictureLabel(picture)}
 											title={pictureLabel(picture)}
 											onclick={() =>
-												selectHiddenPicture(picture, rowDisclosure, () => disclosure.close())}
+												selectHiddenPicture(picture, rowDisclosure, () =>
+													disclosure.closeToTrigger()
+												)}
 										>
 											<span class="list-art">{@render pictureArt(picture.art)}</span>
 											<span class="list-text">{pictureLabel(picture)}</span>

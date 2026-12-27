@@ -53,13 +53,18 @@ describe('BottomBar', () => {
 
 		const badgeFor = (label: string) =>
 			Array.from(document.querySelectorAll('.bottom-bar .bar-button'))
-				.find((node) => node.getAttribute('aria-label') === label)
+				.find((node) => node.querySelector('.bar-label')?.textContent === label)
 				?.querySelector('.bar-badge')?.textContent ?? null;
 		expect(badgeFor('Stores')).toBe('3');
 		expect(badgeFor('Staff')).toBe('1');
 		expect(badgeFor('Money')).toBe('2');
 		expect(badgeFor('Supply')).toBeNull();
 		expect(document.querySelectorAll('.bar-badge')).toHaveLength(3);
+		await expect.element(page.getByRole('button', { name: 'Stores (3 alerts)' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Staff (1 alert)' })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Supply', exact: true }))
+			.toHaveAccessibleName('Supply');
 	});
 
 	it('adds the rail button beside Build only on the industry map', async () => {
