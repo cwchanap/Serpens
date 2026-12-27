@@ -1,2 +1,2 @@
-bun scripts/check-assets.ts --allow-missing
+bun scripts/check-assets.ts --staged --allow-missing
 bunx lint-staged
