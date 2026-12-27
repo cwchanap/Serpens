@@ -265,6 +265,24 @@ describe('TopStrip', () => {
 		await expect.element(medallion).toHaveFocus();
 	});
 
+	it('closes the phone map switch when focus moves outside the strip', async () => {
+		await page.viewport(390, 844);
+		render(TopStrip, baseProps());
+		const medallion = page.getByRole('button', { name: 'Map view' });
+		(await medallion.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(medallion).toHaveAttribute('aria-expanded', 'true');
+		const outside = document.createElement('button');
+		document.body.appendChild(outside);
+		try {
+			outside.focus();
+			await expect.element(medallion).toHaveAttribute('aria-expanded', 'false');
+			expect(document.activeElement).toBe(outside);
+		} finally {
+			outside.remove();
+		}
+	});
+
 	it('closes the phone map switch on Escape without reaching the page', async () => {
 		await page.viewport(390, 844);
 		const pageKeydown = vi.fn();

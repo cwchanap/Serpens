@@ -1,6 +1,6 @@
 import '../../../routes/layout.css';
 import { createRawSnippet } from 'svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { AlertPicture, AlertReadModel } from '$lib/game/alertReadModel';
@@ -300,17 +300,26 @@ describe('frame layout', () => {
 		}
 	);
 
-	it('opens the phone map switch above the alert pictures', async () => {
+	it('opens the phone map switch above an expanded alert group', async () => {
 		await page.viewport(390, 844);
 		renderStrip(lateGame(54_913));
 		render(AlertColumn, {
 			i18n,
-			model: alertModel(4),
+			model: groupedAlertModel(),
 			onSelectAlert: vi.fn(),
 			onOpenEvents: vi.fn()
 		});
-		await page.getByRole('button', { name: 'Map view' }).click();
+		const group = page.getByRole('button', { name: 'First store alert (2)' });
+		(await group.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(page.getByRole('button', { name: 'Second store alert' })).toBeVisible();
+
+		const mapView = page.getByRole('button', { name: 'Map view' });
+		(await mapView.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(mapView).toHaveAttribute('aria-expanded', 'true');
 		await settle();
+		expect(document.querySelector('.alert-list')).toBeNull();
 		const covered = Array.from(document.querySelectorAll('.map-view-button'))
 			.filter((button) => !reachable(button))
 			.map((button) => button.getAttribute('aria-label'));

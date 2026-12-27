@@ -135,6 +135,16 @@
 	const primaryDisclosures = new DisclosureGroup();
 	const hiddenDisclosures = new DisclosureGroup();
 
+	// Focus moving out of the column (e.g. to the map switch) must not leave an open list above it.
+	const dismissOnFocusLeave: Attachment<HTMLElement> = (node) => {
+		return on(node, 'focusout', (event) => {
+			const next = event.relatedTarget;
+			if (!(next instanceof Node) || node.contains(next)) return;
+			primaryDisclosures.closeActive();
+			hiddenDisclosures.closeActive();
+		});
+	};
+
 	// A live update can turn an open group into a single alert; close it and keep focus reachable.
 	$effect.pre(() => {
 		const entries = model.entries;
@@ -272,6 +282,7 @@
 	}
 
 	function openEffects(): void {
+		primaryDisclosures.closeActive();
 		onOpenEvents();
 	}
 </script>
@@ -307,7 +318,12 @@
 	</div>
 {/snippet}
 
-<aside class="alert-column" aria-label={i18n.t('topBar.alerts')} data-frame-part="alert-column">
+<aside
+	class="alert-column"
+	aria-label={i18n.t('topBar.alerts')}
+	data-frame-part="alert-column"
+	{@attach dismissOnFocusLeave}
+>
 	<p class="alerts-announce" aria-live="polite" role="status">
 		{#if model.alertCount > 0}{formatAlertCount(model.alertCount)}{/if}
 	</p>

@@ -1,4 +1,5 @@
 import '$lib/styles/tokens.css';
+import { createRawSnippet } from 'svelte';
 import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -11,6 +12,9 @@ import type {
 } from '$lib/game/alertReadModel';
 import type { GameAlert } from '$lib/game/alerts';
 import AlertColumn from './AlertColumn.svelte';
+import GameModal from './GameModal.svelte';
+
+const eventsBody = createRawSnippet(() => ({ render: () => '<p>Events</p>' }));
 
 function alert(id: string, overrides: Partial<GameAlert> = {}): GameAlert {
 	return {
@@ -370,6 +374,51 @@ describe('AlertColumn', () => {
 		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
 		expect(document.querySelector('.alert-list')).toBeNull();
 		expect(document.activeElement).toBe(singleButton.element());
+	});
+
+	it('closes the open group when a keyboard user opens and closes Events', async () => {
+		const groupFirst = alert('a1', { message: 'Store 1 low on water' });
+		const groupSecond = alert('a2', { message: 'Store 2 low on water' });
+		let modal: ReturnType<typeof render> | null = null;
+		const onOpenEvents = vi.fn(() => {
+			modal = render(GameModal, {
+				title: 'Events',
+				closeLabel: 'Close Events',
+				onClose: async () => {
+					await modal?.unmount();
+					modal = null;
+				},
+				children: eventsBody
+			});
+		});
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] })
+			},
+			{ type: 'effects', picture: effectsPicture({ activeCount: 1, daysLeft: null }) }
+		]);
+		render(AlertColumn, baseProps({ model, onOpenEvents }));
+
+		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		(await groupButton.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.tab();
+		await userEvent.tab();
+		await userEvent.tab();
+		const effects = page.getByRole('button', { name: 'Active effects: 1' });
+		expect(document.activeElement).toBe(effects.element());
+		await userEvent.keyboard('{Enter}');
+
+		expect(onOpenEvents).toHaveBeenCalledTimes(1);
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
+		expect(document.querySelector('.alert-list')).toBeNull();
+		const dialog = page.getByRole('dialog', { name: 'Events' });
+		await expect.element(dialog).toBeVisible();
+		await page.getByRole('button', { name: 'Close Events' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(document.activeElement).toBe(effects.element());
 	});
 
 	it('closes a hidden group list when another top-level trigger opens', async () => {
