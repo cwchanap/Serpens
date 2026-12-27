@@ -210,6 +210,45 @@ describe('AlertColumn', () => {
 		expect(tones).toEqual(['danger', 'danger']);
 	});
 
+	it('shows the nearest bank deadline on a grouped picture while keeping its loan count', async () => {
+		const dueToday = alert('loan-1', {
+			kind: 'upcomingLoanPayment',
+			message: 'Loan payment due',
+			loanId: 'loan-1'
+		});
+		const later = alert('loan-2', {
+			kind: 'upcomingLoanPayment',
+			message: 'Loan payment due',
+			loanId: 'loan-2'
+		});
+		const model = makeModel(
+			[
+				{
+					type: 'picture',
+					picture: picture({
+						id: 'upcomingLoanPayment:bank',
+						kind: 'upcomingLoanPayment',
+						urgency: 7,
+						subject: { kind: 'bank' },
+						alerts: [dueToday, later],
+						count: 2,
+						daysLeft: 0,
+						art: { kind: 'icon', name: 'bank' },
+						badge: 'money'
+					})
+				}
+			],
+			{ badges: { money: 2, stores: 0, staff: 0, supply: 0 } }
+		);
+		render(AlertColumn, baseProps({ model }));
+
+		const trigger = page.getByRole('button', { name: 'Loan payment due (2) (0 days left)' });
+		await expect.element(trigger).toBeVisible();
+		expect(trigger.element().querySelector('.alert-badge')?.textContent).toBe('0');
+		await trigger.click();
+		expect(document.querySelectorAll('.alert-row')).toHaveLength(2);
+	});
+
 	it('opens a single alert directly and keeps route-targeted event-effect leads', async () => {
 		const routeAlert = alert('route-effect', {
 			kind: 'event-modifier',
@@ -297,6 +336,40 @@ describe('AlertColumn', () => {
 		await expect.element(secondButton).toHaveAttribute('aria-expanded', 'true');
 		await expect.element(firstButton).toHaveAttribute('aria-expanded', 'false');
 		expect(groupLists()).toHaveLength(1);
+	});
+
+	it('closes the open group when a keyboard user selects a single alert', async () => {
+		const groupFirst = alert('a1', { message: 'Store 1 low on water' });
+		const groupSecond = alert('a2', { message: 'Store 2 low on water' });
+		const single = alert('b1', { message: 'Single alert' });
+		const onSelectAlert = vi.fn();
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:group', alerts: [groupFirst, groupSecond] })
+			},
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:single', alerts: [single] })
+			}
+		]);
+		render(AlertColumn, baseProps({ model, onSelectAlert }));
+
+		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		const singleButton = page.getByRole('button', { name: 'Single alert' });
+		(await groupButton.element()).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.tab();
+		await userEvent.tab();
+		await userEvent.tab();
+		expect(document.activeElement).toBe(singleButton.element());
+		await userEvent.keyboard('{Enter}');
+
+		expect(onSelectAlert).toHaveBeenCalledWith(single);
+		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
+		expect(document.querySelector('.alert-list')).toBeNull();
+		expect(document.activeElement).toBe(singleButton.element());
 	});
 
 	it('closes a hidden group list when another top-level trigger opens', async () => {
@@ -606,6 +679,42 @@ describe('AlertColumn', () => {
 		await view.rerender(baseProps({ model: pictureModel }));
 		await expect.element(groupButton).toHaveAttribute('aria-expanded', 'false');
 		await expect.element(list).not.toBeInTheDocument();
+	});
+
+	it('collapses an open group and restores focus when a live update leaves one alert', async () => {
+		const first = alert('a1', { message: 'Store 1 low on water' });
+		const second = alert('a2', { message: 'Store 2 low on water' });
+		const groupedModel = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:snacks', alerts: [first, second] })
+			}
+		]);
+		const singleModel = makeModel([
+			{
+				type: 'picture',
+				picture: picture({ id: 'store-stock:snacks', alerts: [first] })
+			}
+		]);
+		const view = render(AlertColumn, baseProps({ model: groupedModel }));
+
+		const groupButton = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await groupButton.click();
+		const secondRow = page.getByRole('button', { name: 'Store 2 low on water' });
+		(await secondRow.element()).focus();
+		await expect.element(page.getByRole('group', { name: 'Alerts list' })).toBeVisible();
+
+		await view.rerender(baseProps({ model: singleModel }));
+		await expect.element(page.getByRole('group', { name: 'Alerts list' })).not.toBeInTheDocument();
+		const singleButton = page.getByRole('button', { name: 'Store 1 low on water' });
+		await expect.element(singleButton).not.toHaveAttribute('aria-expanded');
+		await expect.element(singleButton).toHaveFocus();
+
+		await view.rerender(baseProps({ model: groupedModel }));
+		await expect
+			.element(page.getByRole('button', { name: 'Store 1 low on water (2)' }))
+			.toHaveAttribute('aria-expanded', 'false');
+		expect(document.querySelector('.alert-list')).toBeNull();
 	});
 
 	it('closes an open hidden group list and a +N list when their sources disappear without reopening', async () => {

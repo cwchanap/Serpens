@@ -486,9 +486,9 @@
 		.bar-notice {
 			left: 8px;
 			right: auto;
-			bottom: calc(100% + 6px);
+			bottom: calc(100% + var(--frame-time-height) + 14px);
 			transform: none;
-			max-width: calc(100% - 250px);
+			max-width: calc(100% - 16px);
 			flex-wrap: wrap;
 			padding: 3px 8px;
 		}

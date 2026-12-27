@@ -4,6 +4,7 @@ import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { AlertPicture, AlertReadModel } from '$lib/game/alertReadModel';
+import type { GameAlert } from '$lib/game/alerts';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import { createNewGame } from '$lib/game/state';
 import type { DailyReport, GameState, ProgressionTierId } from '$lib/game/types';
@@ -62,6 +63,33 @@ function alertModel(count: number): AlertReadModel {
 	};
 }
 
+function groupedAlertModel(): AlertReadModel {
+	const alerts: GameAlert[] = [
+		{ id: 'a0', kind: 'store-stock', message: 'First store alert', storeId: 's' },
+		{ id: 'a1', kind: 'store-stock', message: 'Second store alert', storeId: 's' }
+	];
+	const picture: AlertPicture = {
+		id: 'store-stock:s',
+		kind: 'store-stock',
+		urgency: 4,
+		subject: { kind: 'unknown' },
+		art: { kind: 'icon', name: 'alert' },
+		count: 2,
+		daysLeft: null,
+		badge: 'stores',
+		alerts
+	};
+	return {
+		pictures: [picture],
+		hiddenPictures: [],
+		hiddenCount: 0,
+		effects: null,
+		entries: [{ type: 'picture', picture }],
+		badges: { money: 0, stores: 2, staff: 0, supply: 0 },
+		alertCount: 2
+	};
+}
+
 function renderStrip(game: GameState, title = 'Harbor City') {
 	return render(TopStrip, {
 		i18n,
@@ -115,7 +143,8 @@ describe('frame layout', () => {
 		[1440, 900],
 		[1280, 820],
 		[960, 640],
-		[768, 1024]
+		[768, 1024],
+		[390, 844]
 	])('keeps the time controls clear of open shells at %ix%i', async (width, height) => {
 		await page.viewport(width, height);
 		render(TimeControls, { i18n, day: 1234 });
@@ -171,6 +200,66 @@ describe('frame layout', () => {
 				await bar.unmount();
 			}
 			expect(problems).toEqual([]);
+		}
+	);
+
+	it.each([
+		[1280, 720],
+		[960, 640]
+	])('keeps expanded alert rows clickable above an open tray at %ix%i', async (width, height) => {
+		await page.viewport(width, height);
+		render(AlertColumn, {
+			i18n,
+			model: groupedAlertModel(),
+			onSelectAlert: vi.fn(),
+			onOpenEvents: vi.fn()
+		});
+		render(GameTray, {
+			title: 'Supply',
+			closeLabel: 'Close Supply',
+			variant: 'wide',
+			onClose: vi.fn(),
+			children: tallBody
+		});
+		await page.getByRole('button', { name: 'First store alert (2)' }).click();
+		await settle();
+		const rows = Array.from(document.querySelectorAll('.alert-row'));
+		expect(rows).toHaveLength(2);
+		expect(rows.map((row) => reachable(row))).toEqual([true, true]);
+	});
+
+	it.each([
+		[390, 'ja'],
+		[320, 'en']
+	] as const)(
+		'keeps the localized save retry clear of the phone clock at %ipx (%s)',
+		async (width, locale) => {
+			await page.viewport(width, 844);
+			const localized = createI18n(locale);
+			render(TimeControls, { i18n: localized, day: 1234 });
+			render(BottomBar, {
+				i18n: localized,
+				activeMapView: 'retail',
+				disabledReason: localized.t('controlDesk.saveReadFailedHint'),
+				onRetrySaveRead: vi.fn(),
+				onToggleBuild: vi.fn(),
+				onOpenDestination: vi.fn()
+			});
+			await settle();
+			const notice = rect('.bar-notice');
+			const covered = ['.delivery-plaque', '.time-plaque'].filter((part) =>
+				overlap(notice, rect(part))
+			);
+			expect(covered).toEqual([]);
+			const retry = document.querySelector('.save-read-retry')!;
+			expect(reachable(retry)).toBe(true);
+			expect(retry.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				rect('.time-controls').top + 0.5
+			);
+			const blocked = Array.from(document.querySelectorAll('.time-controls button'))
+				.filter((button) => !reachable(button))
+				.map((button) => button.getAttribute('aria-label'));
+			expect(blocked).toEqual([]);
 		}
 	);
 
