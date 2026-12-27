@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-gu3v3a] # temporary: prove the asset restore while the PR is a draft
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
