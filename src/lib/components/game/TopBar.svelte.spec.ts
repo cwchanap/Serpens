@@ -101,7 +101,7 @@ describe('TopBar', () => {
 	});
 
 	it('renders the location, day and cash', async () => {
-		expect.assertions(4);
+		expect.assertions(5);
 		render(TopBar, {
 			eyebrow: 'Retail City Map',
 			title: 'Harbor City',
@@ -119,6 +119,8 @@ describe('TopBar', () => {
 		await expect.element(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 		await expect.element(page.getByLabelText('Day 42')).toBeVisible();
 		await expect.element(page.getByText(/\$128,400/)).toBeVisible();
+		const clock = document.querySelector<HTMLElement>('.day-ticker .hud-icon-image')!;
+		expect(getComputedStyle(clock).width).toBe('18px');
 	});
 
 	it('shows the alert count and deep-links a clicked alert', async () => {

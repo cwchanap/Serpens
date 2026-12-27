@@ -172,7 +172,8 @@
 		font: 700 18px var(--font-mono);
 		white-space: nowrap;
 	}
-	.day :global(svg) {
+	.day :global(svg),
+	.day :global(.hud-icon-image) {
 		width: 18px;
 		height: 18px;
 		color: var(--brass-700);

@@ -367,6 +367,29 @@ describe('AlertColumn', () => {
 		expect(onSelectAlert).toHaveBeenCalledWith(hiddenGroupSecond);
 	});
 
+	it('moves focus into and back out of a hidden grouped row', async () => {
+		const hiddenGroupFirst = alert('hidden-1', { message: 'Hidden group first' });
+		const hiddenGroupSecond = alert('hidden-2', { message: 'Hidden group second' });
+		const hiddenPictures = [
+			picture({ id: 'hidden:group', alerts: [hiddenGroupFirst, hiddenGroupSecond] })
+		];
+		const model = makeModel([
+			{ type: 'more', hiddenCount: hiddenPictures.length, pictures: hiddenPictures }
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
+		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
+		const row = hiddenList.getByRole('button', { name: 'Hidden group first (2)' });
+		(await row.element()).focus();
+		await userEvent.keyboard('{Enter}');
+
+		const back = page.getByRole('button', { name: 'Back' });
+		await expect.element(back).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(row).toHaveFocus();
+	});
+
 	it('closes an open group list when its picture leaves the model and stays closed if it returns', async () => {
 		const first = alert('a1', { message: 'Store 1 low on water' });
 		const second = alert('a2', { message: 'Store 2 low on water' });

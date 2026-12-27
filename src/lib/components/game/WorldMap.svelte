@@ -847,7 +847,8 @@
 		align-items: center;
 		gap: 8px;
 	}
-	.city-operating :global(svg) {
+	.city-operating :global(svg),
+	.city-operating :global(.hud-icon-image) {
 		width: 14px;
 		height: 14px;
 		flex-shrink: 0;
@@ -880,7 +881,8 @@
 	.open-city:only-child {
 		grid-column: 1 / -1;
 	}
-	.city-actions :global(svg) {
+	.city-actions :global(svg),
+	.city-actions :global(.hud-icon-image) {
 		width: 18px;
 		height: 18px;
 	}

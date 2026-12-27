@@ -40,6 +40,7 @@
 			class="game-modal-dismiss"
 			tabindex="-1"
 			aria-hidden="true"
+			onmousedown={(event) => event.preventDefault()}
 			onclick={onClose}
 		></button>
 	{/if}

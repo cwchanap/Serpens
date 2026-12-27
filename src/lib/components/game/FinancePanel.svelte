@@ -1239,7 +1239,8 @@
 		gap: 7px;
 		font-size: 10px;
 	}
-	.metric-label :global(svg) {
+	.metric-label :global(svg),
+	.metric-label :global(.hud-icon-image) {
 		width: 17px;
 		height: 17px;
 		fill: none;

@@ -131,7 +131,7 @@ describe('WorldMap', () => {
 	});
 
 	it('selects cities and opens a revealed city from the inspector', async () => {
-		expect.assertions(7);
+		expect.assertions(9);
 		const onSelectCity = vi.fn();
 		const onOpenCity = vi.fn();
 		const onCloseInspector = vi.fn();
@@ -147,6 +147,10 @@ describe('WorldMap', () => {
 		await expect.element(page.getByText('1.35×', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('+1', { exact: true })).toBeVisible();
 		await expect.element(page.getByRole('img', { name: 'Games', exact: true })).toBeVisible();
+		const summaryLock = document.querySelector<HTMLElement>('.city-operating .hud-icon-image')!;
+		expect(getComputedStyle(summaryLock).width).toBe('14px');
+		const actionLock = document.querySelector<HTMLElement>('.city-actions .hud-icon-image')!;
+		expect(getComputedStyle(actionLock).width).toBe('18px');
 		await page.getByRole('button', { name: /^Campus Junction$/i }).click();
 		expect(onSelectCity).toHaveBeenCalledWith('campus-junction');
 		await expect.element(page.getByRole('dialog', { name: /city details/i })).toBeVisible();
