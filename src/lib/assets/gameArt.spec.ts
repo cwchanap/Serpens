@@ -357,6 +357,23 @@ describe('game art asset constants', () => {
 		}
 	});
 
+	it('preserves light details and clears the air gaps around factory pipes', () => {
+		// Sample the parts of these 96 px cutouts that background removal damaged.
+		for (const [building, x, y, alpha] of [
+			['flour-mill', 24, 16, 255], // upper-left sail
+			['gift-workshop', 60, 16, 255], // chimney rim
+			['oilseed-farm', 49, 17, 255], // left silo cap
+			['water-filtration-plant', 63, 14, 255], // pipe over the blue tank
+			['water-filtration-plant', 20, 32, 0], // between the left pipes
+			['water-bottler', 21, 33, 0], // behind the tank inlet
+			['water-bottler', 81, 34, 0] // inside the right pipe bend
+		] as const) {
+			const path = INDUSTRIAL_BUILDING_ART[building];
+			const { data, width } = PNG.sync.read(readFileSync(staticPath(path)));
+			expect(data[(y * width + x) * 4 + 3], `${path} at (${x}, ${y})`).toBe(alpha);
+		}
+	});
+
 	it('defines product art for every product category', () => {
 		expect(Object.keys(PRODUCT_ART).sort()).toEqual(productIds);
 		expect(PRODUCT_ART_LIST).toHaveLength(productIds.length);
