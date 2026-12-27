@@ -23,7 +23,8 @@ export const ja = {
 			stores: '店舗',
 			staff: 'スタッフ',
 			supply: '供給',
-			money: '資金'
+			money: '資金',
+			badgeLabel: '{label}（{alerts}）'
 		},
 		goals: {
 			complete: '会社目標をすべて達成'
@@ -36,7 +37,11 @@ export const ja = {
 			moreLabel: '非表示の通知 {count} 件を表示',
 			hiddenList: '非表示の通知',
 			effectsLabel: '有効な効果：{count}',
-			back: '戻る'
+			back: '戻る',
+			daysLeft: {
+				one: '{label}（残り{count}日）',
+				other: '{label}（残り{count}日）'
+			}
 		},
 		time: {
 			label: '時間操作',

@@ -85,6 +85,9 @@
 	);
 	--frame-edge-right: 20px;
 	--frame-gap: 20px;
+	/* Space kept free for the day plaque and play buttons in the bottom right corner. */
+	--frame-time-width: 292px;
+	--frame-time-height: 140px;
 	--frame-drawer-width: 392px;
 }
 

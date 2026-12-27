@@ -59,7 +59,7 @@
 	.game-tray {
 		position: fixed;
 		left: 50%;
-		bottom: calc(var(--frame-edge-bottom) + var(--frame-gap));
+		bottom: calc(var(--frame-bar-bottom) + var(--frame-time-height) + var(--frame-gap));
 		transform: translateX(-50%);
 		z-index: 40;
 		display: flex;
@@ -69,7 +69,10 @@
 		max-width: calc(100vw - 2 * var(--frame-edge-right));
 		max-height: min(
 			56dvh,
-			calc(100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - 2 * var(--frame-gap))
+			calc(
+				100dvh - var(--frame-edge-top) - var(--frame-bar-bottom) - var(--frame-time-height) - 2 *
+					var(--frame-gap)
+			)
 		);
 		padding: 1rem 1.1rem 1.1rem;
 		border: 2px solid var(--frame-outline);

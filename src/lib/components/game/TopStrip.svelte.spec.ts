@@ -1,5 +1,5 @@
 import '$lib/styles/tokens.css';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
@@ -90,7 +90,10 @@ describe('TopStrip', () => {
 		const change = document.querySelector('.cash-change')!;
 		expect(change.textContent).toContain('+$866');
 		expect(change.className).toContain('positive');
-		expect(change.getAttribute('aria-label')).toBe('Last report change: +$866');
+		// Generic elements cannot be named, so both figures are read as text.
+		expect(change.querySelector('.sr-only')?.textContent).toBe('Last report change: +$866');
+		expect(document.querySelector('.cash-group .sr-only')?.textContent).toBe('Cash');
+		expect(document.querySelectorAll('.cash-group [aria-label]')).toHaveLength(0);
 
 		const negative = render(
 			TopStrip,
@@ -101,7 +104,7 @@ describe('TopStrip', () => {
 				})
 			})
 		);
-		await expect.element(page.getByText('-$250')).toBeVisible();
+		await expect.element(page.getByText('-$250', { exact: true })).toBeVisible();
 		expect(document.querySelectorAll('.cash-change.negative')).toHaveLength(1);
 		await negative.unmount();
 	});
@@ -259,5 +262,24 @@ describe('TopStrip', () => {
 		await industry.click();
 		expect(onSelectView).toHaveBeenCalledWith('industry');
 		expect(getComputedStyle(nav).display).toBe('none');
+		await expect.element(medallion).toHaveFocus();
+	});
+
+	it('closes the phone map switch on Escape without reaching the page', async () => {
+		await page.viewport(390, 844);
+		const pageKeydown = vi.fn();
+		window.addEventListener('keydown', pageKeydown);
+		render(TopStrip, baseProps());
+		const medallion = page.getByRole('button', { name: 'Map view' });
+		await expect.element(medallion).toBeVisible();
+
+		// A bare click() leaves focus alone, like a pointer press in WebKit.
+		(medallion.element() as HTMLButtonElement).click();
+		await expect.element(medallion).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(medallion).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(medallion).toHaveFocus();
+		expect(pageKeydown).not.toHaveBeenCalled();
+		window.removeEventListener('keydown', pageKeydown);
 	});
 });

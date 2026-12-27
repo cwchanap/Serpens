@@ -25,7 +25,8 @@ export const en = {
 			stores: 'Stores',
 			staff: 'Staff',
 			supply: 'Supply',
-			money: 'Money'
+			money: 'Money',
+			badgeLabel: '{label} ({alerts})'
 		},
 		goals: {
 			complete: 'Company goals complete'
@@ -38,7 +39,11 @@ export const en = {
 			moreLabel: 'Show {count} hidden alerts',
 			hiddenList: 'Hidden alerts',
 			effectsLabel: 'Active effects: {count}',
-			back: 'Back'
+			back: 'Back',
+			daysLeft: {
+				one: '{label} ({count} day left)',
+				other: '{label} ({count} days left)'
+			}
 		},
 		time: {
 			label: 'Time controls',

@@ -149,6 +149,11 @@ describe('AlertColumn', () => {
 			'5',
 			'2'
 		]);
+		expect(buttons.map((node) => node.getAttribute('aria-label'))).toEqual([
+			'Store 1 low on water (2)',
+			'Loan payment due in 5 days (5 days left)',
+			'Active effects: 1 (2 days left)'
+		]);
 		expect(buttons.map((node) => node.getAttribute('data-tone'))).toEqual([
 			'danger',
 			'info',
@@ -388,6 +393,109 @@ describe('AlertColumn', () => {
 		await expect.element(back).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		await expect.element(row).toHaveFocus();
+	});
+
+	it('closes an open list on Escape, returns focus and keeps the key from the page', async () => {
+		const pageKeydown = vi.fn();
+		window.addEventListener('keydown', pageKeydown);
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'stock',
+					alerts: [alert('a1', { message: 'Store 1 low on water' }), alert('a2')]
+				})
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+		const trigger = page.getByRole('button', { name: 'Store 1 low on water (2)' });
+		await expect.element(trigger).toBeVisible();
+
+		// A bare click() leaves focus alone, like a pointer press in WebKit.
+		(trigger.element() as HTMLButtonElement).click();
+		await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(trigger).toHaveFocus();
+		expect(pageKeydown).not.toHaveBeenCalled();
+
+		await userEvent.keyboard('{Escape}');
+		expect(pageKeydown).toHaveBeenCalledTimes(1);
+		window.removeEventListener('keydown', pageKeydown);
+	});
+
+	it('steps out of a hidden group one level per Escape', async () => {
+		const hiddenPictures = [
+			picture({
+				id: 'hidden:group',
+				alerts: [alert('h1', { message: 'Hidden group first' }), alert('h2')]
+			})
+		];
+		render(
+			AlertColumn,
+			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
+		);
+		const more = page.getByRole('button', { name: 'Show 1 hidden alerts' });
+		await more.click();
+		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
+		await row.click();
+		await expect.element(page.getByRole('button', { name: 'Back' })).toHaveFocus();
+
+		await userEvent.keyboard('{Escape}');
+		await expect.element(row).toHaveFocus();
+		await expect.element(more).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(more).toHaveAttribute('aria-expanded', 'false');
+		await expect.element(more).toHaveFocus();
+	});
+
+	it('focuses the list trigger before reporting a chosen alert', async () => {
+		const focused: (string | null)[] = [];
+		const onSelectAlert = vi.fn(() => {
+			focused.push(document.activeElement?.getAttribute('aria-label') ?? null);
+		});
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'stock',
+					alerts: [
+						alert('a1', { message: 'Store 1 low on water' }),
+						alert('a2', { message: 'Store 2 low on water' })
+					]
+				})
+			},
+			{
+				type: 'more',
+				hiddenCount: 2,
+				pictures: [
+					picture({ id: 'single', alerts: [alert('h1', { message: 'Hidden single' })] }),
+					picture({
+						id: 'group',
+						alerts: [
+							alert('h2', { message: 'Hidden group first' }),
+							alert('h3', { message: 'Hidden group second' })
+						]
+					})
+				]
+			}
+		]);
+		render(AlertColumn, baseProps({ model, onSelectAlert }));
+
+		await page.getByRole('button', { name: 'Store 1 low on water (2)' }).click();
+		await page.getByRole('button', { name: 'Store 2 low on water' }).click();
+		const more = page.getByRole('button', { name: 'Show 2 hidden alerts' });
+		await more.click();
+		await page.getByRole('button', { name: 'Hidden single' }).click();
+		await more.click();
+		await page.getByRole('button', { name: 'Hidden group first (2)' }).click();
+		await page.getByRole('button', { name: 'Hidden group second' }).click();
+
+		expect(focused).toEqual([
+			'Store 1 low on water (2)',
+			'Show 2 hidden alerts',
+			'Show 2 hidden alerts'
+		]);
 	});
 
 	it('closes an open group list when its picture leaves the model and stays closed if it returns', async () => {

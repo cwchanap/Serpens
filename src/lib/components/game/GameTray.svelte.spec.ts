@@ -90,7 +90,7 @@ describe('GameTray', () => {
 		expect(document.activeElement).toBe(outside);
 	});
 
-	it('sits above the bottom bar and stays capped so the map remains visible', async () => {
+	it('sits above the time controls and stays capped so the map remains visible', async () => {
 		await page.viewport(1440, 900);
 		const tallContent = createRawSnippet(() => ({
 			render: () => '<div style="height: 2000px">Tall tray body</div>'
@@ -102,7 +102,7 @@ describe('GameTray', () => {
 
 		expect(style.containerName).toBe('shell');
 		expect(style.containerType).toBe('inline-size');
-		expect(rect.bottom).toBeCloseTo(900 - 140, 0);
+		expect(rect.bottom).toBeCloseTo(900 - 176, 0);
 		expect(rect.top).toBeGreaterThan(0);
 		expect(rect.height).toBeLessThanOrEqual(900 * 0.56 + 1);
 		expect(rect.width).toBeLessThan(1440);

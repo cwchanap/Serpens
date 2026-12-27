@@ -23,7 +23,8 @@ export const zhHant = {
 			stores: '商店',
 			staff: '員工',
 			supply: '供應',
-			money: '金錢'
+			money: '金錢',
+			badgeLabel: '{label}（{alerts}）'
 		},
 		goals: {
 			complete: '公司目標全部完成'
@@ -36,7 +37,11 @@ export const zhHant = {
 			moreLabel: '顯示 {count} 則隱藏警示',
 			hiddenList: '隱藏的警示',
 			effectsLabel: '生效中的效果：{count}',
-			back: '返回'
+			back: '返回',
+			daysLeft: {
+				one: '{label}（剩餘 {count} 天）',
+				other: '{label}（剩餘 {count} 天）'
+			}
 		},
 		time: {
 			label: '時間控制',
