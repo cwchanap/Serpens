@@ -810,7 +810,6 @@
 		border-radius: 2px;
 		background: var(--paper-200);
 		padding: 0.2rem;
-		object-fit: cover;
 	}
 
 	.build-option > span {

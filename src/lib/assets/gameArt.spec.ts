@@ -9,6 +9,8 @@ import * as gameArt from './gameArt';
 import {
 	ARCHETYPE_STORE_ART,
 	CITY_EMBLEM_ART_LIST,
+	CITY_PAVING_ART_LIST,
+	CITY_SCENERY_ART_LIST,
 	EVENT_SCENE_ART_LIST,
 	GOAL_BADGE_ART_LIST,
 	INDUSTRIAL_BUILDING_ART,
@@ -294,7 +296,9 @@ describe('game art asset constants', () => {
 
 	it('uses transparent PNG storefront cutouts', () => {
 		for (const art of STORE_ART_LIST) {
-			const { opaquePixels, transparentPixels } = imageStats(art.path);
+			const { width, height, opaquePixels, transparentPixels } = imageStats(art.path);
+
+			expect([width, height], art.path).toEqual([512, 512]);
 
 			expect(
 				transparentPixels,
@@ -305,6 +309,70 @@ describe('game art asset constants', () => {
 			);
 		}
 	}, 15000);
+
+	it('registers the standing city scenery at double map resolution', () => {
+		const folder = '/assets/game/city';
+		const files = readdirSync(staticPath(folder)).filter((name) => !name.startsWith('.'));
+		expect(files.map((name) => `${folder}/${name}`).sort()).toEqual(
+			[...CITY_SCENERY_ART_LIST].sort()
+		);
+		expect(CITY_SCENERY_ART_LIST).toHaveLength(19);
+		for (const path of CITY_SCENERY_ART_LIST) {
+			const large = path.includes('-large-');
+			const { width, height, opaquePixels, transparentPixels } = imageStats(path);
+			expect(width, path).toBe(large ? 256 : 128);
+			expect(height, path).toBeLessThanOrEqual(large ? 310 : 220);
+			expect(transparentPixels, path).toBeGreaterThan(0);
+			expect(opaquePixels, path).toBeGreaterThan(width * height * 0.1);
+		}
+	});
+
+	it('provides opaque ground tiles for the angled maps', () => {
+		expect(CITY_PAVING_ART_LIST).toEqual([
+			'/assets/game/terrain/downtown-paving.png',
+			'/assets/game/terrain/mall-paving.png'
+		]);
+		for (const path of [...CITY_PAVING_ART_LIST, INDUSTRY_TERRAIN_ART.industrial]) {
+			expect(imageStats(path), path).toMatchObject({ width: 64, height: 64, opaquePixels: 4096 });
+		}
+	});
+
+	it('keeps the center of the salt mound and factory tanks solid after removing white backgrounds', () => {
+		for (const path of [
+			INDUSTRY_RESOURCE_ART['salt-deposit'],
+			INDUSTRIAL_BUILDING_ART['plastic-plant'],
+			INDUSTRIAL_BUILDING_ART['chemical-plant'],
+			INDUSTRIAL_BUILDING_ART['oil-press']
+		]) {
+			const { data, width } = PNG.sync.read(readFileSync(staticPath(path)));
+			// These 96 px sprites have solid artwork across the central 24 px square.
+			// The open spaces between pipes lie outside it.
+			let minAlpha = 255;
+			for (let y = 36; y < 60; y++) {
+				for (let x = 36; x < 60; x++) {
+					minAlpha = Math.min(minAlpha, data[(y * width + x) * 4 + 3]!);
+				}
+			}
+			expect(minAlpha, path).toBe(255);
+		}
+	});
+
+	it('preserves light details and clears the air gaps around factory pipes', () => {
+		// Sample the parts of these 96 px cutouts that background removal damaged.
+		for (const [building, x, y, alpha] of [
+			['flour-mill', 24, 16, 255], // upper-left sail
+			['gift-workshop', 60, 16, 255], // chimney rim
+			['oilseed-farm', 49, 17, 255], // left silo cap
+			['water-filtration-plant', 63, 14, 255], // pipe over the blue tank
+			['water-filtration-plant', 20, 32, 0], // between the left pipes
+			['water-bottler', 21, 33, 0], // behind the tank inlet
+			['water-bottler', 81, 34, 0] // inside the right pipe bend
+		] as const) {
+			const path = INDUSTRIAL_BUILDING_ART[building];
+			const { data, width } = PNG.sync.read(readFileSync(staticPath(path)));
+			expect(data[(y * width + x) * 4 + 3], `${path} at (${x}, ${y})`).toBe(alpha);
+		}
+	});
 
 	it('defines product art for every product category', () => {
 		expect(Object.keys(PRODUCT_ART).sort()).toEqual(productIds);

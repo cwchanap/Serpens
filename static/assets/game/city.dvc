@@ -1,0 +1,6 @@
+outs:
+- md5: dc53991b008c0c00463575faf343731e.dir
+  size: 1038793
+  nfiles: 19
+  hash: md5
+  path: city

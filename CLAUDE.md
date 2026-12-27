@@ -32,7 +32,7 @@ Run via `bun run <script>` (or `npm run` — both work):
 
 ## Game assets (DVC)
 
-Everything under `static/assets/game/` is stored in a private Google Drive folder through DVC, not in Git. Git keeps one `.dvc` pointer per folder (`audio`, `events`, `industry`, `products`, `rail`, `shops`, `staff`, `terrain`, `ui`, `world`). UI fonts and app icons stay in Git.
+Everything under `static/assets/game/` is stored in a private Google Drive folder through DVC, not in Git. Git keeps one `.dvc` pointer per folder (`audio`, `city`, `events`, `industry`, `products`, `rail`, `shops`, `staff`, `terrain`, `ui`, `world`). UI fonts and app icons stay in Git.
 
 - **Get the files**: `bun run assets:pull`, after a clone and after any Git pull or branch switch that changes a `.dvc` file. It needs Python 3.12, installs the pinned DVC into `.venv-dvc`, and runs `dvc pull`.
 - **Sign in once.** Credentials go in `.dvc/config.local` or the environment and are never committed.
