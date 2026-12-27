@@ -1,15 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { UI_ICON_NAMES } from '$lib/assets/gameArt';
 import HudIcon from './HudIcon.svelte';
-
-vi.mock('$lib/assets/gameArt', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/assets/gameArt')>();
-	return {
-		...actual,
-		UI_ICON_ART: { coin: '/assets/game/icons/coin.png' }
-	};
-});
 
 describe('HudIcon', () => {
 	it('renders registered UI_ICON_ART as an image', () => {
@@ -19,22 +11,22 @@ describe('HudIcon', () => {
 
 		expect(image).not.toBeNull();
 		expect(image?.getAttribute('alt')).toBe('Coins');
-		expect(image?.getAttribute('src')).toContain('/assets/game/icons/coin.png');
+		expect(image?.getAttribute('src')).toContain('/assets/game/ui/icons/coin.png');
 	});
 
 	it('falls back to the line icon when a name has no art', () => {
 		expect.assertions(3);
-		const { container } = render(HudIcon, { name: 'truck', label: 'Truck' });
+		const { container } = render(HudIcon, { name: 'details', label: 'Details' });
 		const svg = container.querySelector('svg');
 
 		expect(container.querySelector('img')).toBeNull();
 		expect(svg?.getAttribute('role')).toBe('img');
-		expect(svg?.getAttribute('aria-label')).toBe('Truck');
+		expect(svg?.getAttribute('aria-label')).toBe('Details');
 	});
 
 	it('keeps the icon decorative when no label is given', () => {
 		expect.assertions(3);
-		const { container } = render(HudIcon, { name: 'alert' });
+		const { container } = render(HudIcon, { name: 'details' });
 		const svg = container.querySelector('svg');
 
 		expect(svg?.getAttribute('aria-hidden')).toBe('true');

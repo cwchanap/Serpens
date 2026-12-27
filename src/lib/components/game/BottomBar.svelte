@@ -2,7 +2,7 @@
 	import type { UiIconName } from '$lib/assets/gameArt';
 	import type { AlertBadgeId } from '$lib/game/alerts';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
-	import type { GameDestinationId } from '$lib/game/navigation';
+	import { getGameDestination, type GameDestinationId } from '$lib/game/navigation';
 	import type { I18nBundle, TranslationKey } from '$lib/i18n';
 	import HudIcon from './HudIcon.svelte';
 
@@ -46,45 +46,49 @@
 		id: BarDestination;
 		icon: UiIconName;
 		labelKey: TranslationKey;
-		shortcuts: string;
-		shortcutLabel: string;
 		badge: AlertBadgeId;
 	}[] = [
 		{
 			id: 'stores',
 			icon: 'stores',
 			labelKey: 'frame.bar.stores',
-			shortcuts: 'T P',
-			shortcutLabel: 'T / P',
 			badge: 'stores'
 		},
 		{
 			id: 'staff',
 			icon: 'people',
 			labelKey: 'frame.bar.staff',
-			shortcuts: 'H',
-			shortcutLabel: 'H',
 			badge: 'staff'
 		},
 		{
 			id: 'supply',
 			icon: 'box',
 			labelKey: 'frame.bar.supply',
-			shortcuts: 'G L',
-			shortcutLabel: 'G / L',
 			badge: 'supply'
 		},
 		{
 			id: 'money',
 			icon: 'coin',
 			labelKey: 'frame.bar.money',
-			shortcuts: 'R F',
-			shortcutLabel: 'R / F',
 			badge: 'money'
 		}
 	];
 
+	function shortcutKeys(id: GameDestinationId): string {
+		return getGameDestination(id)
+			.shortcuts.map(({ key }) => key.toUpperCase())
+			.join(' ');
+	}
+
+	function shortcutLabel(id: GameDestinationId): string {
+		return getGameDestination(id)
+			.shortcuts.map(({ key }) => key.toUpperCase())
+			.join(' / ');
+	}
+
 	const buildLabel = $derived(i18n.t('frame.bar.build'));
+	const buildShortcuts = shortcutKeys('build');
+	const buildShortcutLabel = shortcutLabel('build');
 	const buildIsDisabled = $derived(buildDisabled || activeMapView === 'world');
 	const showRail = $derived(activeMapView === 'industry');
 
@@ -132,8 +136,8 @@
 			class={['bar-button', 'bar-build', { active: buildActive || activeDestination === 'build' }]}
 			aria-label={buildLabel}
 			aria-pressed={buildActive || activeDestination === 'build'}
-			aria-keyshortcuts="B"
-			title={`${buildLabel} (B)`}
+			aria-keyshortcuts={buildShortcuts}
+			title={`${buildLabel} (${buildShortcutLabel})`}
 			disabled={buildIsDisabled}
 			onclick={onToggleBuild}
 		>
@@ -158,13 +162,15 @@
 		{#each DESTINATIONS as destination (destination.id)}
 			{@const label = i18n.t(destination.labelKey)}
 			{@const count = badgeCount(destination.badge)}
+			{@const shortcuts = shortcutKeys(destination.id)}
+			{@const shortcutText = shortcutLabel(destination.id)}
 			<button
 				type="button"
 				class={['bar-button', { active: activeDestination === destination.id }]}
 				aria-label={accessibleLabel(label, count)}
 				aria-pressed={activeDestination === destination.id}
-				aria-keyshortcuts={destination.shortcuts}
-				title={`${label} (${destination.shortcutLabel})`}
+				aria-keyshortcuts={shortcuts}
+				title={`${label} (${shortcutText})`}
 				onclick={() => onOpenDestination(destination.id)}
 			>
 				<HudIcon name={destination.icon} />
