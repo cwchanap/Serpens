@@ -5847,6 +5847,7 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 	});
 
 	await injectCashAndReload(page, 1_000_000);
+	await expectRetailMapReady(page);
 
 	// The first click after a reload can race the map scene's camera/input
 	// settle and land without opening the store inspector; retry like a player
