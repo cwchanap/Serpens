@@ -5849,15 +5849,17 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 	await injectCashAndReload(page, 1_000_000);
 
 	// The first click after a reload can race the map scene's camera/input
-	// settle and land without opening the inspector; retry like a player would.
-	// The visibility check retries within the 500ms window instead of firing
-	// an immediate (non-retrying) probe, so a slow open cannot trigger a
-	// redundant second canvas click.
+	// settle and land without opening the store inspector; retry like a player
+	// would. A neighbor tile still opens an inspector, so only the store's level
+	// proves the expected tile was selected.
 	const inspector = page.getByRole('dialog', { name: /tile details/i });
 	for (let attempt = 0; attempt < 3; attempt += 1) {
+		await settleMapCamera(page);
 		await clickMapTile(page, 1, 6);
 		try {
-			await expect(inspector).toBeVisible({ timeout: 500 });
+			await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 1 / 10', {
+				timeout: 500
+			});
 			break;
 		} catch {
 			// Retry the canvas click.
