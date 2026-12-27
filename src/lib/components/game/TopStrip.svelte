@@ -85,9 +85,14 @@
 			event.stopPropagation();
 			closeMapSwitch();
 		});
+		const detachFocus = on(node, 'focusout', (event) => {
+			const next = event.relatedTarget;
+			if (next instanceof Node && !node.contains(next)) mapSwitchOpen = false;
+		});
 		return () => {
 			detachPointer();
 			detachEscape();
+			detachFocus();
 		};
 	};
 
