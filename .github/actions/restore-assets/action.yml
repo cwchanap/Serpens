@@ -14,7 +14,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: static/assets/game/*/
-        key: game-assets-${{ hashFiles('static/assets/game/*.dvc') }}
+        key: assets-${{ hashFiles('static/assets/game/*.dvc') }}
 
     - name: Pull game assets from Google Drive
       if: steps.cache.outputs.cache-hit != 'true'
@@ -26,10 +26,7 @@ runs:
           echo "::error::The GDRIVE_CREDENTIALS_DATA secret is not available, so game assets cannot be pulled."
           exit 1
         fi
-        python3 -m venv "$RUNNER_TEMP/dvc"
-        "$RUNNER_TEMP/dvc/bin/pip" install --quiet --require-hashes -r requirements-dvc.txt
-        "$RUNNER_TEMP/dvc/bin/dvc" remote modify --local gdrive_storage gdrive_use_service_account true
-        "$RUNNER_TEMP/dvc/bin/dvc" pull -j 4
+        bun run assets:pull
 
     - name: Verify game assets
       shell: bash
