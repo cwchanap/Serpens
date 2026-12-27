@@ -34,13 +34,12 @@ Run via `bun run <script>` (or `npm run` — both work):
 
 Everything under `static/assets/game/` is stored in a private Google Drive folder through DVC, not in Git. Git keeps one `.dvc` pointer per folder (`audio`, `events`, `industry`, `products`, `rail`, `shops`, `staff`, `terrain`, `ui`, `world`). UI fonts and app icons stay in Git.
 
-- **Install once**, with Python 3.12: `python3.12 -m venv .venv-dvc && .venv-dvc/bin/pip install --require-hashes -r requirements-dvc.txt`, then activate it or call `.venv-dvc/bin/dvc`.
+- **Get the files**: `bun run assets:pull`, after a clone and after any Git pull or branch switch that changes a `.dvc` file. It needs Python 3.12, installs the pinned DVC into `.venv-dvc`, and runs `dvc pull`.
 - **Sign in once.** Credentials go in `.dvc/config.local` or the environment and are never committed.
-  - To pull and push as yourself: set `gdrive_client_id` and `gdrive_client_secret` of your own Google OAuth client with `dvc remote modify --local gdrive_storage <option> <value>`. The first pull opens a browser.
-  - To only pull (CI, cloud agents): put the Viewer service account's JSON key in `GDRIVE_CREDENTIALS_DATA` and run `dvc remote modify --local gdrive_storage gdrive_use_service_account true`.
-- **Get the files**: `dvc pull -j 4` after a clone, and after any Git pull or branch switch that changes a `.dvc` file.
-- **Change art or audio**: edit the files, `dvc add static/assets/game/<folder>`, `dvc push -j 4`, then commit the pointer. Push to DVC before you push to Git, or CI cannot find the files.
-- `bun run assets:check` compares the files with the pointers without DVC or network access. `dev` and `build` run it first, and the pre-commit hook runs it so edited art is not left out of a commit.
+  - To pull and push as yourself: set `gdrive_client_id` and `gdrive_client_secret` of your own Google OAuth client with `.venv-dvc/bin/dvc remote modify --local gdrive_storage <option> <value>`. The first pull opens a browser.
+  - To only pull (CI, cloud agents): put the Viewer service account's JSON key in `GDRIVE_CREDENTIALS_DATA`. The script does the rest.
+- **Change art or audio**: edit the files, `.venv-dvc/bin/dvc add static/assets/game/<folder>`, `.venv-dvc/bin/dvc push -j 4`, then commit the pointer. A new folder works the same way. Push to DVC before you push to Git, or CI cannot find the files.
+- `bun run assets:check` compares the files with the pointers without DVC or network access. `build` and the pre-commit hook stop on a mismatch, so edited art is not left out of a commit. `dev` stops only when a folder is missing.
 - CI restores the files with `.github/actions/restore-assets`, from the Actions cache or from Drive with the `GDRIVE_CREDENTIALS_DATA` repository secret.
 
 ## Architecture

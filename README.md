@@ -18,6 +18,10 @@ To recreate this project with the same configuration:
 bun x sv@0.15.2 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright tailwindcss="plugins:none" sveltekit-adapter="adapter:auto" mcp="ide:claude-code,opencode,other+setup:remote" --install bun Serpens
 ```
 
+## Game assets
+
+Game art and audio are stored with DVC in a private Google Drive folder, so a fresh clone does not have them and `dev`, `build` and the tests need them. See "Game assets (DVC)" in [CLAUDE.md](CLAUDE.md) for setup, then run `bun run assets:pull`.
+
 ## Developing
 
 Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
