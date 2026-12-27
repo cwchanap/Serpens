@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"assets:check": "bun scripts/check-assets.ts",
+		"assets:pull": "scripts/pull-assets.sh",
 		"dev": "bun run assets:check && vite dev",
 		"build": "bun run assets:check && vite build",
 		"preview": "vite preview",
