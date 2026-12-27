@@ -485,6 +485,32 @@ describe('alert read model', () => {
 		expect(upcoming?.daysLeft).toBe(3);
 	});
 
+	it('groups upcoming loan payments under one bank picture with the soonest deadline', () => {
+		const game = baseGame({
+			cash: 100_000,
+			stores: [],
+			decisions: [],
+			industrialBuildings: [],
+			staff: [],
+			finance: {
+				...createEmptyFinanceState(5),
+				loans: [
+					loan({ id: 'loan-later', nextPaymentDay: 8 }),
+					loan({ id: 'loan-today', nextPaymentDay: 5 })
+				]
+			}
+		});
+		const model = buildAlertReadModel(game, collectGameAlerts(game));
+		const upcoming = [...model.pictures, ...model.hiddenPictures].find(
+			(picture) => picture.kind === 'upcomingLoanPayment'
+		);
+
+		expect(upcoming?.count).toBe(2);
+		expect(upcoming?.daysLeft).toBe(0);
+		expect(upcoming?.subject).toEqual({ kind: 'bank' });
+		expect(model.badges.money).toBe(3);
+	});
+
 	it('resolves subject art for building, store type, manager, route material, and event', () => {
 		const game = richGame();
 		const alerts: GameAlert[] = [

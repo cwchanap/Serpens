@@ -150,11 +150,14 @@
 		.game-tray.wide {
 			left: 0;
 			right: 0;
-			bottom: var(--frame-edge-bottom);
+			bottom: calc(var(--frame-edge-bottom) + var(--frame-time-height) + 14px);
 			width: auto;
 			max-width: none;
 			transform: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - 1rem);
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - var(--frame-time-height) -
+					14px - 1rem
+			);
 			border-radius: 16px 16px 0 0;
 		}
 

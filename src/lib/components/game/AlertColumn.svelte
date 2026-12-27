@@ -39,6 +39,10 @@
 		deactivate(disclosure: ListDisclosure): void {
 			if (this.active === disclosure) this.active = null;
 		}
+
+		closeActive(): void {
+			this.active?.close();
+		}
 	}
 
 	// One instance is created per keyed model entry (visible picture, +N entry,
@@ -47,14 +51,20 @@
 	class ListDisclosure {
 		open = $state(false);
 		readonly group: DisclosureGroup;
+		readonly alertCount: (() => number) | null;
 		node: HTMLElement | null = null;
+		focusInside = false;
 
-		constructor(group: DisclosureGroup) {
+		constructor(group: DisclosureGroup, alertCount: (() => number) | null = null) {
 			this.group = group;
+			this.alertCount = alertCount;
 		}
 
 		readonly dismissible: Attachment<HTMLElement> = (node) => {
 			this.node = node;
+			const detachFocus = on(window, 'focusin', (event) => {
+				this.focusInside = node.contains(event.target as Node);
+			});
 			const detachPointer = on(window, 'pointerdown', (event) => {
 				if (this.open && !node.contains(event.target as Node)) {
 					this.close();
@@ -69,8 +79,10 @@
 				this.focusAfterRender(':scope > button');
 			});
 			return () => {
+				detachFocus();
 				detachPointer();
 				detachEscape();
+				this.focusInside = false;
 				if (this.node === node) this.node = null;
 			};
 		};
@@ -123,6 +135,24 @@
 	const primaryDisclosures = new DisclosureGroup();
 	const hiddenDisclosures = new DisclosureGroup();
 
+	// A live update can turn an open group into a single alert; close it and keep focus reachable.
+	$effect.pre(() => {
+		const entries = model.entries;
+		if (entries.length === 0 && !primaryDisclosures.active && !hiddenDisclosures.active) return;
+		for (const group of [primaryDisclosures, hiddenDisclosures]) {
+			const active = group.active;
+			if (!active?.node?.isConnected) continue;
+			const count = active.alertCount?.();
+			if (count === undefined || count > 1) continue;
+			const hadFocus =
+				active.focusInside ||
+				(document.activeElement instanceof HTMLElement &&
+					active.node.contains(document.activeElement));
+			active.close();
+			if (hadFocus) active.focusAfterRender(':scope > button');
+		}
+	});
+
 	function entryKey(entry: AlertColumnEntry): string {
 		switch (entry.type) {
 			case 'picture':
@@ -172,15 +202,23 @@
 		const first = picture.alerts[0];
 		if (!first) return i18n.t('topBar.alerts');
 		const message = alertText(first);
-		return picture.count > 1
-			? i18n.t('frame.alerts.groupLabel', {
-					message,
-					count: i18n.format.integer(picture.count)
-				})
-			: withDaysLeft(message, picture.daysLeft);
+		const label =
+			picture.count > 1
+				? i18n.t('frame.alerts.groupLabel', {
+						message,
+						count: i18n.format.integer(picture.count)
+					})
+				: message;
+		if (picture.count === 1 || picture.subject.kind === 'bank') {
+			return withDaysLeft(label, picture.daysLeft);
+		}
+		return label;
 	}
 
 	function pictureBadge(picture: AlertPicture): string | null {
+		if (picture.subject.kind === 'bank' && picture.daysLeft !== null) {
+			return i18n.format.integer(picture.daysLeft);
+		}
 		if (picture.count > 1) return i18n.format.integer(picture.count);
 		if (picture.daysLeft !== null) return i18n.format.integer(picture.daysLeft);
 		return null;
@@ -204,6 +242,7 @@
 		if (!first) return;
 		if (picture.alerts.length === 1) {
 			disclosure.close();
+			disclosure.group.closeActive();
 			onSelectAlert(first);
 			return;
 		}
@@ -278,7 +317,7 @@
 			{#if entry.type === 'picture'}
 				{@const picture = entry.picture}
 				{@const badge = pictureBadge(picture)}
-				{@const disclosure = new ListDisclosure(primaryDisclosures)}
+				{@const disclosure = new ListDisclosure(primaryDisclosures, () => picture.alerts.length)}
 				<div class="alert-disclosure" {@attach disclosure.dismissible}>
 					<button
 						type="button"
@@ -324,7 +363,10 @@
 							<p class="alert-list-title">{i18n.t('frame.alerts.hiddenList')}</p>
 							{#each entry.pictures as picture (picture.id)}
 								{@const badge = pictureBadge(picture)}
-								{@const rowDisclosure = new ListDisclosure(hiddenDisclosures)}
+								{@const rowDisclosure = new ListDisclosure(
+									hiddenDisclosures,
+									() => picture.alerts.length
+								)}
 								<div class="alert-disclosure" {@attach rowDisclosure.dismissible}>
 									{#if rowDisclosure.open}
 										{@render groupList(
@@ -402,6 +444,11 @@
 		color: var(--frame-cream);
 		font-family: var(--font-ui);
 		pointer-events: none;
+	}
+
+	/* Shells sit at z-index 40; an open list must clear them while staying below modals. */
+	.alert-column:has(.alert-list) {
+		z-index: 41;
 	}
 
 	.alert-column > * {

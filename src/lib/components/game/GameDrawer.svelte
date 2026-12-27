@@ -143,10 +143,13 @@
 			top: auto;
 			left: 0;
 			right: 0;
-			bottom: 0;
+			bottom: calc(var(--frame-edge-bottom) + var(--frame-time-height) + 14px);
 			width: auto;
 			max-width: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - 1.25rem);
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - var(--frame-time-height) -
+					14px - 1.25rem
+			);
 			padding-top: 1.35rem;
 			border-radius: 22px 22px 0 0;
 		}

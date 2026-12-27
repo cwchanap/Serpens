@@ -140,7 +140,7 @@ describe('GameDrawer', () => {
 
 		expect(rect.left).toBeCloseTo(0, 0);
 		expect(rect.right).toBeCloseTo(390, 0);
-		expect(rect.bottom).toBeCloseTo(844, 0);
+		expect(rect.bottom).toBeCloseTo(844 - 152, 0);
 		expect(rect.top).toBeGreaterThan(0);
 		expect(rect.width).toBeCloseTo(390, 0);
 		await unmount();
