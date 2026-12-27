@@ -1595,7 +1595,7 @@
 	.store-result img {
 		width: 68px;
 		height: 68px;
-		object-fit: cover;
+		object-fit: contain;
 		border: 1px solid var(--paper-edge);
 		background: var(--paper-100);
 	}

@@ -9,6 +9,8 @@ import * as gameArt from './gameArt';
 import {
 	ARCHETYPE_STORE_ART,
 	CITY_EMBLEM_ART_LIST,
+	CITY_PAVING_ART_LIST,
+	CITY_SCENERY_ART_LIST,
 	EVENT_SCENE_ART_LIST,
 	GOAL_BADGE_ART_LIST,
 	INDUSTRIAL_BUILDING_ART,
@@ -294,7 +296,9 @@ describe('game art asset constants', () => {
 
 	it('uses transparent PNG storefront cutouts', () => {
 		for (const art of STORE_ART_LIST) {
-			const { opaquePixels, transparentPixels } = imageStats(art.path);
+			const { width, height, opaquePixels, transparentPixels } = imageStats(art.path);
+
+			expect([width, height], art.path).toEqual([512, 512]);
 
 			expect(
 				transparentPixels,
@@ -305,6 +309,33 @@ describe('game art asset constants', () => {
 			);
 		}
 	}, 15000);
+
+	it('registers the standing city scenery at double map resolution', () => {
+		const folder = '/assets/game/city';
+		const files = readdirSync(staticPath(folder)).filter((name) => !name.startsWith('.'));
+		expect(files.map((name) => `${folder}/${name}`).sort()).toEqual(
+			[...CITY_SCENERY_ART_LIST].sort()
+		);
+		expect(CITY_SCENERY_ART_LIST).toHaveLength(19);
+		for (const path of CITY_SCENERY_ART_LIST) {
+			const large = path.includes('-large-');
+			const { width, height, opaquePixels, transparentPixels } = imageStats(path);
+			expect(width, path).toBe(large ? 256 : 128);
+			expect(height, path).toBeLessThanOrEqual(large ? 310 : 220);
+			expect(transparentPixels, path).toBeGreaterThan(0);
+			expect(opaquePixels, path).toBeGreaterThan(width * height * 0.1);
+		}
+	});
+
+	it('provides opaque ground tiles for the angled maps', () => {
+		expect(CITY_PAVING_ART_LIST).toEqual([
+			'/assets/game/terrain/downtown-paving.png',
+			'/assets/game/terrain/mall-paving.png'
+		]);
+		for (const path of [...CITY_PAVING_ART_LIST, INDUSTRY_TERRAIN_ART.industrial]) {
+			expect(imageStats(path), path).toMatchObject({ width: 64, height: 64, opaquePixels: 4096 });
+		}
+	});
 
 	it('defines product art for every product category', () => {
 		expect(Object.keys(PRODUCT_ART).sort()).toEqual(productIds);

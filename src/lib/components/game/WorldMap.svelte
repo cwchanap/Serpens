@@ -781,9 +781,8 @@
 		inset: 0;
 		z-index: -2;
 		width: 100%;
-		height: 150px;
-		object-fit: cover;
-		object-position: center;
+		height: 96px;
+		object-fit: contain;
 	}
 	.city-metrics {
 		display: grid;

@@ -534,6 +534,33 @@ export const GOAL_BADGE_ART_LIST: readonly string[] = Object.freeze([
 	'/assets/game/ui/badges/market-leader.png'
 ]);
 
+export const CITY_SCENERY_ART_LIST: readonly string[] = Object.freeze([
+	'/assets/game/city/downtown-small-1.png',
+	'/assets/game/city/downtown-small-2.png',
+	'/assets/game/city/downtown-small-3.png',
+	'/assets/game/city/downtown-large-1.png',
+	'/assets/game/city/downtown-large-2.png',
+	'/assets/game/city/mall-small-1.png',
+	'/assets/game/city/mall-small-2.png',
+	'/assets/game/city/mall-large-1.png',
+	'/assets/game/city/campus-small-1.png',
+	'/assets/game/city/campus-small-2.png',
+	'/assets/game/city/campus-large-1.png',
+	'/assets/game/city/home-1.png',
+	'/assets/game/city/home-2.png',
+	'/assets/game/city/home-3.png',
+	'/assets/game/city/home-4.png',
+	'/assets/game/city/home-5.png',
+	'/assets/game/city/tree-1.png',
+	'/assets/game/city/tree-2.png',
+	'/assets/game/city/tree-3.png'
+]);
+
+export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
+	'/assets/game/terrain/downtown-paving.png',
+	'/assets/game/terrain/mall-paving.png'
+]);
+
 export const CITY_EMBLEM_ART_LIST: readonly string[] = Object.freeze([
 	'/assets/game/world/emblems/harbor-city.png',
 	'/assets/game/world/emblems/campus-junction.png',
