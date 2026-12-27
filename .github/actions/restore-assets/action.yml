@@ -1,7 +1,7 @@
 name: Restore game assets
 description: >
-  Puts the DVC-tracked files back into static/assets/game. Uses the Actions cache when the
-  pointers have not changed, and otherwise pulls from the Google Drive remote.
+  Puts the DVC-tracked files back into static/assets/game. Uses the Actions cache while the
+  pointers and the pull setup are unchanged, and otherwise pulls from the Google Drive remote.
 inputs:
   gdrive-credentials:
     description: JSON key of a service account that can view the Drive folder
@@ -14,7 +14,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: static/assets/game/*/
-        key: assets-${{ hashFiles('static/assets/game/*.dvc') }}
+        key: assets-${{ hashFiles('static/assets/game/*.dvc', '.dvc/config', 'requirements-dvc.txt', 'scripts/pull-assets.sh') }}
 
     - name: Pull game assets from Google Drive
       if: steps.cache.outputs.cache-hit != 'true'
