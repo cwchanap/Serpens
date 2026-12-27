@@ -59,7 +59,7 @@ function renderPanel(
 
 describe('FinancePanel', () => {
 	it('renders distinct overview, credit, loan register, and activity labels', async () => {
-		expect.assertions(10);
+		expect.assertions(11);
 		renderPanel();
 		await page.getByText('Credit offer · APR', { exact: true }).click();
 		document.querySelector<HTMLElement>('.ledger-history summary')?.click();
@@ -77,6 +77,8 @@ describe('FinancePanel', () => {
 			await expect.element(page.getByText(label, { exact: true })).toBeVisible();
 		}
 		await expect.element(page.getByLabelText('Debt-service coverage')).toBeVisible();
+		const clock = document.querySelector<HTMLElement>('.metric-label .hud-icon-image')!;
+		expect(getComputedStyle(clock).width).toBe('17px');
 	});
 
 	it('validates a whole-dollar borrow before showing an explicit review', async () => {

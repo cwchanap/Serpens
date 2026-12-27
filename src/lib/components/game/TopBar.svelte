@@ -306,7 +306,8 @@
 		align-items: center;
 		gap: 8px;
 	}
-	.day-ticker :global(svg) {
+	.day-ticker :global(svg),
+	.day-ticker :global(.hud-icon-image) {
 		width: 18px;
 		height: 18px;
 		color: var(--brass-700);

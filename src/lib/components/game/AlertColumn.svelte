@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
+	import { tick } from 'svelte';
 	import type {
 		AlertColumnEntry,
 		AlertEffectsPicture,
@@ -46,17 +47,23 @@
 	class ListDisclosure {
 		open = $state(false);
 		readonly group: DisclosureGroup;
+		node: HTMLElement | null = null;
 
 		constructor(group: DisclosureGroup) {
 			this.group = group;
 		}
 
 		readonly dismissOnOutsidePointer: Attachment<HTMLElement> = (node) => {
-			return on(window, 'pointerdown', (event) => {
+			this.node = node;
+			const detach = on(window, 'pointerdown', (event) => {
 				if (this.open && !node.contains(event.target as Node)) {
 					this.close();
 				}
 			});
+			return () => {
+				detach();
+				if (this.node === node) this.node = null;
+			};
 		};
 
 		toggle(): void {
@@ -72,6 +79,14 @@
 		close(): void {
 			this.open = false;
 			this.group.deactivate(this);
+		}
+
+		focusAfterRender(selector: string): void {
+			void tick().then(() => {
+				const node = this.node;
+				if (!node?.isConnected) return;
+				node.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+			});
 		}
 	}
 
@@ -174,6 +189,7 @@
 			return;
 		}
 		disclosure.toggle();
+		if (disclosure.open) disclosure.focusAfterRender('.alert-back');
 	}
 
 	function openEffects(): void {
@@ -277,7 +293,10 @@
 												rowDisclosure.close();
 												disclosure.close();
 											},
-											() => rowDisclosure.close()
+											() => {
+												rowDisclosure.close();
+												rowDisclosure.focusAfterRender('.alert-list-picture');
+											}
 										)}
 									{:else}
 										<button

@@ -61,6 +61,9 @@ describe('GameModal', () => {
 		const { unmount } = render(GameModal, props);
 		const dismiss = document.querySelector<HTMLButtonElement>('.game-modal-dismiss')!;
 		expect(dismiss).not.toBeNull();
+		const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+		dismiss.dispatchEvent(press);
+		expect(press.defaultPrevented).toBe(true);
 		dismiss.click();
 		expect(props.onClose).toHaveBeenCalledTimes(1);
 		await unmount();

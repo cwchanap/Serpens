@@ -41,11 +41,13 @@ describe('ControlDesk', () => {
 	});
 
 	it('renders build, management launchers, and time controls', async () => {
-		expect.assertions(3);
+		expect.assertions(4);
 		render(ControlDesk, baseProps());
 		await expect.element(page.getByRole('button', { name: /^build$/i })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: /dashboard/i })).toBeVisible();
 		await expect.element(page.getByRole('button', { name: /^pause$/i })).toBeVisible();
+		const clock = document.querySelector<HTMLElement>('.day .hud-icon-image')!;
+		expect(getComputedStyle(clock).width).toBe('18px');
 	});
 
 	it('shows each management panel with its hotkey', async () => {
