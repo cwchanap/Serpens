@@ -593,7 +593,8 @@
 	.store-art {
 		width: 64px;
 		height: 64px;
-		object-fit: cover;
+		object-fit: contain;
+		padding: 4px;
 		border: 1px solid var(--brass-500);
 		border-radius: 50%;
 	}

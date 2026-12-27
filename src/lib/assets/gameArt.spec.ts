@@ -337,6 +337,26 @@ describe('game art asset constants', () => {
 		}
 	});
 
+	it('keeps the center of the salt mound and factory tanks solid after removing white backgrounds', () => {
+		for (const path of [
+			INDUSTRY_RESOURCE_ART['salt-deposit'],
+			INDUSTRIAL_BUILDING_ART['plastic-plant'],
+			INDUSTRIAL_BUILDING_ART['chemical-plant'],
+			INDUSTRIAL_BUILDING_ART['oil-press']
+		]) {
+			const { data, width } = PNG.sync.read(readFileSync(staticPath(path)));
+			// These 96 px sprites have solid artwork across the central 24 px square.
+			// The open spaces between pipes lie outside it.
+			let minAlpha = 255;
+			for (let y = 36; y < 60; y++) {
+				for (let x = 36; x < 60; x++) {
+					minAlpha = Math.min(minAlpha, data[(y * width + x) * 4 + 3]!);
+				}
+			}
+			expect(minAlpha, path).toBe(255);
+		}
+	});
+
 	it('defines product art for every product category', () => {
 		expect(Object.keys(PRODUCT_ART).sort()).toEqual(productIds);
 		expect(PRODUCT_ART_LIST).toHaveLength(productIds.length);
