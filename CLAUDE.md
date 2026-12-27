@@ -37,9 +37,9 @@ Everything under `static/assets/game/` is stored in a private Google Drive folde
 - **Get the files**: `bun run assets:pull`, after a clone and after any Git pull or branch switch that changes a `.dvc` file. It needs Python 3.12, installs the pinned DVC into `.venv-dvc`, and runs `dvc pull`.
 - **Sign in once.** Credentials go in `.dvc/config.local` or the environment and are never committed.
   - To pull and push as yourself: set `gdrive_client_id` and `gdrive_client_secret` of your own Google OAuth client with `.venv-dvc/bin/dvc remote modify --local gdrive_storage <option> <value>`. The first pull opens a browser.
-  - To only pull (CI, cloud agents): put the Viewer service account's JSON key in `GDRIVE_CREDENTIALS_DATA`. The script does the rest.
+  - To only pull (CI, cloud agents): put the Viewer service account's JSON key in `GDRIVE_CREDENTIALS_DATA`. The script then pulls through the `gdrive_readonly` remote, which leaves your own sign-in settings alone. Unset the variable before you push art as yourself.
 - **Change art or audio**: edit the files, `.venv-dvc/bin/dvc add static/assets/game/<folder>`, `.venv-dvc/bin/dvc push -j 4`, then commit the pointer. A new folder works the same way. Push to DVC before you push to Git, or CI cannot find the files.
-- `bun run assets:check` compares the files with the pointers without DVC or network access. `build` stops on any mismatch. The pre-commit hook stops on edited, stale or untracked folders, so edited art is not left out of a commit, but allows missing ones. `dev` stops only when a folder is missing.
+- `bun run assets:check` compares the files with the pointers without DVC or network access. `build` stops on any mismatch. The pre-commit hook compares with the staged pointers and stops on edited, stale or untracked folders, so edited art is not left out of a commit, but allows missing ones. `dev` stops only when a folder is missing.
 - CI restores the files with `.github/actions/restore-assets`, from the Actions cache or from Drive with the `GDRIVE_CREDENTIALS_DATA` repository secret.
 
 ## Architecture
