@@ -73,7 +73,7 @@ function deliveredTransfer(overrides: Partial<TransferOrder> = {}): TransferOrde
 
 describe('WorldCityDetails', () => {
 	it('opens a revealed city and offers financing', async () => {
-		expect.assertions(4);
+		expect.assertions(5);
 		const onOpenCity = vi.fn();
 		const onFinanceCity = vi.fn();
 		render(WorldCityDetails, {
@@ -88,6 +88,8 @@ describe('WorldCityDetails', () => {
 		await page.getByRole('button', { name: /open for/i }).click();
 		expect(onOpenCity).toHaveBeenCalledWith('campus-junction');
 		await expect.element(page.getByRole('button', { name: /open for/i })).toBeVisible();
+		const lock = document.querySelector<HTMLElement>('.city-actions .hud-icon-image')!;
+		expect(getComputedStyle(lock).width).toBe('18px');
 	});
 
 	it('disables opening when a revealed city is unaffordable', async () => {

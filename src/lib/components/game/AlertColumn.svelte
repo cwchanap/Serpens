@@ -103,9 +103,18 @@
 		}
 
 		focusAfterRender(selector: string): void {
+			const activeBeforeRender = document.activeElement;
 			void tick().then(() => {
 				const node = this.node;
 				if (!node?.isConnected) return;
+				const active = document.activeElement;
+				// Replaced controls reset focus to body; a different connected element
+				// means another handler claimed focus while the render was pending.
+				const resetByRender =
+					activeBeforeRender instanceof HTMLElement &&
+					!activeBeforeRender.isConnected &&
+					active === document.body;
+				if (active !== activeBeforeRender && !resetByRender) return;
 				node.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 			});
 		}
@@ -129,6 +138,7 @@
 		switch (kind) {
 			case 'missedLoanPayment':
 			case 'lowCashRunway':
+				return 'danger';
 			case 'upcomingLoanPayment':
 			case 'covenantRisk':
 				return 'info';

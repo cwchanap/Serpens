@@ -355,7 +355,8 @@
 	.open-city:only-child {
 		grid-column: 1 / -1;
 	}
-	.city-actions :global(svg) {
+	.city-actions :global(svg),
+	.city-actions :global(.hud-icon-image) {
 		width: 18px;
 		height: 18px;
 	}

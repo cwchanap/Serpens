@@ -3,7 +3,20 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { createI18n } from '$lib/i18n';
+import { getGameDestination, type GameDestinationId } from '$lib/game/navigation';
 import BottomBar from './BottomBar.svelte';
+
+function shortcutKeys(id: GameDestinationId): string {
+	return getGameDestination(id)
+		.shortcuts.map(({ key }) => key.toUpperCase())
+		.join(' ');
+}
+
+function shortcutLabel(id: GameDestinationId): string {
+	return getGameDestination(id)
+		.shortcuts.map(({ key }) => key.toUpperCase())
+		.join(' / ');
+}
 
 function baseProps(overrides: Record<string, unknown> = {}) {
 	return {
@@ -34,6 +47,20 @@ describe('BottomBar', () => {
 			'Staff',
 			'Supply',
 			'Money'
+		]);
+		expect(buttons.map((node) => node.getAttribute('aria-keyshortcuts'))).toEqual([
+			shortcutKeys('build'),
+			shortcutKeys('stores'),
+			shortcutKeys('staff'),
+			shortcutKeys('supply'),
+			shortcutKeys('money')
+		]);
+		expect(buttons.map((node) => node.getAttribute('title'))).toEqual([
+			`Build (${shortcutLabel('build')})`,
+			`Stores (${shortcutLabel('stores')})`,
+			`Staff (${shortcutLabel('staff')})`,
+			`Supply (${shortcutLabel('supply')})`,
+			`Money (${shortcutLabel('money')})`
 		]);
 		await page.getByRole('button', { name: 'Build' }).click();
 		expect(onToggleBuild).toHaveBeenCalledTimes(1);

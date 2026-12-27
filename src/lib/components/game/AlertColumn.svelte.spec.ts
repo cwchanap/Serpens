@@ -171,6 +171,45 @@ describe('AlertColumn', () => {
 		await expect.element(page.getByRole('status')).toHaveTextContent('4 alerts');
 	});
 
+	it('uses danger for acute cash-risk finance alerts', async () => {
+		const missed = alert('missed', {
+			kind: 'missedLoanPayment',
+			message: 'Loan payment missed',
+			loanId: 'loan-1'
+		});
+		const runway = alert('runway', { kind: 'lowCashRunway', message: 'Cash runway is 2 days' });
+		const model = makeModel([
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'missedLoanPayment:loan-1',
+					kind: 'missedLoanPayment',
+					urgency: 1,
+					alerts: [missed],
+					art: { kind: 'icon', name: 'bank' },
+					badge: 'money'
+				})
+			},
+			{
+				type: 'picture',
+				picture: picture({
+					id: 'lowCashRunway',
+					kind: 'lowCashRunway',
+					urgency: 2,
+					alerts: [runway],
+					art: { kind: 'icon', name: 'bank' },
+					badge: 'money'
+				})
+			}
+		]);
+		render(AlertColumn, baseProps({ model }));
+
+		const tones = Array.from(document.querySelectorAll('.alert-picture')).map((node) =>
+			node.getAttribute('data-tone')
+		);
+		expect(tones).toEqual(['danger', 'danger']);
+	});
+
 	it('opens a single alert directly and keeps route-targeted event-effect leads', async () => {
 		const routeAlert = alert('route-effect', {
 			kind: 'event-modifier',
@@ -393,6 +432,35 @@ describe('AlertColumn', () => {
 		await expect.element(back).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		await expect.element(row).toHaveFocus();
+	});
+
+	it('keeps focus that moved outside before a hidden group finishes rendering', async () => {
+		const hiddenPictures = [
+			picture({
+				id: 'hidden:group',
+				alerts: [alert('h1', { message: 'Hidden group first' }), alert('h2')]
+			})
+		];
+		render(
+			AlertColumn,
+			baseProps({ model: makeModel([{ type: 'more', hiddenCount: 1, pictures: hiddenPictures }]) })
+		);
+		await page.getByRole('button', { name: 'Show 1 hidden alerts' }).click();
+		const row = page.getByRole('button', { name: 'Hidden group first (2)' });
+		const rowElement = row.element() as HTMLButtonElement;
+		const outside = document.createElement('button');
+		outside.textContent = 'Outside';
+		document.body.appendChild(outside);
+		try {
+			rowElement.focus();
+			rowElement.click();
+			outside.focus();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(document.activeElement).toBe(outside);
+		} finally {
+			outside.remove();
+		}
 	});
 
 	it('closes an open list on Escape, returns focus and keeps the key from the page', async () => {
