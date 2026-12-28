@@ -143,6 +143,21 @@ describe('StaffTeamPanel', () => {
 		expect(onHire).toHaveBeenCalledExactlyOnceWith('candidate-casey');
 	});
 
+	it('tells screen readers the monthly pay before hiring', async () => {
+		expect.assertions(3);
+		for (const [locale, pay] of [
+			['en', /2,900\/mo$/],
+			['ja', /2,900\/月$/],
+			['zh-Hant', /2,900\/月$/]
+		] as const) {
+			const { result } = renderTeam({ i18n: createI18n(locale) });
+			await expect
+				.element(page.getByRole('button', { name: /Casey Rivera/ }))
+				.toHaveAccessibleDescription(pay);
+			result.unmount();
+		}
+	});
+
 	it('omits candidate ids from hire accessible names in every locale', async () => {
 		expect.assertions(6);
 
@@ -382,17 +397,6 @@ describe('StaffTeamPanel', () => {
 		await expect.element(question).not.toBeInTheDocument();
 	});
 
-	it('keeps focus in the list after a release removes the face', async () => {
-		expect.assertions(2);
-		const { result } = renderTeam();
-		await page.getByRole('button', { name: /^Blair Kim/ }).click();
-		await page.getByRole('button', { name: 'Release Blair Kim' }).click();
-		await page.getByRole('button', { name: 'Release', exact: true }).click();
-		await expect.element(page.getByRole('region', { name: 'Candidates' })).toBeVisible();
-		await result.rerender({ staff: [staff[0]!] });
-		await expect.element(page.getByTestId('team-list')).toHaveFocus();
-	});
-
 	it('returns to the list when the shown person leaves', async () => {
 		expect.assertions(1);
 		const { result } = renderTeam();
@@ -403,7 +407,7 @@ describe('StaffTeamPanel', () => {
 
 	// Lost focus falls to the page, where Space pauses the game.
 	it('keeps focus in the drawer when the pressed button goes away', async () => {
-		expect.assertions(4);
+		expect.assertions(3);
 		const { result } = renderTeam({ staff: [{ ...staff[0]!, xp: getStaffXpForLevel(1) }] });
 		await page.getByRole('button', { name: /^Alex Chen/ }).click();
 		const back = page.getByRole('button', { name: 'Back' });
@@ -419,19 +423,6 @@ describe('StaffTeamPanel', () => {
 		await page.getByRole('button', { name: 'Release Alex Chen' }).click();
 		await page.getByRole('button', { name: 'Keep' }).click();
 		await expect.element(page.getByRole('button', { name: 'Release Alex Chen' })).toHaveFocus();
-
-		await back.click();
-		await page.getByRole('button', { name: /^Hire Casey/ }).click();
-		await result.rerender({ hiringCandidates: [] });
-		await expect.element(page.getByTestId('team-list')).toHaveFocus();
-	});
-
-	it('keeps focus in the drawer when the shown store goes away', async () => {
-		expect.assertions(1);
-		const { result } = renderTeam({ stores: [store, secondStore] });
-		await page.getByRole('button', { name: /^Fill the open Manager spot at Mall/ }).click();
-		await result.rerender({ stores: [store] });
-		await expect.element(page.getByTestId('team-list')).toHaveFocus();
 	});
 
 	it('leaves focus outside the drawer alone when staff change', async () => {

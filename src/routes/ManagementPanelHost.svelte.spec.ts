@@ -1,7 +1,7 @@
 import '$lib/styles/tokens.css';
 import '$lib/styles/frames.css';
-import { page } from 'vitest/browser';
-import { describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
 	createTwoIndustryCityGame,
@@ -31,6 +31,7 @@ import {
 import { createSupplyPlannerUi, type SupplyPlannerUi } from './supplyPlannerUi.svelte';
 import type { SupplyPlannerHandoffHost } from './supplyPlannerRoute';
 import { createMutationAvailability, type MutationAvailability } from './gameRouteController';
+import { createRouteKeyboard } from './routeKeyboard';
 import ManagementPanelHost from './ManagementPanelHost.svelte';
 import ManagementPanelHostHarness from './ManagementPanelHostHarness.svelte';
 
@@ -684,6 +685,115 @@ describe('ManagementPanelHost', () => {
 					page.getByRole('button', { name: tab === 'staff' ? 'Team' : 'Managers', exact: true })
 				)
 				.toHaveFocus();
+		}
+	);
+
+	/** Attaches the page's shortcut handler and returns its pause spy. */
+	function listenForPause() {
+		const togglePause = vi.fn();
+		const keyboard = createRouteKeyboard({
+			getOverlaySnapshot: () => ({
+				openOverlays: new Set(['management-panel']),
+				allowMenuFallback: false,
+				isPlacementActive: false,
+				isRailBuildActive: false,
+				isFinanceReviewPending: false,
+				selected: {
+					worldCity: false,
+					retailTile: false,
+					industryTile: false,
+					logisticsRoute: false
+				}
+			}),
+			getOpenModalDestination: () => null,
+			getActiveMapView: () => 'retail',
+			getHasGame: () => true,
+			getMode: () => 'sandbox',
+			unlockAudio: vi.fn(),
+			toggleCheatSheet: vi.fn(),
+			closeOverlay: vi.fn(),
+			cancelConstruction: vi.fn(),
+			clearSelection: vi.fn(),
+			openGameMenu: vi.fn(),
+			toggleBuild: vi.fn(),
+			toggleDestination: vi.fn(),
+			togglePause,
+			showView: vi.fn()
+		});
+		window.addEventListener('keydown', keyboard.handleKeydown);
+		onTestFinished(() => window.removeEventListener('keydown', keyboard.handleKeydown));
+		return togglePause;
+	}
+
+	const candidate = {
+		id: 'candidate-casey',
+		name: 'Casey Rivera',
+		role: 'general',
+		monthlySalary: 2_900,
+		skill: 64,
+		morale: 70
+	} as const;
+
+	it.each<{
+		name: string;
+		tab: 'staff' | 'managers';
+		start?: (game: GameState) => GameState;
+		press: RegExp[];
+		end?: (game: GameState) => GameState;
+	}>([
+		{
+			name: 'a hire removes the candidate',
+			tab: 'staff',
+			start: (game) => ({ ...game, hiringCandidates: [candidate] }),
+			press: [/^Hire Casey/],
+			end: (game) => ({ ...game, hiringCandidates: [] })
+		},
+		{
+			name: 'a release removes the person',
+			tab: 'staff',
+			press: [/^Unassigned Host Staff/, /^Release Unassigned/, /^Release$/],
+			end: (game) => ({ ...game, staff: game.staff.slice(0, 1) })
+		},
+		{
+			name: 'an open spot is filled',
+			tab: 'staff',
+			start: (game) => ({ ...game, staff: game.staff.slice(1) }),
+			press: [/^Fill the open Manager spot/, /^Assign Unassigned Host Staff/]
+		},
+		{
+			name: 'the shown store goes away',
+			tab: 'staff',
+			press: [/^Fill the open General spot/],
+			end: (game) => ({ ...game, stores: [] })
+		},
+		{
+			name: 'the shown manager leaves',
+			tab: 'managers',
+			press: [/^Assigned Host Staff, runs/],
+			end: (game) => ({ ...game, staff: game.staff.slice(1) })
+		}
+	])(
+		'leaves Space harmless in the Staff drawer after $name',
+		async ({ tab, start, press, end }) => {
+			expect.assertions(2);
+			const togglePause = listenForPause();
+			const game = start ? start(compositionGame()) : compositionGame();
+			const props = hostProps({ openAt: 'staff', game });
+			props.ui.openDestination('staff', tab);
+			// As in the page, only the game changes. `rerender` would resend every
+			// prop, which reruns the host's own focus recovery and hides a loss here.
+			let liveGame = $state.raw(game);
+			Object.defineProperty(props, 'game', { get: () => liveGame });
+			render(ManagementPanelHost, props);
+			for (const name of press) await page.getByRole('button', { name }).first().click();
+			if (end) liveGame = end(game);
+			await expect
+				.element(
+					page.getByRole('button', { name: tab === 'staff' ? 'Team' : 'Managers', exact: true })
+				)
+				.toHaveFocus();
+			await userEvent.keyboard(' ');
+			expect(togglePause).not.toHaveBeenCalled();
 		}
 	);
 
