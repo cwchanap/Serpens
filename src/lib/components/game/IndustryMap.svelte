@@ -3,6 +3,7 @@
 	import type { IndustryMapSnapshot } from '$lib/game/industryMapRender';
 	import type { MapActivityBatch } from '$lib/game/mapActivityFeedback';
 	import type { I18nBundle } from '$lib/i18n';
+	import { getFrameMargin } from '$lib/phaser/mapCameraFrame';
 
 	interface Props {
 		snapshot: IndustryMapSnapshot;
@@ -25,6 +26,8 @@
 		 * also fire buildCancelled behind the overlay.
 		 */
 		keyboardEnabled?: boolean;
+		/** Measured height of the guidance card over the map, 0 when none shows. */
+		guidanceHeight?: number;
 		/** Latest route batch. Each new seq is consumed once and forwarded only to an eligible scene. */
 		activity?: MapActivityBatch;
 		i18n: I18nBundle;
@@ -39,6 +42,7 @@
 		active = true,
 		paused = false,
 		keyboardEnabled = true,
+		guidanceHeight = 0,
 		activity = NO_ACTIVITY,
 		i18n
 	}: Props = $props();
@@ -139,6 +143,10 @@
 
 		// RESIZE mode reads parentSize during refresh; resize() alone restores stale dimensions.
 		currentGame.scale?.setParentSize?.(containerWidth, Math.max(containerHeight, minimumHeight));
+	});
+
+	$effect(() => {
+		scene?.setFrameMargin(getFrameMargin(containerWidth, guidanceHeight));
 	});
 
 	$effect(() => {

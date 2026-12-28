@@ -39,10 +39,13 @@ import {
 	menuDialog,
 	menuTrigger,
 	openAlertList,
+	openChallengeCatalog,
 	openMenu,
 	openStoreDetail,
+	pauseActiveSimulation,
 	statusBar,
 	storeDetail,
+	switchMap,
 	timeControls
 } from './gameE2eHelpers';
 
@@ -1473,6 +1476,126 @@ test('desktop map runs edge to edge behind the opening guidance card', async ({ 
 			await expect
 				.poll(() => ownsHitPoint(guidance.getByTestId('opening-guidance-dismiss')))
 				.toBe(true);
+		}
+	} finally {
+		await context.close();
+	}
+});
+
+/** Holds a pan key until the camera stops, then returns the world's top and bottom edges on screen. */
+async function panToWorldEdge(
+	page: Page,
+	key: 'w' | 's'
+): Promise<{ top: number; bottom: number }> {
+	const canvas = activeMapCanvas(page);
+	const viewY = () => canvas.getAttribute('data-map-view-y');
+	const start = await viewY();
+	await page.keyboard.down(key);
+	try {
+		let previous = start;
+		await expect
+			.poll(
+				async () => {
+					const current = await viewY();
+					const stopped = current !== start && current === previous;
+					previous = current;
+					return stopped;
+				},
+				{ timeout: 60_000, intervals: [400] }
+			)
+			.toBe(true);
+	} finally {
+		await page.keyboard.up(key);
+	}
+	return canvas.evaluate((node) => {
+		const read = (name: string) => Number(node.getAttribute(name));
+		const originY =
+			node.getBoundingClientRect().y - read('data-map-view-y') * read('data-map-zoom');
+		return {
+			top: originY,
+			bottom: originY + read('data-map-world-height') * read('data-map-zoom')
+		};
+	});
+}
+
+for (const view of ['retail', 'industry'] as const) {
+	test(`${view} map edges stop at the visible area with and without the guidance card`, async ({
+		browser
+	}) => {
+		test.slow();
+		const { context, page } = await openGame(browser, { game: createNewGame('convenience', 42) });
+		try {
+			await waitRetailReady(page);
+			await pauseActiveSimulation(page);
+			const guidance = page.getByTestId('opening-guidance');
+			await expect(guidance).toBeVisible();
+			if (view === 'industry') {
+				await switchMap(page, view);
+				await waitIndustryReady(page);
+			}
+
+			// Desktop: the last row can always be panned out from under the card.
+			for (const viewport of [DEFAULT_VIEWPORT, { width: 683, height: 720 }]) {
+				await page.setViewportSize(viewport);
+				await waitForCamera(page, activeMapCanvas(page));
+				await panToWorldEdge(page, 'w');
+				const { bottom } = await panToWorldEdge(page, 's');
+				const card = (await guidance.boundingBox())!;
+				expect.soft(bottom, `${viewport.width}px`).toBeLessThanOrEqual(card.y + 1);
+				expect.soft(bottom, `${viewport.width}px`).toBeGreaterThan(card.y - 32);
+			}
+
+			// Phone: the canvas is already inset, so no empty band opens past the edges.
+			await page.setViewportSize({ width: 390, height: 844 });
+			await dismissGuidance(page);
+			await waitForCamera(page, activeMapCanvas(page));
+			// Up first: the camera may already rest on the bottom edge, where `s` cannot move it.
+			const { top } = await panToWorldEdge(page, 'w');
+			const canvas = (await activeMapCanvas(page).boundingBox())!;
+			expect.soft(Math.abs(top - canvas.y), 'phone top').toBeLessThanOrEqual(2);
+			const { bottom } = await panToWorldEdge(page, 's');
+			const time = (await timeControls(page).boundingBox())!;
+			expect.soft(bottom, 'phone bottom').toBeLessThanOrEqual(time.y + 1);
+			expect.soft(bottom, 'phone bottom').toBeGreaterThan(time.y - 32);
+		} finally {
+			await context.close();
+		}
+	});
+}
+
+test('challenge objectives stay readable in short windows with guidance showing', async ({
+	browser
+}) => {
+	test.slow();
+	test.setTimeout(900_000);
+	const { context, page } = await openGame(browser, { viewport: { width: 1280, height: 640 } });
+	try {
+		await waitRetailReady(page);
+		await openChallengeCatalog(page);
+		await page.getByRole('button', { name: 'Start First Profit', exact: true }).click();
+		await pauseActiveSimulation(page);
+		const guidance = page.getByTestId('opening-guidance');
+		await expect(guidance).toBeVisible();
+		await page.getByRole('button', { name: 'Show objective details' }).click();
+		const strip = page.locator('.scenario-progress');
+
+		// City maps show no world list, so the strip may grow down to the card.
+		const stripBox = (await strip.boundingBox())!;
+		const cardBox = (await guidance.boundingBox())!;
+		const { scrollHeight, clientHeight } = await strip.evaluate((node) => ({
+			scrollHeight: node.scrollHeight,
+			clientHeight: node.clientHeight
+		}));
+		expect.soft(stripBox.y + stripBox.height).toBeLessThanOrEqual(cardBox.y);
+		if (scrollHeight > clientHeight) {
+			expect.soft(cardBox.y - stripBox.y - stripBox.height).toBeLessThanOrEqual(24);
+		}
+
+		for (const view of ['retail', 'world'] as const) {
+			await switchMap(page, view);
+			await page.setViewportSize({ width: 1280, height: 540 });
+			const box = (await strip.boundingBox())!;
+			expect.soft(box.height, `${view} strip at 540px`).toBeGreaterThanOrEqual(64);
 		}
 	} finally {
 		await context.close();

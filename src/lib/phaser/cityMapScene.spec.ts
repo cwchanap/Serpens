@@ -867,6 +867,34 @@ describe('CityMapScene', () => {
 		});
 	});
 
+	describe('setFrameMargin', () => {
+		const margin = { top: 0, right: 10, bottom: 300, left: 80 };
+
+		it('waits for create and then bounds the camera with the margin', () => {
+			scene.setFrameMargin(margin);
+			scene.updateSnapshot(makeSnapshot());
+			scene.create();
+			const camera = s(scene).cameras.main;
+			const expected = vi.fn();
+			setFramedCameraBounds({ zoom: camera.zoom, setBounds: expected }, 96, 96, margin);
+			expect(camera.setBounds).toHaveBeenLastCalledWith(...expected.mock.calls[0]!);
+		});
+
+		it('updates the bounds but keeps the zoom and position the player chose', () => {
+			scene.create();
+			scene.updateSnapshot(makeSnapshot());
+			const camera = s(scene).cameras.main;
+			s(scene).hasUserAdjustedCamera = true;
+			(camera.setBounds as Mock).mockClear();
+			(camera.setZoom as Mock).mockClear();
+			(camera.setScroll as Mock).mockClear();
+			scene.setFrameMargin(margin);
+			expect(camera.setBounds).toHaveBeenCalledTimes(1);
+			expect(camera.setZoom).not.toHaveBeenCalled();
+			expect(camera.setScroll).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('handleResize', () => {
 		it('fits camera to viewport', () => {
 			expect.assertions(1);

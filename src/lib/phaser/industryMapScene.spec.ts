@@ -1874,6 +1874,19 @@ describe('IndustryMapScene', () => {
 			);
 		});
 
+		test('setFrameMargin waits for create and then bounds the camera with the margin', () => {
+			const { scene, cameraMock } = setupScene();
+			const margin = { top: 0, right: 10, bottom: 300, left: 80 };
+			scene.setFrameMargin(margin);
+			expect(cameraMock.setBounds).not.toHaveBeenCalled();
+			scene.create();
+			scene.updateSnapshot(makeSnapshot());
+			const [, y, , height] = cameraMock.setBounds.mock.lastCall!;
+			const world = makeSnapshot().height * 32;
+			expect(-y * cameraMock.zoom).toBeCloseTo(0);
+			expect((y + height - world) * cameraMock.zoom).toBeCloseTo(300);
+		});
+
 		test('updateCanvasCameraAttributes uses zoom fallback of 1 when zoom is 0', () => {
 			expect.assertions(1);
 			const { scene, canvas, cameraMock } = setupScene();

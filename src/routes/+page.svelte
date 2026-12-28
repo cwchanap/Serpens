@@ -939,6 +939,7 @@
 				activity={mapActivity}
 				{isMapPaused}
 				railKeyboardEnabled={mapKeyboardEnabled}
+				guidanceHeight={showOpeningGuidance || showCashRecovery ? openingGuidanceCardHeight : 0}
 				disabledReason={mutationDisabledReason}
 				onCancelRailBuild={construction.cancelRailStep}
 			/>
@@ -1167,15 +1168,24 @@
 		}
 	}
 
-	/* While the guidance card is rendered, the expanded panel caps above it
-	   with enough room left for the world list's minimum height and frame
-	   gutter. The card band is its bottom clearance plus the measured card
-	   height (--og-card-h, bound to the card's clientHeight). */
+	/* While the guidance card is rendered, the expanded panel caps above it.
+	   The card band is its bottom clearance plus the measured card height
+	   (--og-card-h, bound to the card's clientHeight). The 4rem floor keeps
+	   the objectives reachable in windows too short to fit everything. */
 	.map-layout.opening-guidance-visible .scenario-progress {
-		max-height: calc(
-			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem -
-				var(--world-list-reserve) - var(--frame-gap)
+		max-height: max(
+			4rem,
+			calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) -
+					0.5rem - var(--strip-list-reserve, 0px)
+			)
 		);
+	}
+
+	/* Only the world map has a city list below the strip: leave room for its
+	   minimum height and the frame gutter. */
+	.app[data-active-map-view='world'] .scenario-progress {
+		--strip-list-reserve: calc(var(--world-list-reserve) + var(--frame-gap));
 	}
 
 	/* The guidance card is in flow at the bottom of the layout (the only

@@ -283,9 +283,10 @@ describe('frame layout', () => {
 		[1240, 800],
 		[1100, 800],
 		[800, 900],
+		[640, 800],
 		[390, 844]
 	])(
-		'keeps the world city list clear of the alerts and the bar at %ix%i',
+		'keeps the world city list clear of the alerts, the bar and the clock at %ix%i',
 		async (width, height) => {
 			await page.viewport(width, height);
 			const { container } = render(WorldMap, {
@@ -315,9 +316,12 @@ describe('frame layout', () => {
 			const list = rect('.world-node-list');
 			expect(list.height).toBeGreaterThan(100);
 			expect(list.right).toBeLessThanOrEqual(width);
-			const covering = ['.alert-column-items', '.bottom-bar'].filter((part) =>
-				overlap(list, rect(part))
-			);
+			const covering = [
+				'.alert-column-items',
+				'.bottom-bar',
+				'.delivery-plaque',
+				'.time-plaque'
+			].filter((part) => overlap(list, rect(part)));
 			expect(covering).toEqual([]);
 		}
 	);
