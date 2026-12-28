@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { GameState } from '$lib/game/types';
+	import type { GameState, ProductId } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { MutationAvailability } from './gameRouteController';
 	import type { ManagementUi, ManagementUiCommands } from './managementUi.svelte';
@@ -16,6 +16,9 @@
 		availability: MutationAvailability;
 		disabledReason: string | null;
 		commands: ManagementUiCommands;
+		onOpenStore: (storeId: string, productId: ProductId | null) => void;
+		onBuildStore: () => void;
+		canBuildStore: boolean;
 		/** Seeds the map's route selection the way a focused-route handoff does. */
 		initialSelectedRouteId?: string | null;
 	}
@@ -30,6 +33,9 @@
 		availability,
 		disabledReason,
 		commands,
+		onOpenStore,
+		onBuildStore,
+		canBuildStore,
 		initialSelectedRouteId = null
 	}: Props = $props();
 
@@ -59,6 +65,9 @@
 		{availability}
 		{disabledReason}
 		{commands}
+		{onOpenStore}
+		{onBuildStore}
+		{canBuildStore}
 		onRouteRemoved={handleRouteRemoved}
 	/>
 {/if}

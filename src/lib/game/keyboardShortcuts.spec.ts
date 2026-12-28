@@ -39,7 +39,7 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(context({ key: 'p' }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'stores',
-			tab: 'rules'
+			tab: 'stores'
 		});
 		expect(resolveShortcutAction(context({ key: 'h' }))).toEqual({
 			type: 'toggle-destination',
@@ -104,7 +104,7 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(challenge('p'))).toEqual({
 			type: 'toggle-destination',
 			destination: 'stores',
-			tab: 'rules'
+			tab: 'stores'
 		});
 		expect(resolveShortcutAction(challenge('h'))).toEqual({
 			type: 'toggle-destination',

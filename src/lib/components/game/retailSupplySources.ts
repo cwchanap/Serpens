@@ -10,14 +10,14 @@ export type RetailSupplySelection = WorldCityId | null;
 export interface RetailSupplySourceOption {
 	supplyCityId: WorldCityId;
 	label: string;
+	/** City inventory in use, as `used / capacity`. */
+	usage: string;
 	inventorySummary: string;
 	overflowSummary: string;
 }
 
 export interface RetailCitySupplyView {
-	panelTitle: string;
 	retailCityId: string;
-	sectionHeading: string;
 	selectId: string;
 	selectLabel: string;
 	descriptionId: string;
@@ -63,11 +63,7 @@ export function buildRetailCitySupplyViews(
 				: undefined;
 
 		return {
-			panelTitle: i18n.t('retailSupplySources.title'),
 			retailCityId: retailCity.id,
-			sectionHeading: i18n.t('retailSupplySources.citySection', {
-				cityName: i18n.labels.worldCity(retailCity.id).name
-			}),
 			selectId: `retail-supply-source-${retailCity.id}`,
 			selectLabel: i18n.t('retailSupplySources.controlLabel', {
 				cityName: i18n.labels.worldCity(retailCity.id).name
@@ -112,6 +108,7 @@ function buildValidSourceOptions(game: GameState, i18n: I18nBundle): RetailSuppl
 			{
 				supplyCityId: city.id,
 				label: i18n.labels.worldCity(city.id).name,
+				usage: `${i18n.format.integer(stats.used)} / ${i18n.format.integer(stats.capacity)}`,
 				inventorySummary,
 				overflowSummary
 			}

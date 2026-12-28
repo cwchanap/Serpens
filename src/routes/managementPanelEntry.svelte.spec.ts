@@ -239,7 +239,7 @@ it('keeps placement cancel reachable above the rejection drawer on phones', asyn
 		await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
 		await expect.element(placementStatus).not.toBeInTheDocument();
 		flushSync(() => mountedSession().selectRetailTile(game.stores[0]!.tileId));
-		const resetDrawer = await page.getByRole('dialog', { name: /tile details/i }).element();
+		const resetDrawer = await page.getByRole('dialog', { name: /Store #1/i }).element();
 		expect(resetDrawer.getBoundingClientRect().bottom).toBeCloseTo(restingDrawerBottom, 0);
 	} finally {
 		await view.unmount();
@@ -349,18 +349,18 @@ it('closes a destination on map selection and clears a store selection on destin
 	try {
 		const session = mountedSession();
 		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
-		const tileDialog = page.getByRole('dialog', { name: /tile details/i });
-		await expect.element(tileDialog).toBeVisible();
+		const storeDialog = page.getByRole('dialog', { name: /Store #1/i });
+		await expect.element(storeDialog).toBeVisible();
 		const mainBar = page.getByRole('navigation', { name: /main bar/i });
 
 		await mainBar.getByRole('button', { name: /^money(?: \(|$)/i }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
-		await expect.element(tileDialog).not.toBeInTheDocument();
+		await expect.element(storeDialog).not.toBeInTheDocument();
 		expect(session.selectedTileId).toBeNull();
 
 		// Selecting a map tile closes the open destination and opens its card.
 		session.selectRetailTile(store.tileId);
-		await expect.element(tileDialog).toBeVisible();
+		await expect.element(storeDialog).toBeVisible();
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).not.toBeInTheDocument();
 		expect(managementUi().activeDestination).toBeNull();
 	} finally {
@@ -368,7 +368,7 @@ it('closes a destination on map selection and clears a store selection on destin
 	}
 });
 
-it('closes store detail when switching maps so the next store click shows its tile card', async () => {
+it('closes the product shelf when switching maps so the next store click shows only the store', async () => {
 	await page.viewport(1280, 800);
 	const game = seededGame();
 	const store = game.stores[0]!;
@@ -376,21 +376,19 @@ it('closes store detail when switching maps so the next store click shows its ti
 	try {
 		const session = mountedSession();
 		await vi.waitFor(() => expect(session.selectedTileId).not.toBeNull());
-		await page.getByRole('button', { name: /open details/i }).click();
-		const storeDetail = page.getByRole('dialog').filter({
-			has: page.getByRole('tab', { name: /^stock$/i })
-		});
-		await expect.element(storeDetail).toBeVisible();
+		await page.getByTestId('product-card-snacks').click();
+		const shelf = page.getByTestId('product-shelf');
+		await expect.element(shelf).toBeVisible();
 
 		await page.getByRole('button', { name: /industry city map/i }).click();
 		await expect.element(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
-		await expect.element(storeDetail).not.toBeInTheDocument();
+		await expect.element(shelf).not.toBeInTheDocument();
 
 		await page.getByRole('button', { name: /retail city map/i }).click();
 		await expect.element(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 		session.selectRetailTile(store.tileId);
-		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
-		await expect.element(storeDetail).not.toBeInTheDocument();
+		await expect.element(page.getByTestId('store-drawer')).toBeVisible();
+		await expect.element(shelf).not.toBeInTheDocument();
 	} finally {
 		await view.unmount();
 	}

@@ -18,7 +18,6 @@ export type GameShellKind = 'drawer' | 'tray' | 'modal';
 
 export type GameTabId =
 	| 'stores'
-	| 'rules'
 	| 'staff'
 	| 'managers'
 	| 'chains'
@@ -55,10 +54,11 @@ const DESTINATION_LIST: readonly GameDestination[] = [
 	{
 		id: 'stores',
 		shell: 'drawer',
-		tabs: ['stores', 'rules'],
+		tabs: ['stores'],
 		shortcuts: [
 			{ key: 't', tab: 'stores' },
-			{ key: 'p', tab: 'rules' }
+			// Company rules sit at the bottom of the stores list.
+			{ key: 'p', tab: 'stores' }
 		]
 	},
 	{

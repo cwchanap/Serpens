@@ -727,22 +727,23 @@ it('the root alert path still rejects unchanged city selection', async () => {
 	const view = render(RetailSimulationPage);
 	try {
 		await loadAutosaveThroughPage();
-		const session = inspectorProps().session;
+		const { session, retail } = inspectorProps();
+		const openShelf = vi.spyOn(retail, 'openShelf');
 
 		await page.getByRole('button', { name: /Store #2: Bottled Water/i }).click();
 
-		// `unchanged` must abort the deep-link: no view switch, no tile, no focus.
+		// `unchanged` must abort the deep-link: no view switch, no tile, no shelf.
 		expect(selectAlertCity).toHaveBeenCalledWith('campus-junction');
 		expect(session.activeMapView).toBe('retail');
 		expect(session.selectedTileId).toBeNull();
-		expect(inspectorProps().retail.focus.isOpen).toBe(false);
+		expect(openShelf).not.toHaveBeenCalled();
 
 		// A committed selection deep-links as before.
 		selectAlertCity.mockResolvedValue({ status: 'sandbox-committed', changed: true });
 		await page.getByRole('button', { name: /Store #2: Bottled Water/i }).click();
 		expect(session.activeMapView).toBe('retail');
 		expect(session.selectedTileId).toBe(campusTile);
-		expect(inspectorProps().retail.focus.isOpen).toBe(true);
+		expect(openShelf).toHaveBeenCalledWith('bottled-water');
 	} finally {
 		await view.unmount();
 	}

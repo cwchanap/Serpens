@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { buildIndustrialBuilding } from '$lib/game/industryPlacement';
 import { createIndustryPlacementPreview } from '$lib/game/placementPreview';
 import { simulateDay } from '$lib/game/simulateDay';
-import { createNewGame } from '$lib/game/state';
+import { createNewGame, upgradeStore } from '$lib/game/state';
 import type {
 	City,
 	GameState,
@@ -123,9 +123,9 @@ interface Mounted {
 		demolishIndustrialBuilding: ReturnType<typeof vi.fn>;
 		upgradeRail: ReturnType<typeof vi.fn>;
 		demolishRail: ReturnType<typeof vi.fn>;
-		hireStaff: ReturnType<typeof vi.fn>;
-		assignStaff: ReturnType<typeof vi.fn>;
-		unassignStaff: ReturnType<typeof vi.fn>;
+		updatePolicy: ReturnType<typeof vi.fn>;
+		setPolicyOverride: ReturnType<typeof vi.fn>;
+		clearPolicyOverrideField: ReturnType<typeof vi.fn>;
 	};
 	holder: Holder;
 	rerender(overrides?: Record<string, unknown>): Promise<void>;
@@ -182,9 +182,9 @@ function mountInspector(overrides: Partial<Record<string, unknown>> = {}): Mount
 		demolishIndustrialBuilding: vi.fn(async () => ({ status: 'committed' as const })),
 		upgradeRail: vi.fn(async () => ({ status: 'committed' as const })),
 		demolishRail: vi.fn(async () => ({ status: 'committed' as const })),
-		hireStaff: vi.fn(async () => ({ status: 'committed' as const })),
-		assignStaff: vi.fn(async () => ({ status: 'committed' as const })),
-		unassignStaff: vi.fn(async () => ({ status: 'committed' as const }))
+		updatePolicy: vi.fn(async () => ({ status: 'committed' as const })),
+		setPolicyOverride: vi.fn(async () => ({ status: 'committed' as const })),
+		clearPolicyOverrideField: vi.fn(async () => ({ status: 'committed' as const }))
 	};
 	const props: Record<string, unknown> = {
 		session,
@@ -205,7 +205,8 @@ function mountInspector(overrides: Partial<Record<string, unknown>> = {}): Mount
 		onManageLogisticsRoute: vi.fn(),
 		onBuildWarehouse: undefined,
 		onBuildRailFromBuilding: undefined,
-		onPlayClickSfx: vi.fn(),
+		onSelectStore: vi.fn(),
+		onManageStaff: vi.fn(),
 		...overrides
 	};
 	const result = render(MapInspectorHost, props as never);
@@ -232,48 +233,96 @@ const fallbackGame = createRoutePreviewGame();
 const i18n = createI18n('en');
 
 describe('MapInspectorHost', () => {
-	it('renders the selected retail tile inspector and forwards Open Details once', async () => {
+	it('shows the store drawer, and the shelf of a tapped product beside it', async () => {
 		expect.assertions(4);
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
 
-		await expect.element(page.getByRole('button', { name: /open details/i })).toBeVisible();
-		await page.getByRole('button', { name: /open details/i }).click();
-		// Normal Details forwards a null focus request through the owner.
-		expect(mounted.retail.focus.isOpen).toBe(true);
-		expect(mounted.retail.focus.focusedProductId).toBeNull();
 		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
+		await expect.element(page.getByTestId('product-shelf')).not.toBeInTheDocument();
+		await page.getByTestId('product-card-snacks').click();
+		expect(mounted.retail.openProduct?.productId).toBe('snacks');
+		await expect
+			.element(page.getByTestId('product-shelf'))
+			.toHaveAttribute('data-product-id', 'snacks');
 	});
 
-	it('forwards the milestone product from the review-stock handoff', async () => {
+	it('shows the land card for an empty tile', async () => {
+		expect.assertions(2);
 		const mounted = mountInspector();
-		const milestoneStore = { ...mounted.holder.game!.stores[0]!, level: 3 };
-		mounted.holder.game = {
-			...mounted.holder.game!,
-			cash: 100_000,
-			stores: [milestoneStore]
-		} as GameState;
-		mounted.session.acceptReadOnlySelection('retail', milestoneStore.tileId);
+		const { stores } = mounted.holder.game!;
+		const land = mounted.holder.city.tiles.find(
+			(tile) => !tile.feature && stores.every((store) => store.tileId !== tile.id)
+		)!;
+		mounted.session.acceptReadOnlySelection('retail', land.id);
+
+		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+		await expect.element(page.getByTestId('store-drawer')).not.toBeInTheDocument();
+	});
+
+	it('opens the shelf of a product that an upgrade unlocked', async () => {
+		const mounted = mountInspector();
+		const store = { ...mounted.holder.game!.stores[0]!, level: 3 };
+		const game = { ...mounted.holder.game!, cash: 100_000, stores: [store] } as GameState;
+		mounted.holder.game = game;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
 		mounted.rerender();
 
-		await page.getByRole('button', { name: /upgrade/i }).click();
-		await expect.element(page.getByTestId('upgrade-review-stock-supply')).toBeVisible();
+		await page.getByRole('button', { name: /^upgrade/i }).click();
 		await page.getByRole('button', { name: /review soft drinks stock & supply/i }).click();
-		expect(mounted.retail.focus.focusedProductId).toBe('soft-drinks');
-		expect(mounted.retail.focus.isOpen).toBe(true);
+		const upgraded = upgradeStore(game, store.id);
+		await mounted.rerender({ game: upgraded });
+		mounted.holder.game = upgraded;
+
+		await expect
+			.element(page.getByTestId('product-shelf'))
+			.toHaveAttribute('data-product-id', 'soft-drinks');
 	});
 
-	it('closes the retail inspector and its focus overlay together', async () => {
+	it('refocuses the shelf when the same alert opens again', async () => {
+		const alert = document.createElement('button');
+		document.body.append(alert);
+		const mounted = mountInspector();
+		const store = mounted.holder.game!.stores[0]!;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
+		mounted.retail.openShelf('bottled-water');
+		const shelf = page.getByTestId('product-shelf');
+		await expect.element(shelf).toHaveFocus();
+
+		alert.focus();
+		await expect.element(shelf).not.toHaveFocus();
+
+		mounted.retail.openShelf('bottled-water');
+		await expect.element(shelf).toHaveFocus();
+		alert.remove();
+	});
+
+	it('closes the store drawer and its shelf together', async () => {
+		const mounted = mountInspector();
+		const store = mounted.holder.game!.stores[0]!;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
+		mounted.retail.openShelf('snacks');
+		await expect.element(page.getByTestId('product-shelf')).toBeVisible();
+
+		await page.getByRole('button', { name: 'Close store' }).click();
+
+		expect(mounted.session.selectedTileId).toBeNull();
+		await expect.element(page.getByTestId('product-shelf')).not.toBeInTheDocument();
+	});
+
+	it("sends the store's own rules", async () => {
+		expect.assertions(1);
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
 
-		// The × forwards closeInspector: selection and focus clear together.
-		// (The modal's own backdrop covers × while it is open, as in the page.)
-		await page.getByRole('button', { name: /close/i }).first().click();
-		expect(mounted.session.selectedTileId).toBeNull();
-		expect(mounted.retail.focus.isOpen).toBe(false);
+		await page.getByRole('button', { name: /^Pricing:/ }).click();
+
+		expect(mounted.commands.setPolicyOverride).toHaveBeenCalledWith(
+			{ kind: 'store', storeId: store.id },
+			{ pricing: 'premium' }
+		);
 	});
 
 	it('keeps the child upgrade control disabled when store upgrades are unavailable', async () => {
@@ -284,7 +333,7 @@ describe('MapInspectorHost', () => {
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
 		mounted.rerender();
 
-		await expect.element(page.getByRole('button', { name: /upgrade/i })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: /^upgrade/i })).toBeDisabled();
 	});
 
 	it('hides both inspectors while a placement is active without feedback', async () => {
@@ -292,19 +341,17 @@ describe('MapInspectorHost', () => {
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
-		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
 
 		mounted.rerender({ isPlacementActive: true });
-		await expect
-			.element(page.getByRole('dialog', { name: /tile details/i }))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).not.toBeInTheDocument();
 
 		// Placement feedback keeps the inspectors readable for the rejection.
 		mounted.rerender({
 			isPlacementActive: true,
 			placementFeedback: { code: 'retail.occupied' }
 		});
-		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
 	});
 
 	it('renders industry tile details when no rail selection exists', async () => {
@@ -556,69 +603,16 @@ describe('MapInspectorHost', () => {
 		expect(mounted.session.selectedLogisticsRouteId).toBeNull();
 	});
 
-	it('drives hire, assign and unassign through the moved store-detail modal flags', async () => {
+	it('hides the store drawer when the selection vanishes', async () => {
+		expect.assertions(2);
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;
 		mounted.session.acceptReadOnlySelection('retail', store.tileId);
-		mounted.retail.open();
-
-		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
-		await page.getByRole('tab', { name: 'Staff' }).click();
-
-		// Independent permission flags: hire disabled, assign/unassign enabled.
-		mounted.holder.availability = allAvailability({ hireStaff: false });
-		mounted.rerender();
-		await expect.element(page.getByRole('button', { name: /hire grace chen/i })).toBeDisabled();
-		await expect.element(page.getByRole('button', { name: /assign ada lopez/i })).toBeEnabled();
-
-		mounted.holder.availability = allAvailability();
-		mounted.rerender();
-		await page.getByRole('button', { name: /hire grace chen/i }).click();
-		expect(mounted.commands.hireStaff).toHaveBeenCalledWith('cand-1');
-		await page.getByRole('button', { name: /assign ada lopez/i }).click();
-		expect(mounted.commands.assignStaff).toHaveBeenCalledWith('staff-1', store.id);
-
-		mounted.holder.game = {
-			...mounted.holder.game!,
-			staff: [{ ...staffMember, assignedStoreId: store.id }]
-		} as GameState;
-		mounted.rerender();
-		await page.getByRole('button', { name: /unassign ada lopez/i }).click();
-		expect(mounted.commands.unassignStaff).toHaveBeenCalledWith('staff-1');
-	});
-
-	it('restores Stock and refocuses the product when the same alert opens again', async () => {
-		const mounted = mountInspector();
-		const store = mounted.holder.game!.stores[0]!;
-		mounted.session.acceptReadOnlySelection('retail', store.tileId);
-		mounted.retail.openDirect('bottled-water');
-		const detail = page.getByRole('dialog', { name: /Store #\d/i });
-		await expect.element(detail).toBeVisible();
-		const productRow = page.getByTestId('store-product-row-bottled-water');
-		await expect.poll(() => document.activeElement).toBe(productRow.element());
-
-		const staffTab = page.getByRole('tab', { name: 'Staff' });
-		await staffTab.click();
-		await expect.element(staffTab).toHaveAttribute('aria-selected', 'true');
-
-		mounted.retail.openDirect('bottled-water');
-		await expect
-			.element(page.getByRole('tab', { name: /stock/i }))
-			.toHaveAttribute('aria-selected', 'true');
-		await expect.poll(() => document.activeElement).toBe(productRow.element());
-	});
-
-	it('hides the store-detail modal when the selection vanishes without resetting focus', async () => {
-		const mounted = mountInspector();
-		const store = mounted.holder.game!.stores[0]!;
-		mounted.session.acceptReadOnlySelection('retail', store.tileId);
-		mounted.retail.open('snacks');
-		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).toBeVisible();
+		mounted.retail.openShelf('snacks');
+		await expect.element(page.getByTestId('product-shelf')).toBeVisible();
 
 		mounted.holder.game = null;
 		mounted.rerender();
 		await expect.element(page.getByRole('dialog', { name: /Store #\d/i })).not.toBeInTheDocument();
-		expect(mounted.retail.focus.isOpen).toBe(true);
-		expect(mounted.retail.focus.focusedProductId).toBe('snacks');
 	});
 });

@@ -138,44 +138,10 @@ export const zhHant = {
 		}
 	},
 	tileInspector: {
-		onShift: '當值',
-		details: '詳情',
 		ariaLabel: '地塊檢視器',
 		close: '關閉地塊檢視器',
 		selectTile: '選擇一個城市地塊',
 		tileHeading: '地塊 {x}, {y}',
-		storeVitals: '店鋪指標',
-		revenuePerDay: '每日營收',
-		storeResult: {
-			label: '店鋪營業損益',
-			day: '第 {day} 天',
-			scopeSummary: '此結果包含的項目',
-			scopeIncluded: '僅採計此店鋪報告的毛利、店鋪營運成本與庫存損失。',
-			scopeExcluded: '外部進口以及共用的薪資、生產、物流與融資成本不包含在此店鋪結果內。'
-		},
-		stockHealth: '庫存健康度',
-		staffMorale: '員工士氣',
-		level: '等級 {level} / {max}',
-		upgradeCard: {
-			heading: '店鋪升級',
-			levelTransition: '等級 {from} → {to}',
-			cost: '費用 {cost}',
-			revenueMultiplier: '營收 ×{before} → ×{after}',
-			unlocksProduct: '解鎖{product}',
-			staffCapacity: '員工上限 {before} → {after}',
-			staffing:
-				'人力需求 經理 {beforeManagers} + 一般 {beforeGeneral} → 經理 {afterManagers} + 一般 {afterGeneral}',
-			nextMilestone: '下一個里程碑：等級 {level} 解鎖{product}'
-		},
-		upgrade: '升級 - {cost}',
-		maxLevel: '最高等級',
-		notEnoughCash: '現金不足。',
-		upgradeStatus: {
-			success: '升級完成。',
-			reviewStockSupply: '檢查{product}庫存與補給',
-			unchanged: '等級已是最新。',
-			notApplied: '升級未生效。'
-		},
 		openDetails: '開啟詳細 ▸',
 		tileStats: '地塊資訊',
 		demand: '需求',
@@ -389,33 +355,16 @@ export const zhHant = {
 			other: '剩餘 {days} 天'
 		}
 	},
-	policyPanel: {
-		compactValues: {
-			pricing: { discount: '折扣', competitive: '競爭', standard: '標準', premium: '高價' },
-			inventory: { lean: '精簡', balanced: '均衡', generous: '充足' },
-			staffing: { minimal: '最低', efficient: '高效', service: '服務' },
-			marketing: { none: '無', awareness: '品牌', promotions: '促銷', loyalty: '忠誠' },
-			service: { speed: '速度', balanced: '均衡', highTouch: '關懷' }
-		},
-		title: '政策',
-		scopeLabel: '政策範圍',
-		targetLabel: '政策目標',
-		scopes: {
-			company: '公司',
-			city: '城市',
-			store: '店鋪'
-		},
-		selectedScope: '{scope}：{target}',
-		parent: '上層：{value}',
-		provenance: {
-			company: '公司政策',
-			city: '城市覆寫',
-			store: '店鋪覆寫',
-			explicit: '明確覆寫（{source}）',
-			inherited: '繼承自 {source}'
-		},
-		inheritField: '繼承{field}',
-		resetScope: '重設範圍'
+	rules: {
+		company: '公司規則',
+		city: '{cityName}規則',
+		store: '{storeName}規則',
+		button: '{rule}：{value}，{step} / {total}',
+		current: '{rule}：{value}',
+		differsCompany: '與公司規則不同',
+		differsCity: '與城市規則不同',
+		restoreCompany: '{rule}：使用公司規則',
+		restoreCity: '{rule}：使用城市規則'
 	},
 	reportsPanel: {
 		dayRange: '第 {start}–{end} 日',
@@ -677,26 +626,16 @@ export const zhHant = {
 		defaultName: '店鋪 #{ordinal}',
 		location: '{neighborhood} ({x}, {y})'
 	},
-	storeOverview: {
+	storesList: {
 		title: '店鋪',
-		dayOpen: '第 {day} 天',
-		metrics: {
-			revenue: '營收',
-			grossMargin: '毛利',
-			stock: '庫存',
-			imports: '外部進口',
-			staff: '員工',
-			coverage: '覆蓋'
-		},
-		productSources: '{storeName}商品來源分布',
-		warnings: '{storeName}警告',
-		warehouseUnits: '本地供應 {count}',
-		importedUnits: '外部進口 {count}',
-		noWarnings: '目前沒有警告。'
+		open: '{storeName}，等級 {level}',
+		build: '開設新店鋪',
+		missingProduct: '{storeName}：{product}，{status}',
+		missingStaff: '{storeName}：缺少員工',
+		nothingMissing: '沒有缺少任何東西',
+		supplyLabel: '供貨'
 	},
 	retailSupplySources: {
-		title: '零售供應來源',
-		citySection: '{cityName}供應來源',
 		controlLabel: '{cityName}的本地供應來源',
 		controlDescription: '選擇{cityName}接收本地供應的方式。',
 		importsOnly: '僅進口',
@@ -706,20 +645,28 @@ export const zhHant = {
 		overflowSingular: '溢出：{units} 單位（{cost}）。',
 		noOverflow: '沒有溢出。'
 	},
-	storeStockTable: {
-		title: '{storeName}庫存',
-		headings: {
-			product: '商品',
-			brand: '品牌',
-			stock: '庫存',
-			importCost: '進口成本',
-			configuredPrice: '設定價格',
-			sellingPrice: '售價',
-			reorder: '補貨點',
-			target: '目標',
-			status: '狀態',
-			latest: '最新'
-		},
+	productShelf: {
+		close: '關閉商品',
+		back: '返回',
+		lower: '調低：{label}',
+		raise: '調高：{label}',
+		margin: '每單位毛利：{amount}',
+		week: '未來七天',
+		dayStocked: '第 {day} 天：有庫存',
+		dayLast: '第 {day} 天：最後庫存',
+		dayEmpty: '第 {day} 天：貨架已空',
+		dayDelivery: '第 {day} 天：銷售後到貨',
+		stock: '庫存 {stock}，補充至 {target}',
+		reorderPin: '低於 {units} 時補貨',
+		targetPin: '補充至 {units}',
+		demand: '每日 {units}',
+		demandLabel: '顧客每天約購買 {units}',
+		demandUnknown: '尚無銷售',
+		warehouse: '{cityName}倉庫有 {units}',
+		noWarehouse: '沒有供貨城市',
+		importEach: '每件 {price}',
+		importLabel: '以每件 {price} 進口',
+		details: '詳情',
 		inputLabels: {
 			brand: '{categoryName}品牌',
 			sellingPrice: '{categoryName}售價',
@@ -765,7 +712,7 @@ export const zhHant = {
 				'eligible-at-current-stock': '庫存低於補貨門檻，下次營業日結算檢查可進行補充。',
 				'not-below-threshold':
 					'庫存目前高於或等於補貨門檻，尚未符合補充資格——實際檢查在該營業日銷售結算後執行，當天銷售後若降至門檻以下，仍可能獲得補充。',
-				'blocked-by-zero-threshold': '補貨門檻為 0，因此不會補充——請在此列提高補貨門檻輸入值。'
+				'blocked-by-zero-threshold': '補貨門檻為 0，因此不會補充。請調高門檻以恢復到貨。'
 			},
 			receipt:
 				'最近一次收貨——第 {day} 天：由城市倉庫入庫 {warehouse} 單位、進口 {imported} 單位（{outcome}）。這是過往紀錄，目前貨架庫存可能不同。',
@@ -783,39 +730,57 @@ export const zhHant = {
 			unchanged: '設定未變更：補貨門檻 {reorder}、目標庫存 {target}。',
 			notSaved: '庫存設定尚未儲存。'
 		},
-		actions: {
-			manageSupplySource: '管理供貨來源',
-			planSupply: '規劃供貨'
-		}
+		actions: { manageSupplySource: '管理供貨來源', planSupply: '規劃供貨' }
 	},
-	storeDetail: {
-		dismiss: '關閉店鋪詳情',
-		eyebrow: '店鋪詳情',
-		staffTitle: '{storeName}員工',
-		close: '關閉',
-		closeLabel: '關閉店鋪詳情',
-		sections: '{storeName}區段',
-		pressureSummary: {
-			title: '商品壓力',
-			neutral: '沒有偵測到商品壓力。',
-			waste: '{productName}：浪費 {units} 單位。',
-			shrink: '{productName}：耗損 {units} 單位。',
-			stockout: '{productName}：最近已完成日因缺貨損失 {units} 單位需求。',
-			markdown: '{productName}：降價使營收減少 {amount}。',
-			obsolescence: '{productName}：過時使需求降至 {percent}。',
-			freshness: '{productName}：新鮮度為 {percent}%。',
-			inventoryLoss: '庫存損失費用：{amount}。'
+	storeDrawer: {
+		close: '關閉店鋪',
+		previous: '上一間店鋪',
+		next: '下一間店鋪',
+		profitPerDay: '每日利潤',
+		reputation: '聲譽',
+		product: '{product}：{price}，庫存 {stock}，{status}',
+		daysLeft: { one: '{count} 天', other: '{count} 天' },
+		lockedProduct: '{product}於等級 {level} 解鎖',
+		team: '團隊',
+		manageStaff: '管理員工',
+		missingManager: '缺少經理',
+		missingGeneral: '缺少員工',
+		details: '詳情',
+		trend: '最近 {days} 份報告的營收',
+		coverage: '員工覆蓋率',
+		revenuePerDay: '每日營收',
+		storeResult: {
+			label: '店鋪營業損益',
+			day: '第 {day} 天',
+			scopeIncluded: '僅採計此店鋪報告的毛利、店鋪營運成本與庫存損失。',
+			scopeExcluded: '外部進口以及共用的薪資、生產、物流與融資成本不包含在此店鋪結果內。'
 		},
-		tabs: {
-			stock: '庫存',
-			chain: '商品鏈',
-			staff: '員工'
+		stockHealth: '庫存健康度',
+		staffMorale: '員工士氣',
+		level: '等級 {level} / {max}',
+		dayOpen: '第 {day} 天',
+		grossMargin: '毛利',
+		imports: '外部進口',
+		warnings: '{storeName}警告',
+		noWarnings: '目前沒有警告。',
+		upgradeCard: {
+			heading: '店鋪升級',
+			levelTransition: '等級 {from} → {to}',
+			revenueMultiplier: '營收 ×{before} → ×{after}',
+			unlocksProduct: '解鎖{product}',
+			staffCapacity: '員工上限 {before} → {after}',
+			staffing:
+				'人力需求 經理 {beforeManagers} + 一般 {beforeGeneral} → 經理 {afterManagers} + 一般 {afterGeneral}'
+		},
+		upgrade: '升級 - {cost}',
+		maxLevel: '最高等級',
+		notEnoughCash: '現金不足。',
+		upgradeStatus: {
+			success: '升級完成。',
+			reviewStockSupply: '檢查{product}庫存與補給',
+			unchanged: '等級已是最新。',
+			notApplied: '升級未生效。'
 		}
-	},
-	storeProductChainPanel: {
-		ariaLabel: '{storeName}商品鏈',
-		categoryLabel: '商品類別',
-		empty: '此店鋪類別尚無可用的本地生產鏈。'
 	},
 	productChainsPanel: {
 		overview: '概覽',
@@ -1016,7 +981,7 @@ export const zhHant = {
 			mapViews: '零售 / 工業 / 世界檢視',
 			goals: '切換目標（創業前或情境中為資金 → 每日）',
 			stores: '切換商店',
-			rules: '切換規則',
+			rules: '切換店鋪與公司規則',
 			staff: '切換員工',
 			chains: '切換鏈條',
 			routes: '切換路線',
@@ -1584,7 +1549,6 @@ export const zhHant = {
 		},
 		tabs: {
 			stores: '商店',
-			rules: '規則',
 			staff: '團隊',
 			managers: '經理',
 			chains: '鏈條',

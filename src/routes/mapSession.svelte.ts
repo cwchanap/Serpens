@@ -56,7 +56,7 @@ interface MapSessionOptions {
 	onReviewPurchase(purchase: PendingFinancedPurchase): void;
 	/** Reports a map selection so the page can close competing surfaces. */
 	onSelection?(kind: MapSelectionKind): void;
-	/** Reports an actual map view switch (closes store detail). */
+	/** Reports an actual map view switch (closes the product shelf). */
 	onViewChanged?(view: MapViewId): void;
 	commands: MapSessionCommands;
 }

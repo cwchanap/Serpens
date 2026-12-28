@@ -40,7 +40,6 @@ import {
 } from '$lib/game/retailSupply';
 import {
 	clearPolicyOverrideField as clearPolicyOverrideFieldTransition,
-	resetPolicyOverrideScope as resetPolicyOverrideScopeTransition,
 	setPolicyOverride as setPolicyOverrideTransition
 } from '$lib/game/policyInheritance';
 import {
@@ -1515,13 +1514,6 @@ export class GameRouteController {
 	): Promise<GameRouteCommitResult> {
 		return this.commitMutation({
 			transition: (game) => clearPolicyOverrideFieldTransition(game!, scope, field),
-			cueId: 'sfx.policy.change'
-		});
-	}
-
-	resetPolicyOverrideScope(scope: PolicyOverrideScope): Promise<GameRouteCommitResult> {
-		return this.commitMutation({
-			transition: (game) => resetPolicyOverrideScopeTransition(game!, scope),
 			cueId: 'sfx.policy.change'
 		});
 	}

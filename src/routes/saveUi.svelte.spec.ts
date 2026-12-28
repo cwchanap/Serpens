@@ -136,7 +136,7 @@ for (const operation of ['auto', 'manual'] as const) {
 				await page.getByTestId('opening-guidance-dismiss').click();
 				const controller = options.commands as GameRouteController;
 				controller.selectReadOnlyTile('retail', game.stores[0].tileId);
-				await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+				await expect.element(page.getByRole('dialog', { name: /Store #1/i })).toBeVisible();
 				// A running clock must stay running on unsuccessful loads.
 				await page.getByRole('button', { name: /^resume$/i }).click();
 				const onLoaded = vi.spyOn(options, 'onLoaded');
@@ -150,7 +150,7 @@ for (const operation of ['auto', 'manual'] as const) {
 				if (outcome === 'loaded') {
 					expect(onLoaded).toHaveBeenCalledTimes(1);
 					await expect
-						.element(page.getByRole('dialog', { name: /tile details/i }))
+						.element(page.getByRole('dialog', { name: /Store #1/i }))
 						.not.toBeInTheDocument();
 					await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
 					await expect
@@ -158,7 +158,7 @@ for (const operation of ['auto', 'manual'] as const) {
 						.toHaveAttribute('data-simulation-paused', 'true');
 				} else {
 					expect(onLoaded).not.toHaveBeenCalled();
-					await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+					await expect.element(page.getByRole('dialog', { name: /Store #1/i })).toBeVisible();
 					await expect.element(page.getByTestId('opening-guidance')).not.toBeInTheDocument();
 					await expect
 						.element(page.getByRole('main'))

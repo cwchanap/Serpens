@@ -28,8 +28,8 @@ describe('createManagementUi navigation', () => {
 		ui.openDestination('stores');
 		expect(ui.activeDestination).toBe('stores');
 		expect(ui.activeTab).toBe('stores');
-		ui.openDestination('stores', 'rules');
-		expect(ui.activeTab).toBe('rules');
+		ui.openDestination('stores', 'stores');
+		expect(ui.activeTab).toBe('stores');
 		ui.openDestination('money');
 		expect(ui.activeDestination).toBe('money');
 		expect(ui.activeTab).toBe('daily');

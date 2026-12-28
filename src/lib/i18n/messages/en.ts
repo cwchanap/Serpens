@@ -142,46 +142,10 @@ export const en = {
 		}
 	},
 	tileInspector: {
-		onShift: 'On shift',
-		details: 'Details',
 		ariaLabel: 'Tile inspector',
 		close: 'Close tile inspector',
 		selectTile: 'Select a city tile',
 		tileHeading: 'Tile {x}, {y}',
-		storeVitals: 'Store vitals',
-		revenuePerDay: 'Revenue/day',
-		storeResult: {
-			label: 'Store operating result',
-			day: 'Day {day}',
-			scopeSummary: 'What this result includes',
-			scopeIncluded:
-				"Uses this store report's gross margin, store operating costs, and inventory loss only.",
-			scopeExcluded:
-				'External imports and shared payroll, production, logistics, and financing are outside this store result.'
-		},
-		stockHealth: 'Stock health',
-		staffMorale: 'Staff morale',
-		level: 'Level {level} / {max}',
-		upgradeCard: {
-			heading: 'Store upgrade',
-			levelTransition: 'Level {from} → {to}',
-			cost: 'Cost {cost}',
-			revenueMultiplier: 'Revenue ×{before} → ×{after}',
-			unlocksProduct: 'Unlocks {product}',
-			staffCapacity: 'Staff capacity {before} → {after}',
-			staffing:
-				'Staffing {beforeManagers} manager + {beforeGeneral} general → {afterManagers} manager + {afterGeneral} general',
-			nextMilestone: 'Next milestone: {product} at Level {level}'
-		},
-		upgrade: 'Upgrade — {cost}',
-		maxLevel: 'Max level',
-		notEnoughCash: 'Not enough cash.',
-		upgradeStatus: {
-			success: 'Upgrade complete.',
-			reviewStockSupply: 'Review {product} stock & supply',
-			unchanged: 'Level is already up to date.',
-			notApplied: 'Upgrade was not applied.'
-		},
 		openDetails: 'Open Details ▸',
 		tileStats: 'Tile stats',
 		demand: 'Demand',
@@ -398,33 +362,16 @@ export const en = {
 			other: '{days} days remaining'
 		}
 	},
-	policyPanel: {
-		compactValues: {
-			pricing: { discount: 'Low', competitive: 'Match', standard: 'Par', premium: 'High' },
-			inventory: { lean: 'Lean', balanced: 'Par', generous: 'Deep' },
-			staffing: { minimal: 'Tight', efficient: 'Full', service: 'Care' },
-			marketing: { none: 'None', awareness: 'Brand', promotions: 'Promo', loyalty: 'Loyal' },
-			service: { speed: 'Speed', balanced: 'Par', highTouch: 'Care' }
-		},
-		title: 'Policies',
-		scopeLabel: 'Policy scope',
-		targetLabel: 'Policy target',
-		scopes: {
-			company: 'Company',
-			city: 'City',
-			store: 'Store'
-		},
-		selectedScope: '{scope}: {target}',
-		parent: 'Parent: {value}',
-		provenance: {
-			company: 'Company policy',
-			city: 'City override',
-			store: 'Store override',
-			explicit: 'Explicit override ({source})',
-			inherited: 'Inherited from {source}'
-		},
-		inheritField: 'Inherit {field}',
-		resetScope: 'Reset scope'
+	rules: {
+		company: 'Company rules',
+		city: '{cityName} rules',
+		store: '{storeName} rules',
+		button: '{rule}: {value}, {step} of {total}',
+		current: '{rule}: {value}',
+		differsCompany: 'Different from the company rule',
+		differsCity: 'Different from the city rule',
+		restoreCompany: '{rule}: use the company rule',
+		restoreCity: '{rule}: use the city rule'
 	},
 	reportsPanel: {
 		dayRange: 'Days {start}–{end}',
@@ -687,26 +634,16 @@ export const en = {
 		defaultName: 'Store #{ordinal}',
 		location: '{neighborhood} ({x}, {y})'
 	},
-	storeOverview: {
+	storesList: {
 		title: 'Stores',
-		dayOpen: 'Day {day}',
-		metrics: {
-			revenue: 'Revenue',
-			grossMargin: 'Gross margin',
-			stock: 'Stock',
-			imports: 'External imports',
-			staff: 'Staff',
-			coverage: 'Coverage'
-		},
-		productSources: '{storeName} product source split',
-		warnings: '{storeName} warnings',
-		warehouseUnits: '{count} local supply',
-		importedUnits: '{count} external imports',
-		noWarnings: 'No current warnings.'
+		open: '{storeName}, level {level}',
+		build: 'Open a new store',
+		missingProduct: '{storeName}: {product}, {status}',
+		missingStaff: '{storeName}: staff missing',
+		nothingMissing: 'Nothing missing',
+		supplyLabel: 'Supply'
 	},
 	retailSupplySources: {
-		title: 'Retail supply sources',
-		citySection: '{cityName} supply source',
 		controlLabel: 'Local supply source for {cityName}',
 		controlDescription: 'Choose how {cityName} receives local supply.',
 		importsOnly: 'Imports only',
@@ -716,20 +653,28 @@ export const en = {
 		overflowSingular: 'Overflow: {units} unit ({cost}).',
 		noOverflow: 'No overflow.'
 	},
-	storeStockTable: {
-		title: '{storeName} stock',
-		headings: {
-			product: 'Product',
-			brand: 'Brand',
-			stock: 'Stock',
-			importCost: 'Import cost',
-			configuredPrice: 'Configured price',
-			sellingPrice: 'Selling price',
-			reorder: 'Reorder',
-			target: 'Target',
-			status: 'Status',
-			latest: 'Latest'
-		},
+	productShelf: {
+		close: 'Close product',
+		back: 'Back',
+		lower: 'Lower: {label}',
+		raise: 'Raise: {label}',
+		margin: 'Margin per unit: {amount}',
+		week: 'Next seven days',
+		dayStocked: 'Day {day}: in stock',
+		dayLast: 'Day {day}: last units',
+		dayEmpty: 'Day {day}: empty shelf',
+		dayDelivery: 'Day {day}: delivery after sales',
+		stock: '{stock} in stock, fills up to {target}',
+		reorderPin: 'Reorder below {units}',
+		targetPin: 'Fill up to {units}',
+		demand: '{units} / day',
+		demandLabel: 'Customers buy about {units} a day',
+		demandUnknown: 'No sales yet',
+		warehouse: '{units} in the {cityName} warehouse',
+		noWarehouse: 'No supply city',
+		importEach: '{price} each',
+		importLabel: 'Import for {price} each',
+		details: 'Details',
 		inputLabels: {
 			brand: 'Brand for {categoryName}',
 			sellingPrice: 'Selling price for {categoryName}',
@@ -779,7 +724,7 @@ export const en = {
 				'not-below-threshold':
 					"Stock is currently at or above the reorder threshold, so it is not eligible yet — the actual check runs after that closing day's sales, and stock that drops below the threshold later that day can still become eligible.",
 				'blocked-by-zero-threshold':
-					'Replenishment stays blocked while the reorder threshold is 0 — raise it with the reorder input in this row.'
+					'Replenishment stays blocked while the reorder level is 0. Raise it to get deliveries again.'
 			},
 			receipt:
 				'Last receipt — day {day}: {warehouse} units from the city warehouse, {imported} units imported ({outcome}). A past record; current shelf stock may differ.',
@@ -797,39 +742,59 @@ export const en = {
 			unchanged: 'No settings changed: reorder {reorder}, target {target}.',
 			notSaved: 'Inventory settings were not saved.'
 		},
-		actions: {
-			manageSupplySource: 'Manage supply source',
-			planSupply: 'Plan supply'
-		}
+		actions: { manageSupplySource: 'Manage supply source', planSupply: 'Plan supply' }
 	},
-	storeDetail: {
-		dismiss: 'Dismiss store details',
-		eyebrow: 'Store details',
-		staffTitle: '{storeName} staff',
-		close: 'Close',
-		closeLabel: 'Close store details',
-		sections: '{storeName} sections',
-		pressureSummary: {
-			title: 'Product pressure',
-			neutral: 'No product pressure detected.',
-			waste: '{productName}: {units} units of waste.',
-			shrink: '{productName}: {units} units of shrink.',
-			stockout: '{productName}: {units} units of demand lost to stockout on the last closed day.',
-			markdown: '{productName}: markdown reduced revenue by {amount}.',
-			obsolescence: '{productName}: obsolescence reduced demand to {percent}.',
-			freshness: '{productName}: freshness is {percent}%.',
-			inventoryLoss: 'Inventory loss expense: {amount}.'
+	storeDrawer: {
+		close: 'Close store',
+		previous: 'Previous store',
+		next: 'Next store',
+		profitPerDay: 'Profit/day',
+		reputation: 'Reputation',
+		product: '{product}: {price}, {stock} in stock, {status}',
+		daysLeft: { one: '{count} day', other: '{count} days' },
+		lockedProduct: '{product} unlocks at level {level}',
+		team: 'Team',
+		manageStaff: 'Manage staff',
+		missingManager: 'Manager missing',
+		missingGeneral: 'Staff missing',
+		details: 'Details',
+		trend: 'Revenue, last {days} reports',
+		coverage: 'Staff coverage',
+		revenuePerDay: 'Revenue/day',
+		storeResult: {
+			label: 'Store operating result',
+			day: 'Day {day}',
+			scopeIncluded:
+				"Uses this store report's gross margin, store operating costs, and inventory loss only.",
+			scopeExcluded:
+				'External imports and shared payroll, production, logistics, and financing are outside this store result.'
 		},
-		tabs: {
-			stock: 'Stock',
-			chain: 'Product Chain',
-			staff: 'Staff'
+		stockHealth: 'Stock health',
+		staffMorale: 'Staff morale',
+		level: 'Level {level} / {max}',
+		dayOpen: 'Day {day}',
+		grossMargin: 'Gross margin',
+		imports: 'External imports',
+		warnings: '{storeName} warnings',
+		noWarnings: 'No current warnings.',
+		upgradeCard: {
+			heading: 'Store upgrade',
+			levelTransition: 'Level {from} → {to}',
+			revenueMultiplier: 'Revenue ×{before} → ×{after}',
+			unlocksProduct: 'Unlocks {product}',
+			staffCapacity: 'Staff capacity {before} → {after}',
+			staffing:
+				'Staffing {beforeManagers} manager + {beforeGeneral} general → {afterManagers} manager + {afterGeneral} general'
+		},
+		upgrade: 'Upgrade — {cost}',
+		maxLevel: 'Max level',
+		notEnoughCash: 'Not enough cash.',
+		upgradeStatus: {
+			success: 'Upgrade complete.',
+			reviewStockSupply: 'Review {product} stock & supply',
+			unchanged: 'Level is already up to date.',
+			notApplied: 'Upgrade was not applied.'
 		}
-	},
-	storeProductChainPanel: {
-		ariaLabel: '{storeName} product chain',
-		categoryLabel: 'Product category',
-		empty: "No local production chain available for this store's categories yet."
 	},
 	productChainsPanel: {
 		overview: 'Overview',
@@ -1039,7 +1004,7 @@ export const en = {
 			mapViews: 'Retail / Industry / World view',
 			goals: 'Toggle Goals (Money → Daily before founding or in scenarios)',
 			stores: 'Toggle Stores',
-			rules: 'Toggle Rules',
+			rules: 'Toggle Stores and company rules',
 			staff: 'Toggle Staff',
 			chains: 'Toggle Chains',
 			routes: 'Toggle Routes',
@@ -1613,7 +1578,6 @@ export const en = {
 		} satisfies Record<GameDestinationId, string>,
 		tabs: {
 			stores: 'Stores',
-			rules: 'Rules',
 			staff: 'Team',
 			managers: 'Managers',
 			chains: 'Chains',

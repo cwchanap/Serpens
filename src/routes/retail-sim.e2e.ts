@@ -54,7 +54,8 @@ import {
 	closeMenu,
 	closePanel,
 	closeSaves,
-	closeStoreDetail,
+	closeShelf,
+	closeStoreDrawer,
 	controlDock,
 	dayReadout,
 	disabledReason,
@@ -70,10 +71,12 @@ import {
 	openPanel,
 	openSaves,
 	panelCloseButton,
-	openStoreDetail,
+	openShelf,
+	openStoreFromList,
 	panel,
 	pauseActiveSimulation,
 	pauseSimulationIfPossible,
+	productShelf,
 	readCash,
 	readDay,
 	resumeAutoSave,
@@ -81,7 +84,9 @@ import {
 	resumeSimulation,
 	selectSimulationSpeed,
 	statusBar,
-	storeDetail,
+	setRule,
+	storeDrawer,
+	storeLevel,
 	switchMap,
 	timeControls
 } from './gameE2eHelpers';
@@ -475,8 +480,7 @@ test('startup autosave resumes without ui-comparison and New Game keeps the stor
 /**
  * Asserts the restored app game through the real UI after a reload: the day
  * and cash readouts, the store sprite count on the live map, and — when a
- * tile and product are given — the shelf stock inside the store detail
- * modal. Storage reads are never the assertion target here.
+ * tile and product are given — the stock on the product's shelf. Storage reads are never the assertion target here.
  */
 async function expectRestoredGameUi(
 	page: Page,
@@ -500,21 +504,16 @@ async function expectRestoredGameUi(
 	}
 }
 
-/** Reads one product's shelf stock through the store detail modal (real UI). */
+/** Reads one product's stock on its shelf, opened from the map (real UI). */
 async function expectStoreShelfStock(
 	page: Page,
 	tile: { x: number; y: number },
 	stock: { productId: string; amount: number }
 ): Promise<void> {
 	await clickMapTile(page, tile.x, tile.y);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector.getByRole('button', { name: /open details/i })).toBeVisible();
-	const modal = await openStoreDetail(page);
-	// The modal opens on the Stock tab by default.
-	await expect(modal.getByTestId(`derived-stock-${stock.productId}`)).toHaveText(
-		String(stock.amount)
-	);
-	await closeStoreDetail(page, modal);
+	const shelf = await openShelf(page, stock.productId);
+	await expect(shelf.getByTestId('shelf-stock')).toHaveText(String(stock.amount));
+	await closeStoreDrawer(page);
 }
 
 // While the fake clock fast-forwards, Playwright fires a faked
@@ -965,6 +964,38 @@ function productionSupplierLifecycleGame(): GameState {
 	};
 
 	return selectProductionSupplierEvent(prepared, 3);
+}
+
+/** A founding store whose Bottled Water sits under its reorder level. */
+function lowStockGame(): GameState {
+	const base = createNewGame('convenience', 1);
+	return {
+		...base,
+		stores: base.stores.map((store) => {
+			const products = store.products.map((product) =>
+				product.productId === 'bottled-water'
+					? {
+							...product,
+							lots: [
+								{
+									receivedDay: product.lots[0]!.receivedDay,
+									quantity: Math.floor(product.reorderThreshold / 2)
+								}
+							]
+						}
+					: product
+			);
+			return { ...store, products, stockHealth: calculateStockHealth(products) };
+		})
+	};
+}
+
+/** Words on a rendered panel, closed details left out. */
+async function countWords(scope: Locator): Promise<number> {
+	return scope.evaluate((node) => {
+		const text = (node as HTMLElement).innerText;
+		return text.split(/\s+/).filter((word) => /\p{L}/u.test(word)).length;
+	});
 }
 
 function managerLifecycleGame(): GameState {
@@ -2018,29 +2049,6 @@ function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function getStoreDetailPanelLayout(page: Page) {
-	return page.locator('.detail-panels').evaluate((container) => {
-		const readPanel = (selector: string) => {
-			const panel = container.querySelector(selector);
-
-			if (!panel) {
-				throw new Error(`Missing store detail panel ${selector}`);
-			}
-
-			const style = window.getComputedStyle(panel);
-			return {
-				display: style.display
-			};
-		};
-
-		return {
-			stock: readPanel('[id$="-stock-panel"]'),
-			chain: readPanel('[id$="-chain-panel"]'),
-			staff: readPanel('[id$="-staff-panel"]')
-		};
-	});
-}
-
 async function buildIndustryBuildingAt(
 	page: Page,
 	canvas: Locator,
@@ -2422,10 +2430,8 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 	await expect(canvas).toHaveAttribute('data-competitor-marker-count', '2');
 
 	await clickMapTile(page, store.mapX, store.mapY);
-	const storeDetails = await openStoreDetail(page);
-	const bottledWaterBrand = storeDetails.getByRole('combobox', {
-		name: 'Brand for Bottled Water'
-	});
+	const shelf = await openShelf(page, 'bottled-water');
+	const bottledWaterBrand = shelf.getByRole('combobox', { name: 'Brand for Bottled Water' });
 	await bottledWaterBrand.selectOption('budget-bay');
 	await expect(bottledWaterBrand).toHaveValue('budget-bay');
 	await expect
@@ -2437,20 +2443,20 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 		// ×0.9 price multiplier re-seats the brand default at round(6 × 0.9) = 5.
 		.toEqual({ brandId: 'budget-bay', sellingPrice: 5 });
 
-	await closeStoreDetail(page);
+	await closeStoreDrawer(page);
 	await page.reload();
 	await resumeAutoSave(page);
 	await expectRetailMapReady(page);
 
 	await clickMapTile(page, store.mapX, store.mapY);
-	const reloadedDetails = await openStoreDetail(page);
+	const reloadedShelf = await openShelf(page, 'bottled-water');
 	await expect(
-		reloadedDetails.getByRole('combobox', { name: 'Brand for Bottled Water' })
+		reloadedShelf.getByRole('combobox', { name: 'Brand for Bottled Water' })
 	).toHaveValue('budget-bay');
 	await expect(
-		reloadedDetails.getByRole('spinbutton', { name: 'Selling price for Bottled Water' })
+		reloadedShelf.getByRole('spinbutton', { name: 'Selling price for Bottled Water' })
 	).toHaveValue('5');
-	await closeStoreDetail(page);
+	await closeStoreDrawer(page);
 
 	await advanceSimulationDay(page);
 	const saved = await waitForAutoSaveDay(page, seededGame.day + 1);
@@ -2577,10 +2583,8 @@ test('scenario remains rival-free and brand read-only', async ({ page }) => {
 	const canvas = await expectRetailMapReady(page);
 	await expect(canvas).toHaveAttribute('data-competitor-marker-count', '0');
 	await clickMapTile(page, 29, 35);
-	const storeDetails = await openStoreDetail(page);
-	await expect(
-		storeDetails.getByRole('combobox', { name: 'Brand for Bottled Water' })
-	).toBeDisabled();
+	const shelf = await openShelf(page, 'bottled-water');
+	await expect(shelf.getByRole('combobox', { name: 'Brand for Bottled Water' })).toBeDisabled();
 });
 
 test('production supplier bulk discount stays active through its final import and then expires', async ({
@@ -2755,11 +2759,11 @@ test('manager lifecycle preserves manual policy control and records authority ex
 		values: { pricing: 'premium' }
 	});
 
-	const policies = await openPanel(page, 'rules');
-	await policies.getByLabel('Scope').selectOption('store');
-	await expect(policies.locator('[data-provenance="store"]')).toHaveCount(1);
-	await expect(policies.getByLabel('Pricing')).toHaveValue('premium');
-	await closePanel(page, 'rules');
+	const managedStore = await openStoreFromList(page, 'Store #1');
+	const managedPricing = managedStore.locator('button[data-rule="pricing"]');
+	await expect(managedPricing).toHaveAccessibleName(/^Pricing: Premium,/);
+	await expect(managedPricing).toHaveAttribute('data-differs', 'true');
+	await closeStoreDrawer(page);
 
 	const managers = await openPanel(page, 'managers');
 	await managers.getByRole('button', { name: `${manager.name}, runs Store #1` }).click();
@@ -2772,12 +2776,8 @@ test('manager lifecycle preserves manual policy control and records authority ex
 	await expect(pricingAuthority).not.toBeChecked();
 	await closePanel(page, 'managers');
 
-	const manualPolicies = await openPanel(page, 'rules');
-	await manualPolicies.getByLabel('Scope').selectOption('store');
-	const pricing = manualPolicies.getByLabel('Pricing');
-	await expect(pricing).toBeEnabled();
-	await pricing.selectOption('competitive');
-	await expect(pricing).toHaveValue('competitive');
+	const manualStore = await openStoreFromList(page, 'Store #1');
+	await setRule(manualStore, 'Store #1 rules', 'pricing', 'Competitive');
 	await expect
 		.poll(async () => {
 			const saved = await readAutoSaveGame(page);
@@ -2786,7 +2786,7 @@ test('manager lifecycle preserves manual policy control and records authority ex
 			)?.values.pricing;
 		})
 		.toBe('competitive');
-	await closePanel(page, 'rules');
+	await closeStoreDrawer(page);
 
 	await advanceSimulationDay(page);
 	const afterThirdAdvance = await waitForAutoSaveDay(page, 4);
@@ -3245,21 +3245,12 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	await tabWalkToFocused(page, action, 'backward');
 	await action.click();
 
-	// The action reuses the HPA-293 live destination: store detail straight to
-	// the stock tab with the affected product row focused.
-	const storeModal = storeDetail(page);
-	await expect(storeModal).toBeVisible();
-	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-	const primaryRow = storeModal.getByTestId('store-product-row-bottled-water');
-	await expect(primaryRow).toBeFocused();
-	await expect(storeModal.getByRole('table', { name: /store #1 stock/i })).toBeVisible();
-	await closeStoreDetail(page);
-	// Store detail replaces its tile card; closing it clears the selection so
-	// the tile inspector does not reopen behind it.
-	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
+	// The action opens the store with the affected product's shelf focused.
+	const shelf = productShelf(page);
+	await expect(storeDrawer(page, 'Store #1')).toBeVisible();
+	await expect(shelf).toHaveAttribute('data-product-id', 'bottled-water');
+	await expect(shelf).toBeFocused();
+	await closeStoreDrawer(page);
 
 	// The card does not overlay or intercept normal controls: every control-desk
 	// button still owns its hit target, and a dock launch works while the card
@@ -3375,13 +3366,11 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	// post-loop assert both require the EXPECTED tile heading: a stray
 	// selection that still opened an inspector must fail, not pass.
 	const foundingTile = { x: 29, y: 35 };
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	// Store tiles head with the store name; the eyebrow paragraph carries the
-	// tile coordinates — both together prove the EXPECTED tile (a plain tile
-	// would head 'Tile 29, 35', another store 'Store #N').
+	// The drawer is named after its store, so a plain tile or another store
+	// never passes for the founding one.
+	const inspector = storeDrawer(page, 'Store #1');
 	const assertFoundingStoreInspector = async () => {
-		await expect(inspector.getByRole('heading', { name: 'Store #1' })).toBeVisible();
-		await expect(inspector.locator('header').getByText(/\(29, 35\)/)).toBeVisible();
+		await expect(inspector).toBeVisible();
 	};
 	const openFoundingTileInspector = async () => {
 		for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -3401,7 +3390,7 @@ test('scenario hire dispatches through the permission gate and persists the assi
 		await assertFoundingStoreInspector();
 	};
 	await openFoundingTileInspector();
-	const inspectorClose = page.getByRole('button', { name: /close tile inspector/i });
+	const inspectorClose = page.getByRole('button', { name: /^close store$/i });
 	const objectiveToggle = strip.getByRole('button', { name: /objective details/i });
 	const objectivePanel = page.locator('#scenario-objective-panel');
 	// The dock column covers the strip's left edge, i.e. the title's START —
@@ -3784,9 +3773,9 @@ test('player can found a store from the city map and advance a day', async ({ pa
 	await expect(dayReadout(page)).toHaveText('Day 1');
 
 	await closePanel(page, 'daily');
-	const policies = await openPanel(page, 'rules');
-	await policies.getByLabel(/pricing/i).selectOption('premium');
-	await closePanel(page, 'rules');
+	const stores = await openPanel(page, 'stores');
+	await setRule(stores, 'Company rules', 'pricing', 'Premium');
+	await closePanel(page, 'stores');
 	await advanceSimulationDay(page);
 	const reports = await openPanel(page, 'reports');
 	await reports.getByTestId('report-details-toggle').click();
@@ -4079,19 +4068,21 @@ test('daily result journey separates profit from cash across dashboard, reports,
 	).toBeVisible();
 	await closePanel(page, 'finance');
 
-	// Back on the retail map, the selected store shows its operating result
-	// with the scope disclosure still collapsed. The anchor tile sits under
+	// Back on the retail map, the selected store shows its profit, with the
+	// fuller result and its scope still collapsed. The anchor tile sits under
 	// the fixed top strip in the new edge-to-edge frame; click its exposed
 	// lower-right footprint cell, which resolves to the store anchor.
 	await clickMapTile(page, store.mapX + 1, store.mapY + 1);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toBeVisible();
-	await expect(inspector.getByTestId('store-operating-result')).toHaveText(
-		fmt.currency(storeReport.netIncome)
+	const drawer = storeDrawer(page, 'Store #1');
+	await expect(drawer).toBeVisible();
+	await expect(drawer.locator('[data-figure="profit"] dd')).toHaveText(
+		fmt.signedCurrency(storeReport.netIncome)
 	);
-	const storeResultScope = inspector.locator('details.store-result-scope');
-	await expect(storeResultScope).toBeVisible();
-	await expect(storeResultScope).not.toHaveAttribute('open');
+	await expect(drawer.getByTestId('store-operating-result')).toBeHidden();
+	await drawer.getByTestId('store-details').locator('summary').click();
+	await expect(drawer.getByTestId('store-operating-result')).toHaveText(
+		`${fmt.currency(storeReport.netIncome)} (Day ${fmt.integer(latest.day)})`
+	);
 });
 
 test('daily result dashboard stacks and stays keyboard reachable at 600px', async ({ page }) => {
@@ -4617,14 +4608,10 @@ test('player builds convenience production and refills from city inventory', asy
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 	await expectRetailMapReady(page);
 	await clickMapTile(page, 1, 6);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toBeVisible();
-	const storeModal = await openStoreDetail(page);
-	await expect(storeModal.getByRole('table', { name: /Store #1 stock/i })).toBeVisible();
-	await setStoreProductNumber(storeModal, /reorder threshold for bottled water/i, 10);
-	await setStoreProductNumber(storeModal, /target stock for bottled water/i, 25);
-	await closeStoreDetail(page);
-	await expect(storeModal).toHaveCount(0);
+	const waterShelf = await openShelf(page, 'bottled-water');
+	await setStoreProductNumber(waterShelf, /reorder threshold for bottled water/i, 10);
+	await setStoreProductNumber(waterShelf, /target stock for bottled water/i, 25);
+	await closeStoreDrawer(page);
 
 	const preWeeklyGame = await waitForSavedProductSettings(page, 'bottled-water', {
 		day: 7,
@@ -4690,38 +4677,27 @@ test('player builds convenience production and refills from city inventory', asy
 	await expect(railShipmentsMetric.locator('strong')).toHaveText(String(railShipmentUnits));
 	await closePanel(page, 'reports');
 	await expect(reports).toHaveCount(0);
-	const storesPanel = await openPanel(page, 'stores');
-	const productSources = storesPanel.getByRole('list', {
-		name: /Store #1 product source split/i
-	});
-	await expect(productSources.getByText('Bottled Water')).toBeVisible();
-	await expect(
-		productSources.getByText(`${bottledWaterReport.warehouseUnits} local supply`)
-	).toBeVisible();
-	await expect(
-		productSources.getByText(`${bottledWaterReport.importedUnits} external imports`)
-	).toBeVisible();
+	const drawer = await openStoreFromList(page, 'Store #1');
 	// HPA-502 5a founding breadth-2 stocks Snacks alongside Bottled Water, so
-	// the store card's External imports figure is the store-wide weekly spend
+	// the store's External imports figure is the store-wide weekly spend
 	// across both products, not the Bottled Water line alone.
 	const storeExternalImportSpend = storeReport.productReports.reduce(
 		(total, report) => total + report.importSpend,
 		0
 	);
+	await drawer.getByTestId('store-details').locator('summary').click();
 	await expect(
-		storesPanel.locator('article').filter({
-			hasText: new RegExp(
-				`^Store #1[\\s\\S]*External imports\\s+\\$${escapeRegExp(
-					storeExternalImportSpend.toLocaleString('en-US')
-				)}`
-			)
-		})
-	).toBeVisible();
-	await closePanel(page, 'stores');
-	// Wait for the Stores overlay to fully unmount before opening the next
-	// panel; on slower CI runners the Svelte DOM update can lag just enough
-	// for the control-desk button to be briefly non-interactable.
-	await expect(storesPanel).toHaveCount(0);
+		drawer.getByTestId('store-details').getByText('External imports', { exact: true }).locator('..')
+	).toContainText(`$${storeExternalImportSpend.toLocaleString('en-US')}`);
+	// The product's shelf names where the last delivery came from.
+	const deliveredShelf = await openShelf(page, 'bottled-water');
+	await deliveredShelf.locator('summary').click();
+	const lastReceipt = deliveredShelf.getByTestId('receipt-evidence');
+	await expect(lastReceipt).toContainText(
+		`${bottledWaterReport.warehouseUnits} units from the city warehouse`
+	);
+	await expect(lastReceipt).toContainText(`${bottledWaterReport.importedUnits} units imported`);
+	await closeStoreDrawer(page);
 	const productChains = await openPanel(page, 'chains');
 	await expect(productChains).toBeVisible();
 	await expect(productChains.getByTestId('category-stamp-bottled-water')).toBeVisible();
@@ -4808,9 +4784,7 @@ test('player expands from a selected city tile', async ({ page }) => {
 	await expect(mapCanvas).toHaveAttribute('data-placement-preview-mode', 'inactive');
 
 	const storesPanel = await openPanel(page, 'stores');
-	await expect(
-		storesPanel.getByLabel('Stores').getByRole('heading', { name: 'Store #2', exact: true })
-	).toBeVisible();
+	await expect(storesPanel.getByRole('button', { name: /^Store #2, level 1$/ })).toBeVisible();
 });
 
 test('player opens a revealed retail city from the world map and builds there', async ({
@@ -5320,43 +5294,31 @@ test('cross-city stock alert deep-links to the origin city and tile', async ({ p
 	await followAlert(page, /store #2: games/i);
 
 	// The deep link switches the active retail city to campus-junction and
-	// opens the correct store detail directly on the Stock tab.
+	// opens the store with the affected product's shelf focused.
 	await expect(page.getByRole('heading', { name: /campus junction/i })).toBeVisible();
-	const storeModal = storeDetail(page);
-	await expect(storeModal).toBeVisible();
-	await expect(storeModal.getByRole('table', { name: /store #2 stock/i })).toBeVisible();
-	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-
-	// The alert's primary affected product owns focus once the modal's
-	// focus trap settles, and every affected product stays discoverable in
-	// the stock table.
-	const primaryRow = storeModal.getByTestId('store-product-row-games');
-	await expect(primaryRow).toBeFocused();
-	await expect(primaryRow).toBeVisible();
+	const shelf = productShelf(page);
+	await expect(storeDrawer(page, 'Store #2')).toBeVisible();
+	await expect(shelf).toHaveAttribute('data-product-id', 'games');
+	await expect(shelf).toBeFocused();
 
 	// A valid reorder edit commits and acknowledges truthfully — quoting the
 	// stored values and the next check day, without claiming shelf movement.
-	const gamesShelfStock = storeModal.getByTestId('derived-stock-games');
+	const gamesShelfStock = shelf.getByTestId('shelf-stock');
 	await expect(gamesShelfStock).toHaveText('0');
-	const reorderInput = storeModal.getByRole('spinbutton', {
-		name: /reorder threshold for games/i
-	});
+	const reorderInput = shelf.getByRole('spinbutton', { name: /reorder threshold for games/i });
 	await reorderInput.fill('12');
 	await reorderInput.blur();
-	await expect(storeModal.getByTestId('inventory-status-games')).toHaveText(
+	await expect(shelf.getByTestId('inventory-status')).toHaveText(
 		/^Saved: reorder 12, target \d+\. Next check: closing day 7 after sales\.$/
 	);
 
 	// The save alone changes settings only: the shelf quantity is untouched
 	// and no receipt evidence appears before any replenishment has run.
 	await expect(gamesShelfStock).toHaveText('0');
-	await expect(storeModal.getByTestId('receipt-evidence-games')).toHaveCount(0);
+	await expect(shelf.getByTestId('receipt-evidence')).toHaveCount(0);
 });
 
-test('manage selected store stock and see weekly imports', async ({ page }) => {
+test('manage a product on its shelf and see weekly imports', async ({ page }) => {
 	test.slow();
 	await page.goto('/');
 
@@ -5371,77 +5333,40 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '1');
 
 	await clickMapTile(page, 1, 6);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toHaveCount(1);
-	await expect(inspector).toBeVisible();
-	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
-	// The basic card carries no in-line tabs or stock table — those moved to the detail modal.
-	await expect(inspector.getByRole('tab', { name: /stock/i })).toHaveCount(0);
-	await expect(inspector.getByRole('table', { name: /Store #1 stock/i })).toHaveCount(0);
-	const openDetails = inspector.getByRole('button', { name: /open details/i });
-	await expectActionClearOfControlDesk(page, openDetails);
-
-	const storeModal = await openStoreDetail(page);
-	// The modal opens on the Stock tab by default.
-	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-	await expect(storeModal.getByRole('tab', { name: /staff/i })).toHaveAttribute(
-		'aria-selected',
-		'false'
+	const drawer = storeDrawer(page, 'Store #1');
+	await expect(drawer).toBeVisible();
+	await expectActionClearOfControlDesk(
+		page,
+		drawer.getByRole('button', { name: /^(upgrade|max level)/i })
 	);
 
-	const stockPanelLayout = await getStoreDetailPanelLayout(page);
-	expect(stockPanelLayout.stock.display).toBe('block');
-	expect(stockPanelLayout.chain.display).toBe('none');
-	expect(stockPanelLayout.staff.display).toBe('none');
+	const shelf = await openShelf(page, 'bottled-water');
+	// The store stays open beside the shelf, so another product is one tap away.
+	await openShelf(page, 'snacks');
+	await openShelf(page, 'bottled-water');
 
-	await expect(storeModal.getByRole('table', { name: /Store #1 stock/i })).toBeVisible();
-	await expect(storeModal.getByRole('cell', { name: 'Bottled Water' })).toBeVisible();
-
-	await storeModal.getByRole('tab', { name: /product chain/i }).click();
-	const chainPanelLayout = await getStoreDetailPanelLayout(page);
-	expect(chainPanelLayout.stock.display).toBe('none');
-	expect(chainPanelLayout.chain.display).toBe('block');
-	expect(chainPanelLayout.staff.display).toBe('none');
-	const productCategorySelect = storeModal.getByLabel('Product category');
-	await expect(productCategorySelect).toBeVisible();
-	await expect(storeModal.getByTestId('product-chain-graph-chain:bottled-water')).toBeVisible();
-	await productCategorySelect.selectOption('snacks');
-	await expect(storeModal.getByTestId('product-chain-graph-chain:snacks')).toBeVisible();
-
-	await storeModal.getByRole('tab', { name: /staff/i }).click();
-	const staffPanelLayout = await getStoreDetailPanelLayout(page);
-	expect(staffPanelLayout.stock.display).toBe('none');
-	expect(staffPanelLayout.chain.display).toBe('none');
-	expect(staffPanelLayout.staff.display).toBe('block');
-
-	await storeModal.getByRole('tab', { name: /stock/i }).click();
-
-	const bottledWaterPrice = storeModal.getByRole('spinbutton', {
+	const bottledWaterPrice = shelf.getByRole('spinbutton', {
 		name: /selling price for bottled water/i
 	});
 	await bottledWaterPrice.fill('7');
 	await bottledWaterPrice.blur();
 	await expect(bottledWaterPrice).toHaveValue('7');
 
-	const bottledWaterTarget = storeModal.getByRole('spinbutton', {
+	const bottledWaterTarget = shelf.getByRole('spinbutton', {
 		name: /target stock for bottled water/i
 	});
 	await bottledWaterTarget.fill('140');
 	await bottledWaterTarget.blur();
 	await expect(bottledWaterTarget).toHaveValue('140');
 
-	const bottledWaterReorder = storeModal.getByRole('spinbutton', {
+	const bottledWaterReorder = shelf.getByRole('spinbutton', {
 		name: /reorder threshold for bottled water/i
 	});
 	await bottledWaterReorder.fill('100');
 	await bottledWaterReorder.blur();
 	await expect(bottledWaterReorder).toHaveValue('100');
 
-	await closeStoreDetail(page);
-	await expect(storeModal).toHaveCount(0);
+	await closeStoreDrawer(page);
 
 	await withPausedClock(page, async () => {
 		for (let day = 0; day < 7; day += 1) {
@@ -5479,22 +5404,19 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 
 	await page.keyboard.press('Escape');
 	await clickMapTile(page, 1, 6);
-	const reopenedModal = await openStoreDetail(page);
-	await expect(reopenedModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-	// The day-7 check refilled the shelf to the 140 target, so the row reads
-	// Healthy and hides its recovery context. Raising the reorder threshold
-	// above current stock makes the row 'Needs import' again, which surfaces
-	// the historical receipt next to the now-separate live shelf status.
-	await expect(reopenedModal.getByTestId('derived-stock-bottled-water')).toHaveText('140');
-	const reopenedReorder = reopenedModal.getByRole('spinbutton', {
+	const reopenedShelf = await openShelf(page, 'bottled-water');
+	// The day-7 check refilled the shelf to the 140 target, so the shelf
+	// reads Healthy. Raising the reorder threshold above current stock makes it
+	// 'Needs import' again, separate from the past receipt in the details.
+	await expect(reopenedShelf.getByTestId('shelf-stock')).toHaveText('140');
+	const reopenedReorder = reopenedShelf.getByRole('spinbutton', {
 		name: /reorder threshold for bottled water/i
 	});
 	await reopenedReorder.fill('150');
 	await reopenedReorder.blur();
-	const receipt = reopenedModal.getByTestId('receipt-evidence-bottled-water');
+	await reopenedShelf.locator('summary').click();
+	await expect(reopenedShelf.getByTestId('stock-status')).toHaveText('Needs import');
+	const receipt = reopenedShelf.getByTestId('receipt-evidence');
 	await expect(receipt).toBeVisible();
 	await expect(receipt).toContainText(`day ${completedReport.day}`);
 	await expect(receipt).toContainText(
@@ -5502,7 +5424,7 @@ test('manage selected store stock and see weekly imports', async ({ page }) => {
 	);
 	await expect(receipt).toContainText(`${completedProductReport.importedUnits} units imported`);
 	await expect(receipt).toContainText('A past record; current shelf stock may differ.');
-	await expect(reopenedModal.getByTestId('derived-stock-bottled-water')).toBeVisible();
+	await expect(reopenedShelf.getByTestId('shelf-stock')).toBeVisible();
 });
 
 test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgrade, warning, reload, New Game', async ({
@@ -5518,9 +5440,6 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// ~20 frame-bound UI round trips plus four full map boots at the measured
 	// 13-40s each (task-15 boot probe), plus headroom for VM variance.
 	test.setTimeout(900_000);
-	// Tall viewport: the fixed control-desk footer must not overlap the tile
-	// inspector's Open details/Upgrade buttons (same constraint as the
-	// store-upgrade walk).
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	const fmt = createI18n('en').format;
 
@@ -5573,22 +5492,31 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// attributes stop moving (the scene re-frames the store on every load and
 	// after dialog round trips); settleMapCamera enforces that.
 
-	const openStockTab = async () => {
+	const openWaterShelf = async () => {
 		// Same flow as expectStoreShelfStock: the map renders at ~1-2fps on the
 		// CI VM's software rasterizer, so the default 30s actionability budget
 		// applies (a tight timeout here just starves on the frame-rate polling).
 		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
-		const inspector = page.getByRole('dialog', { name: /tile details/i });
-		await expect(inspector).toBeVisible();
-		const modal = await openStoreDetail(page);
-		await expect(modal).toBeVisible();
-		// The modal opens on the Stock tab by default.
-		await expect(modal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
-		return modal;
+		await expect(storeDrawer(page, 'Store #1')).toBeVisible();
+		return openShelf(page, 'bottled-water');
+	};
+
+	// The store's current staff shortage: one gap in the team row per missing
+	// person, and the warning in the details.
+	const expectGeneralShortage = async (shortage: number) => {
+		const drawer = await openStoreFromList(page, 'Store #1');
+		await expect(drawer.getByRole('img', { name: 'Staff missing' })).toHaveCount(shortage);
+		await drawer.getByTestId('store-details').locator('summary').click();
+		const shortageWarning = drawer
+			.getByTestId('store-details')
+			.getByText(/is short \d+ general staff/);
+		if (shortage > 0) {
+			await expect(shortageWarning).toContainText(`is short ${shortage} general staff`);
+		} else {
+			await expect(shortageWarning).toHaveCount(0);
+		}
+		await closeStoreDrawer(page);
 	};
 
 	// ---- Stock: the shelf reads through the UI exactly as persisted.
@@ -5596,54 +5524,50 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await expectStoreShelfStock(page, tile, { productId: 'bottled-water', amount: 100 });
 
 	// ---- Policy parity: the effective Lean/Par/Deep levels and the resulting
-	// stock status agree across the stock table, the tile inspector attention
-	// line, and the top-bar alerts, while every value is recomputed from the
+	// stock status agree across the product's shelf, its card in the store
+	// drawer, and the alerts, while every value is recomputed from the
 	// saveCodec read-back (never hardcoded).
+	const INVENTORY_RULE_NAMES = {
+		lean: 'Lean',
+		balanced: 'Balanced',
+		generous: 'Generous'
+	} as const;
 	const setStoreInventoryPolicy = async (value: 'lean' | 'balanced' | 'generous') => {
-		const policies = await openPanel(page, 'rules');
-		await policies.getByLabel('Scope').selectOption('store');
-		await policies.getByLabel('Inventory').selectOption(value);
+		const drawer = await openStoreFromList(page, 'Store #1');
+		await setRule(drawer, 'Store #1 rules', 'inventory', INVENTORY_RULE_NAMES[value]);
+		// The persisted snapshot is the serialized GameState itself, so the same
+		// resolver the UI uses reads the policy back.
 		await expect
-			.poll(async () => {
-				const saved = await readAutoSaveGame(page);
-				return saved.policyOverrides.find(
-					(override) => override.scope.kind === 'store' && override.scope.storeId === store.id
-				)?.values.inventory;
-			})
+			.poll(async () =>
+				resolveStoreInventoryPolicy(
+					(await readAutoSaveGame(page)) as unknown as GameState,
+					store.id
+				)
+			)
 			.toBe(value);
-		await closePanel(page, 'rules');
+		await closeStoreDrawer(page);
 		return readAutoSaveGame(page);
 	};
 
 	const assertStockParity = async (input: {
-		policyLabel: RegExp;
 		effectiveThreshold: number;
 		status: 'Healthy' | 'Needs import' | 'At risk' | 'Out of stock';
 		alertVisible: boolean;
 	}) => {
-		// Stock table row: policy-scaled effective level and live status.
-		const modal = await openStockTab();
-		await expect(modal.getByTestId('effective-reorder-bottled-water')).toContainText(
-			input.policyLabel
+		// The shelf shows the policy-scaled level the refill will use.
+		const shelf = await openWaterShelf();
+		await expect(shelf.getByTestId('effective-reorder')).toHaveText(
+			String(input.effectiveThreshold)
 		);
-		await expect(modal.getByTestId('effective-reorder-bottled-water')).toContainText(
-			`→ ${input.effectiveThreshold}`
-		);
-		await expect(modal.getByTestId('stock-status-bottled-water')).toHaveText(input.status);
-		await closeStoreDetail(page);
-		await expect(modal).toHaveCount(0);
+		await shelf.locator('summary').click();
+		await expect(shelf.getByTestId('stock-status')).toHaveText(input.status);
 
-		// Tile inspector attention line agrees with the table row.
-		await settleMapCamera(page);
-		await clickMapTile(page, tile.x, tile.y);
-		const inspector = page.getByRole('dialog', { name: /tile details/i });
-		if (input.status === 'Healthy') {
-			await expect(inspector.locator('.attention')).toHaveCount(0);
-		} else {
-			await expect(inspector.locator('.attention')).toContainText(input.status.toLowerCase());
-		}
-		await page.getByRole('button', { name: /close tile inspector/i }).click();
-		await expect(inspector).toHaveCount(0);
+		// The product's card agrees with its shelf.
+		await expect(page.getByTestId('product-card-bottled-water')).toHaveAttribute(
+			'data-stock-status',
+			input.status
+		);
+		await closeStoreDrawer(page);
 
 		// Top-bar alerts agree with both surfaces: the stock alert names the
 		// store and the troubled product ('{storeName}: {summary}'), so only its
@@ -5673,7 +5597,6 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	);
 	expect(deepEffective.reorderThreshold).toBeGreaterThan(100);
 	await assertStockParity({
-		policyLabel: /Deep/,
 		effectiveThreshold: deepEffective.reorderThreshold,
 		status: 'Needs import',
 		alertVisible: true
@@ -5686,21 +5609,13 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	);
 	expect(leanEffective.reorderThreshold).toBeLessThan(100);
 	await assertStockParity({
-		policyLabel: /Lean/,
 		effectiveThreshold: leanEffective.reorderThreshold,
 		status: 'Healthy',
 		alertVisible: false
 	});
 
-	// Par restores the stored base verbatim before the refill week. The
-	// effective policy is read back through the same resolver the UI uses
-	// (the persisted snapshot is the serialized GameState itself).
+	// Par restores the stored base verbatim before the refill week.
 	await setStoreInventoryPolicy('balanced');
-	await expect
-		.poll(async () =>
-			resolveStoreInventoryPolicy((await readAutoSaveGame(page)) as unknown as GameState, store.id)
-		)
-		.toBe('balanced');
 	const savedPar = await readAutoSaveGame(page);
 	const parProduct = getSavedProduct(savedPar, 'bottled-water');
 	const parEffective = getEffectiveStockLevels(parProduct, 'balanced');
@@ -5760,14 +5675,11 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 
 	// ---- Staff (brief order: staff → upgrade → warning): the fixture-trimmed
 	// roster is short preHireShortage general staff at the founding
-	// requirement, the Stores overview carries the live warning, and hiring a
+	// requirement, the stores list and the store carry the live warning, and hiring a
 	// general lands the hire at the store short the role (assignment rule)
 	// with the roster persisted.
 	const beforeHire = await readAutoSaveGame(page);
-	const storesPanel = await openPanel(page, 'stores');
-	const storesWarnings = storesPanel.getByRole('list', { name: /warnings/ });
-	await expect(storesWarnings.getByText(`is short ${preHireShortage} general staff`)).toBeVisible();
-	await closePanel(page, 'stores');
+	await expectGeneralShortage(preHireShortage);
 
 	const staffDialog = await openPanel(page, 'staff');
 	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
@@ -5801,18 +5713,11 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// requirement, so no store carries a staff-short warning.
 	await injectCashAndReload(page, 200_000);
 	await pauseActiveSimulation(page);
-	const storesPanelAfterHire = await openPanel(page, 'stores');
-	await expect(
-		storesPanelAfterHire
-			.getByRole('list', { name: /warnings/ })
-			.getByText(/is short \d+ general staff/)
-	).toHaveCount(0);
-	await closePanel(page, 'stores');
+	await expectGeneralShortage(0);
 
 	// ---- Upgrade → warning: raise the store to level 4 where the staffing
-	// requirement rises above the refilled roster. The upgrade ack and the
-	// Stores overview both surface the new shortage warning, and the cash
-	// ledger closes on the authored cost curve.
+	// requirement rises above the refilled roster. The upgrade ack names the new
+	// requirement, the store shows the new shortage, and the cash ledger closes on the authored cost curve.
 	const requirementAtLastMilestone = getStaffingRequirement(store.archetypeId, 3);
 	const requirementAfter = getStaffingRequirement(store.archetypeId, 4);
 	expect(requirementAfter.general).toBeGreaterThan(requirementAtLastMilestone.general);
@@ -5820,68 +5725,41 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	const costL2 = getStoreUpgradeCost(1);
 	const costL3 = getStoreUpgradeCost(2);
 	const costL4 = getStoreUpgradeCost(3);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
+	const drawer = storeDrawer(page, 'Store #1');
 	// The first click after a reload can race the map scene's camera/input
-	// settle; retry like a player would (same pattern as the upgrade test).
-	// The retry loop AND the post-loop assert require the expected STORE tile —
-	// heading 'Store #1' plus the coordinate eyebrow: a stray selection that
-	// still opened an inspector (plain tile or another store) would upgrade
-	// the wrong store, so it must fail instead of passing.
-	const assertStoreInspector = async () => {
-		await expect(inspector.getByRole('heading', { name: 'Store #1' })).toBeVisible();
-		await expect(
-			inspector.locator('header').getByText(new RegExp(`\\(${tile.x}, ${tile.y}\\)`))
-		).toBeVisible();
-	};
+	// settle; retry like a player would (same pattern as the upgrade test). The
+	// drawer is named after its store, so a stray selection cannot pass.
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		await settleMapCamera(page);
 		await clickMapTile(page, tile.x, tile.y);
 		try {
-			await expect(inspector).toBeVisible({ timeout: 500 });
-			await assertStoreInspector();
+			await expect(drawer).toBeVisible({ timeout: 500 });
 			break;
 		} catch {
 			// Retry the canvas click.
 		}
 	}
-	await assertStoreInspector();
-	await expect(inspector).toBeVisible();
-	const upgradeButton = inspector.getByRole('button', { name: /Upgrade/i });
+	await expect(drawer).toBeVisible();
 	for (const [fromLevel, cost] of [
 		[1, costL2],
 		[2, costL3],
 		[3, costL4]
 	] as const) {
-		await expect(inspector.getByTestId('upgrade-card')).toContainText(`Cost ${fmt.currency(cost)}`);
-		await upgradeButton.click();
-		await expect(inspector.locator('.level')).toHaveAttribute(
-			'title',
-			`Level ${fromLevel + 1} / 10`
-		);
+		await drawer
+			.getByRole('button', { name: `Upgrade — ${fmt.currency(cost)}`, exact: true })
+			.click();
+		await expect(storeLevel(drawer, fromLevel + 1)).toBeVisible();
 	}
-	// The final ack acknowledges the raised staffing requirement and the live
-	// shortage it creates.
-	await expect(inspector.getByTestId('upgrade-status')).toContainText('Upgrade complete.');
-	await expect(inspector.getByTestId('upgrade-status')).toContainText(
+	// The final ack acknowledges the raised staffing requirement.
+	await expect(drawer.getByTestId('upgrade-status')).toContainText('Upgrade complete.');
+	await expect(drawer.getByTestId('upgrade-status')).toContainText(
 		`Staffing ${requirementAtLastMilestone.manager} manager + ${requirementAtLastMilestone.general} general → ${requirementAfter.manager} manager + ${requirementAfter.general} general`
-	);
-	await expect(inspector.getByTestId('upgrade-status')).toContainText(
-		`is short ${upgradeShortage} general staff`
 	);
 	const afterUpgrades = await readAutoSaveGame(page);
 	expect(afterUpgrades.stores[0]!.level).toBe(4);
 	expect(afterUpgrades.cash).toBe(200_000 - costL2 - costL3 - costL4);
-	await page.getByRole('button', { name: /close tile inspector/i }).click();
-
-	// Stores overview carries the same live shortage warning as the ack.
-	const storesPanelAfterUpgrades = await openPanel(page, 'stores');
-	const storesWarningsAfterUpgrades = storesPanelAfterUpgrades.getByRole('list', {
-		name: /warnings/
-	});
-	await expect(
-		storesWarningsAfterUpgrades.getByText(`is short ${upgradeShortage} general staff`)
-	).toBeVisible();
-	await closePanel(page, 'stores');
+	await closeStoreDrawer(page);
+	await expectGeneralShortage(upgradeShortage);
 
 	// ---- Autosave/reload: the whole walk restores through the real UI.
 	const finalSaved = await readAutoSaveGame(page);
@@ -5931,15 +5809,12 @@ test('grocery product pressure surfaces produce waste and surviving stock', asyn
 	await waitForAutoSaveDay(page, seededGame.day + 1);
 	await clickMapTile(page, store.mapX, store.mapY);
 
-	const storeDetails = await openStoreDetail(page);
-	const pressureSummary = storeDetails.getByTestId('product-pressure-summary');
-	await expect(pressureSummary).toBeVisible();
-	await expect(pressureSummary).toContainText('Produce: 4 units of waste.');
-	await expect(storeDetails.getByTestId('product-pressure-produce')).toHaveAttribute(
-		'data-pressure-kind',
-		'waste'
-	);
-	await expect(storeDetails.getByRole('cell', { name: 'Produce' })).toBeVisible();
+	const shelf = await openShelf(page, 'produce');
+	await shelf.locator('summary').click();
+	const pressure = shelf.getByTestId('product-pressure');
+	await expect(pressure).toHaveAttribute('data-pressure-kind', 'waste');
+	await expect(pressure).toContainText('Waste: 4 units');
+	await expect(shelf.getByTestId('shelf-stock')).not.toHaveText('0');
 });
 
 test('player can save to a manual slot and load it after reload', async ({ page }) => {
@@ -6008,10 +5883,8 @@ async function injectCashAndReload(page: Page, cash: number): Promise<void> {
 	await resumeAutoSave(page);
 }
 
-test('player upgrades a store from the tile inspector', async ({ page }) => {
+test('player upgrades a store from its drawer', async ({ page }) => {
 	test.setTimeout(45_000);
-	// Height must be tall enough that the fixed control-desk footer does not
-	// overlap the tile inspector's Upgrade button.
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	await page.goto('/');
 
@@ -6027,71 +5900,60 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 
 	// The first click after a reload can race the map scene's camera/input
 	// settle and land without opening the store inspector; retry like a player
-	// would. A neighbor tile still opens an inspector, so only the store's level
-	// proves the expected tile was selected.
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
+	// would.
+	const drawer = storeDrawer(page, 'Store #1');
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		await settleMapCamera(page);
 		await clickMapTile(page, 1, 6);
 		try {
-			await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 1 / 10', {
-				timeout: 500
-			});
+			await expect(drawer).toBeVisible({ timeout: 500 });
 			break;
 		} catch {
 			// Retry the canvas click.
 		}
 	}
-	await expect(inspector).toBeVisible();
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 1 / 10');
+	await expect(storeLevel(drawer, 1)).toBeVisible();
 
 	// Real Upgrade clicks take the store 1 → 2 → 3; no save hand-editing.
-	const upgradeButton = inspector.getByRole('button', { name: /Upgrade/i });
+	const upgradeButton = drawer.getByRole('button', { name: /^upgrade/i });
 	await upgradeButton.click();
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 2 / 10');
+	await expect(storeLevel(drawer, 2)).toBeVisible();
 	await upgradeButton.click();
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 3 / 10');
+	await expect(storeLevel(drawer, 3)).toBeVisible();
 
-	// The 3 → 4 milestone preview is visible and advertises the next unlock.
-	// HPA-502 5a founding breadth-2 already includes Snacks at founding, so the
-	// L4 milestone unlock moves one category later to Soft Drinks.
-	const upgradeCard = inspector.getByTestId('upgrade-card');
-	await expect(upgradeCard).toBeVisible();
-	const unlockRow = upgradeCard.getByTestId('upgrade-unlock');
-	await expect(unlockRow).toContainText('Unlocks Soft Drinks');
-	await expect(unlockRow.getByRole('img', { name: 'Soft Drinks' })).toBeVisible();
+	// The next product shows as a locked card with its level, and the details
+	// list what the 3 → 4 upgrade brings. HPA-502 5a founding breadth-2 already
+	// includes Snacks at founding, so the L4 milestone unlocks Soft Drinks.
+	const lockedSoftDrinks = drawer.getByTestId('locked-product-soft-drinks');
+	await expect(lockedSoftDrinks).toContainText('Soft Drinks unlocks at level 4');
+	await drawer.getByTestId('store-details').locator('summary').click();
+	await expect(drawer.getByTestId('upgrade-facts')).toContainText('Unlocks Soft Drinks');
 
 	await upgradeButton.click();
 
 	// The purchase commits: level 4 plus the truthful confirmation ack.
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 4 / 10');
-	await expect(inspector.getByTestId('upgrade-status')).toContainText('Upgrade complete.');
+	await expect(storeLevel(drawer, 4)).toBeVisible();
+	await expect(lockedSoftDrinks).toHaveCount(0);
+	await expect(drawer.getByTestId('upgrade-status')).toContainText('Upgrade complete.');
 
-	// The milestone CTA hands off to Store Detail focused on the Soft Drinks row.
-	await expect(inspector.getByTestId('upgrade-review-stock-supply')).toContainText('Soft Drinks');
-	await inspector.getByTestId('upgrade-review-stock-supply').click();
-	const storeModal = storeDetail(page);
-	await expect(storeModal.getByRole('tab', { name: /stock/i })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-	const softDrinksRow = storeModal.getByTestId('store-product-row-soft-drinks');
-	await expect(softDrinksRow).toBeFocused();
+	// The milestone action opens the new product's shelf.
+	const review = drawer.getByTestId('upgrade-review-stock-supply');
+	await expect(review).toContainText('Soft Drinks');
+	await review.click();
+	const shelf = productShelf(page);
+	await expect(shelf).toHaveAttribute('data-product-id', 'soft-drinks');
+	await expect(shelf).toBeFocused();
 
-	// The existing threshold/target controls stay usable for the new category.
-	const softDrinksReorder = storeModal.getByRole('spinbutton', {
-		name: /reorder threshold for soft drinks/i
-	});
-	await expect(softDrinksReorder).toBeVisible();
-	await expect(softDrinksReorder).toBeEnabled();
+	// The stock controls stay usable for the new category.
 	await expect(
-		storeModal.getByRole('spinbutton', { name: /target stock for soft drinks/i })
-	).toBeVisible();
+		shelf.getByRole('spinbutton', { name: /reorder threshold for soft drinks/i })
+	).toBeEnabled();
+	await expect(
+		shelf.getByRole('spinbutton', { name: /target stock for soft drinks/i })
+	).toBeEnabled();
 
-	// The existing Plan Supply handoff for Soft Drinks is enabled and usable.
-	const planSupply = storeModal
-		.getByTestId('store-recovery-actions-soft-drinks')
-		.getByRole('button', { name: 'Plan supply' });
+	// The Plan Supply handoff for Soft Drinks is enabled and usable.
+	const planSupply = shelf.getByRole('button', { name: 'Plan supply' });
 	await expect(planSupply).toBeEnabled();
 	await planSupply.click();
 	const advisor = panel(page, 'advisor');
@@ -6099,13 +5961,12 @@ test('player upgrades a store from the tile inspector', async ({ page }) => {
 	await expect(advisor.getByRole('combobox', { name: 'Category' })).toHaveValue('soft-drinks');
 });
 
-test('store card Open Details stays reachable above the control desk on a narrow viewport', async ({
+test('store drawer actions stay reachable above the control desk on a narrow viewport', async ({
 	page
 }) => {
-	// At 960px the inspector is still the right-side overlay (the fixed bottom
-	// sheet only applies at <=600px); the control desk's left dock and centered
-	// time controls must not cover its Open Details button (regression: the
-	// button was obscured and the click was intercepted).
+	// At 960px the store is still the right-side drawer (the bottom sheet only
+	// applies at <=600px), and its product shelf takes the drawer's place. The
+	// bottom bar must not cover the actions of either.
 	await page.setViewportSize({ width: 960, height: 800 });
 	await page.goto('/');
 
@@ -6117,25 +5978,23 @@ test('store card Open Details stays reachable above the control desk on a narrow
 	});
 
 	await clickMapTile(page, 1, 6);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toBeVisible();
+	const drawer = storeDrawer(page, 'Store #1');
+	const upgrade = drawer.getByRole('button', { name: /^upgrade/i });
+	await expectActionClearOfControlDesk(page, upgrade);
+	await upgrade.click();
+	await expect(storeLevel(drawer, 2)).toBeVisible();
 
-	// HPA-283: the taller upgrade preview card and its Upgrade action stay
-	// reachable on the narrow right-side overlay — the click must land and
-	// commit the level change.
-	await expect(inspector.getByTestId('upgrade-card')).toBeVisible();
-	await inspector.getByRole('button', { name: /Upgrade/i }).click();
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 2 / 10');
-
-	const modal = await openStoreDetail(page);
-	await expect(modal.getByRole('tab', { name: /stock/i })).toBeVisible();
+	const shelf = await openShelf(page, 'bottled-water');
+	await expect(drawer.getByTestId('store-drawer')).toBeHidden();
+	await expectActionClearOfControlDesk(page, shelf.getByRole('button', { name: 'Plan supply' }));
+	await closeShelf(page);
+	await expect(drawer.getByTestId('store-drawer')).toBeVisible();
 });
 
-test('store card actions stay reachable on the bottom sheet at 600px', async ({ page }) => {
-	// At <=600px the inspector becomes a fixed bottom sheet inset above the
-	// control desk's horizontal dock and time controls. The taller upgrade
-	// card must not push Upgrade or Open Details under the desk — each click
-	// must land, not be intercepted.
+test('store drawer actions stay reachable on the bottom sheet at 600px', async ({ page }) => {
+	// At <=600px the store becomes a bottom sheet above the bottom bar. Its
+	// content must not push the upgrade button under the bar — each click must
+	// land, not be intercepted.
 	await page.setViewportSize({ width: 600, height: 800 });
 	await page.goto('/');
 
@@ -6146,61 +6005,54 @@ test('store card actions stay reachable on the bottom sheet at 600px', async ({ 
 		expectedStoreCount: 1
 	});
 
-	// HPA-282: close one day so the store carries a completed result, then
-	// prove the added store-result block does not crowd out the sheet's actions.
+	// Close one day so the store carries a completed result.
 	await advanceSimulationDay(page);
 	await waitForSavedReportDay(page, 1);
 
 	await clickMapTile(page, 1, 6);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toBeVisible();
+	const drawer = storeDrawer(page, 'Store #1');
+	await expect(drawer).toBeVisible();
 
-	// Prove this exercises the bottom sheet, not the right-side overlay: the
-	// sheet spans nearly the full viewport width, while the overlay caps at
-	// 400px.
-	const inspectorBox = await inspector.boundingBox();
-	if (!inspectorBox) throw new Error('Tile inspector has no bounding box');
-	expect(inspectorBox.width).toBeGreaterThan(400);
+	// Prove this exercises the bottom sheet, not the right-side drawer: the
+	// sheet spans nearly the full viewport width.
+	const drawerBox = await drawer.boundingBox();
+	if (!drawerBox) throw new Error('Store drawer has no bounding box');
+	expect(drawerBox.width).toBeGreaterThan(400);
 
-	// The store result block renders with its scope disclosure still collapsed.
-	await expect(inspector.getByTestId('store-operating-result')).toBeVisible();
-	const storeResultScope = inspector.locator('details.store-result-scope');
-	await expect(storeResultScope).toBeVisible();
-	await expect(storeResultScope).not.toHaveAttribute('open');
+	await expect(drawer.locator('[data-figure="revenue"] dd')).toContainText('$');
+	const upgrade = drawer.getByRole('button', { name: /^upgrade/i });
+	await expectActionClearOfControlDesk(page, upgrade);
+	await upgrade.click();
+	await expect(storeLevel(drawer, 2)).toBeVisible();
 
-	await expect(inspector.getByTestId('upgrade-card')).toBeVisible();
-	await inspector.getByRole('button', { name: /Upgrade/i }).click();
-	await expect(inspector.locator('.level')).toHaveAttribute('title', 'Level 2 / 10');
-
-	const openDetails = inspector.getByRole('button', { name: /open details/i });
-	await expectActionClearOfControlDesk(page, openDetails);
-	const modal = await openStoreDetail(page);
-	await expect(modal.getByRole('tab', { name: /stock/i })).toBeVisible();
+	const shelf = await openShelf(page, 'bottled-water');
+	await expectActionClearOfControlDesk(page, shelf.getByRole('button', { name: 'Plan supply' }));
+	await closeShelf(page);
+	await expect(page.getByTestId('product-card-bottled-water')).toBeFocused();
 });
 
-test('store card Open Details clears the side dock and time controls at 1000px', async ({
-	page
-}) => {
-	// The side dock and bottom time controls must not cover inspector actions.
-	await page.setViewportSize({ width: 1000, height: 800 });
-	await page.goto('/');
+test('raising a low product target takes three taps from the map', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const game = lowStockGame();
+	const store = game.stores[0]!;
+	const target = store.products[0]!.targetStock;
+	await installSandboxAutoSave(page, game);
+	await expectRetailMapReady(page);
 
-	await buildRetailStoreAt(page, {
-		x: 1,
-		y: 6,
-		storeTypeName: /build convenience store/i,
-		expectedStoreCount: 1
-	});
+	// Tap 1: the store. Tap 2: the product with the red mark. Tap 3: plus.
+	await clickMapTile(page, store.mapX, store.mapY);
+	const drawer = storeDrawer(page, 'Store #1');
+	const card = drawer.getByTestId('product-card-bottled-water');
+	await expect(card).toHaveAttribute('data-stock-status', 'Needs import');
+	expect(await countWords(drawer)).toBeLessThanOrEqual(60);
+	await card.click();
+	const shelf = productShelf(page);
+	expect(await countWords(shelf)).toBeLessThanOrEqual(60);
+	await shelf.getByRole('button', { name: 'Raise: Target stock for Bottled Water' }).click();
 
-	await clickMapTile(page, 1, 6);
-	const inspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(inspector).toBeVisible();
-
-	const openDetails = inspector.getByRole('button', { name: /open details/i });
-	await expectActionClearOfControlDesk(page, openDetails);
-
-	const modal = await openStoreDetail(page);
-	await expect(modal.getByRole('tab', { name: /stock/i })).toBeVisible();
+	await expect
+		.poll(async () => getSavedProduct(await readAutoSaveGame(page), 'bottled-water').targetStock)
+		.toBeGreaterThan(target);
 });
 
 test('management panels open from the main bar on a narrow viewport without a menu list', async ({
@@ -6216,7 +6068,7 @@ test('management panels open from the main bar on a narrow viewport without a me
 	await expect(menu.getByRole('group', { name: /management panels/i })).toHaveCount(0);
 	await expect(
 		menu.getByRole('button', {
-			name: /^(Dashboard|Policies|Reports|Finance|Product Chains|Logistics|Decisions)$/i
+			name: /^(Dashboard|Policies|Rules|Reports|Finance|Product Chains|Logistics|Decisions)$/i
 		})
 	).toHaveCount(0);
 	await closeMenu(page);
@@ -6741,12 +6593,8 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 		name: 'Local supply source for Campus Junction'
 	});
 	await expect(harborSource).toHaveValue('__retail_supply_imports_only__');
-	await expect(
-		stores
-			.getByRole('status')
-			.filter({ hasText: 'Breadbasket Basin 37 / 200 city inventory used.' })
-	).toBeVisible();
 	await expect(campusSource).toHaveValue('breadbasket-basin');
+	await expect(campusSource).toHaveAccessibleDescription(/37 \/ 200 city inventory used\./);
 
 	await harborSource.selectOption('industry-city');
 	await expect(harborSource).toHaveValue('industry-city');
@@ -6921,22 +6769,16 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 	// Manual Load replaces the live game but intentionally does not rewrite the
 	// divergent auto-save. Verify the rendered game, not the stale auto-save record.
 	const reloadedStores = await openPanel(page, 'stores');
-	await expect(
-		reloadedStores.getByRole('combobox', { name: 'Local supply source for Harbor City' })
-	).toHaveValue('industry-city');
-	await expect(
-		reloadedStores.getByRole('combobox', { name: 'Local supply source for Campus Junction' })
-	).toHaveValue('breadbasket-basin');
-	await expect(
-		reloadedStores
-			.getByRole('status')
-			.filter({ hasText: 'Industry City 0 / 400 city inventory used.' })
-	).toBeVisible();
-	await expect(
-		reloadedStores
-			.getByRole('status')
-			.filter({ hasText: 'Breadbasket Basin 37 / 200 city inventory used.' })
-	).toBeVisible();
+	const reloadedHarborSource = reloadedStores.getByRole('combobox', {
+		name: 'Local supply source for Harbor City'
+	});
+	const reloadedCampusSource = reloadedStores.getByRole('combobox', {
+		name: 'Local supply source for Campus Junction'
+	});
+	await expect(reloadedHarborSource).toHaveValue('industry-city');
+	await expect(reloadedHarborSource).toHaveAccessibleDescription(/0 \/ 400 city inventory used\./);
+	await expect(reloadedCampusSource).toHaveValue('breadbasket-basin');
+	await expect(reloadedCampusSource).toHaveAccessibleDescription(/37 \/ 200 city inventory used\./);
 	await closePanel(page, 'stores');
 
 	const reloadedReports = await openPanel(page, 'reports');
@@ -7205,12 +7047,12 @@ test('inspector clearance keeps route, retail, and industry actions clear of the
 	}
 	// Select the exposed lower tile of the 2x2 store; its top row sits under the status bar.
 	await clickCanvasTile(page, retailCanvas, starterStore.mapX + 1, starterStore.mapY + 1);
-	const retailInspector = page.getByRole('dialog', { name: /tile details/i });
-	await expect(retailInspector).toBeVisible();
-	const openDetails = retailInspector.getByRole('button', { name: /open details/i });
-	await expectActionClearOfControlDesk(page, openDetails);
-	const retailStoreDetail = await openStoreDetail(page);
-	await expect(retailStoreDetail).toBeVisible();
+	const drawer = storeDrawer(page);
+	await expect(drawer).toBeVisible();
+	await expectActionClearOfControlDesk(
+		page,
+		drawer.getByRole('button', { name: /^(upgrade|max level)/i })
+	);
 	await page.keyboard.press('Escape');
 
 	await page.keyboard.press('2');

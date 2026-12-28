@@ -2458,7 +2458,7 @@ describe('game copy builders', () => {
 			'atRisk.other'
 		]);
 
-		const englishRecoveryKeys = flattenStrings(messagesByLocale.en.storeStockTable)
+		const englishRecoveryKeys = flattenStrings(messagesByLocale.en.productShelf)
 			.map(({ key }) => key)
 			.filter(
 				(key) =>
@@ -2473,7 +2473,7 @@ describe('game copy builders', () => {
 				flattenStrings(messagesByLocale[locale].copy.stockTrouble).map(({ key }) => key)
 			).toEqual(englishTroubleKeys);
 
-			const localizedTableKeys = flattenStrings(messagesByLocale[locale].storeStockTable).map(
+			const localizedTableKeys = flattenStrings(messagesByLocale[locale].productShelf).map(
 				({ key }) => key
 			);
 			for (const key of englishRecoveryKeys) {
@@ -2493,7 +2493,7 @@ describe('game copy builders', () => {
 		} as const;
 		for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 			const copy =
-				messagesByLocale[locale].storeStockTable.recovery.eligibility['not-below-threshold'];
+				messagesByLocale[locale].productShelf.recovery.eligibility['not-below-threshold'];
 			expect(copy).toContain(reevaluationFragments[locale]);
 			// Stale untruthful wording: the check CAN replenish after sales.
 			expect(copy).not.toContain('will not replenish');

@@ -227,7 +227,7 @@ it('drops the paired logistics selection when Escape clears a coexisting tile se
 	}
 });
 
-it('commits an edited stock field when Escape closes the store detail', async () => {
+it('commits an edited stock field when Escape closes the product shelf', async () => {
 	const rejections: unknown[] = [];
 	const onRejection = (event: PromiseRejectionEvent) => rejections.push(event.reason);
 	const onError = (event: ErrorEvent) => rejections.push(event.error);
@@ -236,22 +236,19 @@ it('commits an edited stock field when Escape closes the store detail', async ()
 	const view = mountRoute(createNewGame('convenience', 20260810));
 	try {
 		await vi.waitFor(() => expect(mountedSession().selectedTileId).not.toBeNull());
-		const openStock = async () => {
-			await page.getByRole('button', { name: /open details/i }).click();
-			await page.getByRole('tab', { name: /^stock$/i }).click();
-		};
-		const reorder = page.getByRole('spinbutton', { name: /reorder/i }).first();
-		const storeTileId = mountedSession().selectedTileId!;
-		await openStock();
+		const openShelf = () => page.getByTestId('product-card-snacks').click();
+		const reorder = page.getByRole('spinbutton', { name: /reorder/i });
+		await openShelf();
 		// Typed, not filled: fill() fires `change` itself and would hide the bug.
 		await reorder.click();
 		(reorder.element() as HTMLInputElement).select();
 		await userEvent.keyboard('56');
 		await userEvent.keyboard('{Escape}');
-		await vi.waitFor(() => expect(mountedSession().selectedTileId).toBeNull());
+		await expect.element(page.getByTestId('product-shelf')).not.toBeInTheDocument();
+		// Escape closes one layer: the store stays open behind its shelf.
+		await expect.element(page.getByTestId('store-drawer')).toBeVisible();
 
-		mountedSession().selectRetailTile(storeTileId);
-		await openStock();
+		await openShelf();
 		await expect.element(reorder).toHaveValue(56);
 		expect(rejections).toEqual([]);
 	} finally {

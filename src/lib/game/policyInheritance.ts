@@ -216,17 +216,6 @@ export function clearPolicyOverrideField(
 	};
 }
 
-export function resetPolicyOverrideScope(game: GameState, scope: PolicyOverrideScope): GameState {
-	if (!isValidScope(game, scope)) return game;
-
-	const policyOverrides = game.policyOverrides.filter(
-		(override) => !sameScope(override.scope, scope)
-	);
-	if (policyOverrides.length === game.policyOverrides.length) return game;
-
-	return { ...game, policyOverrides: sortedOverrides(policyOverrides) };
-}
-
 export function stepPolicyValue<K extends keyof CompanyPolicy>(
 	field: K,
 	current: CompanyPolicy[K],

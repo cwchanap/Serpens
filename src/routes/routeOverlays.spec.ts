@@ -33,7 +33,7 @@ const MODAL_OVERLAYS: ModalOverlayId[] = [
 	'events'
 ];
 
-const DOCK_OVERLAYS: OverlayId[] = ['management-panel', 'build-menu', 'store-detail'];
+const DOCK_OVERLAYS: OverlayId[] = ['management-panel', 'build-menu', 'product-shelf'];
 
 describe('surface policy', () => {
 	it('matches the design table for modal, placement, dock and world surfaces', () => {
@@ -57,7 +57,7 @@ describe('surface policy', () => {
 			events: 'modal',
 			'management-panel': 'dock',
 			'build-menu': 'dock',
-			'store-detail': 'dock'
+			'product-shelf': 'dock'
 		});
 	});
 });
@@ -137,7 +137,7 @@ describe('selectOverlayGates', () => {
 
 	it('a drawer or tray keeps shortcuts and time moving', () => {
 		const gates = selectOverlayGates(
-			snapshot({ openOverlays: new Set(['management-panel', 'build-menu', 'store-detail']) })
+			snapshot({ openOverlays: new Set(['management-panel', 'build-menu', 'product-shelf']) })
 		);
 		expect(gates).toEqual({
 			isMapPaused: false,
@@ -176,7 +176,7 @@ describe('resolveEscapeTarget', () => {
 						...remaining,
 						'management-panel',
 						'build-menu',
-						'store-detail'
+						'product-shelf'
 					]),
 					isRailBuildActive: true,
 					isPlacementActive: true,
@@ -222,11 +222,11 @@ describe('resolveEscapeTarget', () => {
 		).toEqual({ type: 'cancel-placement' });
 	});
 
-	it('closes build-menu before management-panel, then store detail, then selections', () => {
+	it('closes build-menu before management-panel, then the product shelf, then selections', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set<OverlayId>(['management-panel', 'build-menu', 'store-detail']),
+					openOverlays: new Set<OverlayId>(['management-panel', 'build-menu', 'product-shelf']),
 					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
 				})
 			)
@@ -234,7 +234,7 @@ describe('resolveEscapeTarget', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set<OverlayId>(['management-panel', 'store-detail']),
+					openOverlays: new Set<OverlayId>(['management-panel', 'product-shelf']),
 					selected: { worldCity: true, retailTile: true, industryTile: true, logisticsRoute: true }
 				})
 			)
@@ -242,7 +242,7 @@ describe('resolveEscapeTarget', () => {
 		expect(
 			resolveEscapeTarget(
 				snapshot({
-					openOverlays: new Set<OverlayId>(['store-detail']),
+					openOverlays: new Set<OverlayId>(['product-shelf']),
 					selected: {
 						worldCity: false,
 						retailTile: true,
@@ -251,7 +251,7 @@ describe('resolveEscapeTarget', () => {
 					}
 				})
 			)
-		).toEqual({ type: 'close-overlay', overlay: 'store-detail' });
+		).toEqual({ type: 'close-overlay', overlay: 'product-shelf' });
 	});
 
 	it.each<[OverlaySnapshot['selected'], EscapeResolution]>([

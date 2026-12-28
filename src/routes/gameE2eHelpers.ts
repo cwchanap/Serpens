@@ -9,7 +9,6 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export type PanelMeaning =
 	| 'goals'
 	| 'daily'
-	| 'rules'
 	| 'stores'
 	| 'staff'
 	| 'managers'
@@ -38,8 +37,7 @@ const PANEL_MAPPINGS: Record<TabbedPanelMeaning, PanelMapping> = {
 	daily: { destination: 'money', barLabel: 'Money', tab: 'daily' },
 	reports: { destination: 'money', barLabel: 'Money', tab: 'reports' },
 	finance: { destination: 'money', barLabel: 'Money', tab: 'finance' },
-	rules: { destination: 'stores', barLabel: 'Stores', tab: 'rules' },
-	stores: { destination: 'stores', barLabel: 'Stores', tab: 'stores' },
+	stores: { destination: 'stores', barLabel: 'Stores', tab: null },
 	staff: { destination: 'staff', barLabel: 'Staff', tab: 'staff' },
 	managers: { destination: 'staff', barLabel: 'Staff', tab: 'managers' },
 	chains: { destination: 'supply', barLabel: 'Supply', tab: 'chains' },
@@ -113,6 +111,7 @@ export function panel(page: Page, meaning: PanelMeaning): Locator {
 	if (meaning === 'events') return destinationDialog(page, 'events');
 	const mapping = PANEL_MAPPINGS[meaning];
 	const dialog = destinationDialog(page, mapping.destination);
+	if (mapping.tab === null) return dialog;
 	return dialog.filter({
 		has: page.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"][aria-pressed="true"]`)
 	});
@@ -142,9 +141,11 @@ export async function openPanel(page: Page, meaning: PanelMeaning): Promise<Loca
 		await controlDock(page)
 			.getByRole('button', { name: barButtonName(mapping.barLabel) })
 			.click();
-		await destinationDialog(page, mapping.destination)
-			.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
-			.click();
+		if (mapping.tab !== null) {
+			await destinationDialog(page, mapping.destination)
+				.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
+				.click();
+		}
 	}
 	const open = panel(page, resolvedMeaning);
 	await expect(open).toBeVisible();
@@ -301,27 +302,77 @@ export async function followAlert(page: Page, alertName: string | RegExp): Promi
 	throw new Error(`Alert not found: ${String(alertName)}`);
 }
 
-// ---- Store detail --------------------------------------------------------
+// ---- Store drawer and product shelf ---------------------------------------
 
-// Locate the store detail surface by its content, not aria-modal: the shell
-// renders it as a non-modal drawer.
-export function storeDetail(page: Page): Locator {
-	return page.getByRole('dialog').filter({
-		has: page.getByRole('tab', { name: /^stock$/i })
-	});
+/** The drawer of the selected store; name a store to pin which one. */
+export function storeDrawer(page: Page, storeName: string | RegExp = /^Store #/): Locator {
+	return page
+		.getByRole('dialog', { name: storeName })
+		.filter({ has: page.getByTestId('store-drawer') });
 }
 
-export async function openStoreDetail(page: Page): Promise<Locator> {
-	await page.getByRole('button', { name: /open details/i }).click();
-	const detail = storeDetail(page);
-	await expect(detail).toBeVisible();
-	return detail;
+/** Opens a store through its row in the stores list, on any map. */
+export async function openStoreFromList(page: Page, storeName: string): Promise<Locator> {
+	const list = await openPanel(page, 'stores');
+	await list.getByRole('button', { name: new RegExp(`^${storeName}, level`) }).click();
+	const drawer = storeDrawer(page, storeName);
+	await expect(drawer).toBeVisible();
+	return drawer;
 }
 
-export async function closeStoreDetail(page: Page, detail?: Locator): Promise<void> {
-	const dialog = detail ?? storeDetail(page);
-	await dialog.getByRole('button', { name: /close store details/i }).click();
-	await expect(storeDetail(page)).toHaveCount(0);
+export async function closeStoreDrawer(page: Page): Promise<void> {
+	if (await productShelf(page).isVisible()) await closeShelf(page);
+	await storeDrawer(page)
+		.getByRole('button', { name: /^close store$/i })
+		.click();
+	await expect(storeDrawer(page)).toHaveCount(0);
+}
+
+export function storeLevel(drawer: Locator, level: number): Locator {
+	return drawer.getByRole('img', { name: `Level ${level} / 10`, exact: true });
+}
+
+export function productShelf(page: Page): Locator {
+	return page.getByTestId('product-shelf');
+}
+
+/** Opens a product's shelf from its card in the open store drawer. */
+export async function openShelf(page: Page, productId: string): Promise<Locator> {
+	await storeDrawer(page).getByTestId(`product-card-${productId}`).click();
+	const shelf = productShelf(page);
+	await expect(shelf).toHaveAttribute('data-product-id', productId);
+	await expect(shelf).toBeVisible();
+	return shelf;
+}
+
+export async function closeShelf(page: Page): Promise<void> {
+	// Wide windows show a close cross, narrow ones a Back button.
+	await productShelf(page)
+		.getByRole('button', { name: /^(close product|back)$/i })
+		.click();
+	await expect(productShelf(page)).toHaveCount(0);
+}
+
+// ---- Rules ----------------------------------------------------------------
+
+/** Taps one rule button until it shows the wanted option. */
+export async function setRule(
+	scope: Locator,
+	groupName: string | RegExp,
+	field: 'pricing' | 'inventory' | 'staffing' | 'marketing' | 'service',
+	valueName: string
+): Promise<void> {
+	const button = scope
+		.getByRole('group', { name: groupName })
+		.locator(`button[data-rule="${field}"]`);
+	for (let tap = 0; tap < 5; tap += 1) {
+		await expect(button).toBeEnabled();
+		const label = (await button.getAttribute('aria-label')) ?? '';
+		if (label.includes(`: ${valueName},`)) return;
+		await button.click();
+		await expect(button).not.toHaveAttribute('aria-label', label);
+	}
+	throw new Error(`Rule ${field} has no option ${valueName}`);
 }
 
 // ---- Disabled reason -----------------------------------------------------

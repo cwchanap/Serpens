@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DestinationEntry } from '$lib/game/navigation';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
-import { createStoreDetailFocus } from './storeDetailFocus.svelte';
 import { createRouteKeyboard, type RouteSelectionKind } from './routeKeyboard';
 import { selectOverlayGates, type OverlayId, type OverlaySnapshot } from './routeOverlays';
 
@@ -17,7 +16,7 @@ interface OwnerFlags {
 	events: boolean;
 	buildMenu: boolean;
 	management: boolean;
-	storeDetail: boolean;
+	productShelf: boolean;
 	placementActive: boolean;
 	railActive: boolean;
 }
@@ -57,7 +56,6 @@ interface KeyboardHarness {
 	};
 	closeOverlayCalls: OverlayId[];
 	clearSelectionCalls: RouteSelectionKind[];
-	storeDetailFocus: ReturnType<typeof createStoreDetailFocus>;
 	snapshotSpy: ReturnType<typeof vi.fn<() => OverlaySnapshot>>;
 	canvas: HTMLDivElement;
 	input: HTMLInputElement;
@@ -96,7 +94,7 @@ function mountKeyboardHarness(
 		events: false,
 		buildMenu: false,
 		management: false,
-		storeDetail: false,
+		productShelf: false,
 		placementActive: false,
 		railActive: false,
 		...initial
@@ -106,8 +104,6 @@ function mountKeyboardHarness(
 	let hasGame = true;
 	let mode: 'sandbox' | 'scenario' = 'sandbox';
 	let focusedLogisticsRouteId: string | null = null;
-
-	const storeDetailFocus = createStoreDetailFocus(() => selected.retailTile);
 
 	const spies: KeyboardHarness['spies'] = {
 		unlockAudio: vi.fn<() => void>(),
@@ -138,7 +134,7 @@ function mountKeyboardHarness(
 		if (owners.events) openOverlays.add('events');
 		if (owners.management) openOverlays.add('management-panel');
 		if (owners.buildMenu) openOverlays.add('build-menu');
-		if (owners.storeDetail) openOverlays.add('store-detail');
+		if (owners.productShelf) openOverlays.add('product-shelf');
 		return {
 			openOverlays,
 			isPlacementActive: owners.placementActive,
@@ -174,9 +170,8 @@ function mountKeyboardHarness(
 				spies.hideBuildMenu();
 				owners.buildMenu = false;
 				break;
-			case 'store-detail':
-				storeDetailFocus.close();
-				owners.storeDetail = false;
+			case 'product-shelf':
+				owners.productShelf = false;
 				break;
 			case 'scenario-results':
 				owners.results = false;
@@ -288,7 +283,6 @@ function mountKeyboardHarness(
 		spies,
 		closeOverlayCalls,
 		clearSelectionCalls,
-		storeDetailFocus,
 		snapshotSpy,
 		canvas,
 		input,
@@ -360,7 +354,7 @@ describe('route keyboard adapter', () => {
 		const h = mountKeyboardHarness();
 		for (const [key, entry] of [
 			['t', { destination: 'stores', tab: 'stores' }],
-			['p', { destination: 'stores', tab: 'rules' }],
+			['p', { destination: 'stores', tab: 'stores' }],
 			['h', { destination: 'staff', tab: 'staff' }],
 			['g', { destination: 'supply', tab: 'chains' }],
 			['l', { destination: 'supply', tab: 'routes' }],
@@ -452,7 +446,7 @@ describe('route keyboard adapter', () => {
 		expect(h.closeOverlayCalls).toEqual(['cheat-sheet']);
 	});
 
-	it('walks the new Escape order: modal, rail/placement, dock, store detail, selection, menu', () => {
+	it('walks the new Escape order: modal, rail/placement, dock, product shelf, selection, menu', () => {
 		const h = mountKeyboardHarness(
 			{
 				save: true,
@@ -463,7 +457,7 @@ describe('route keyboard adapter', () => {
 				events: true,
 				buildMenu: true,
 				management: true,
-				storeDetail: true,
+				productShelf: true,
 				railActive: true,
 				placementActive: true
 			},
@@ -504,9 +498,9 @@ describe('route keyboard adapter', () => {
 		expect(h.closeOverlayCalls).toEqual(['management-panel']);
 		h.closeOverlayCalls.length = 0;
 
-		// Store detail closes before the selection clear.
+		// The product shelf closes before the selection clear.
 		h.press('Escape');
-		expect(h.closeOverlayCalls).toEqual(['store-detail']);
+		expect(h.closeOverlayCalls).toEqual(['product-shelf']);
 		h.closeOverlayCalls.length = 0;
 
 		// Selections clear in order; the paired logistics clear folds in.
@@ -589,15 +583,11 @@ describe('route keyboard adapter', () => {
 
 	it('targets post-initialization owner changes at dispatch time', () => {
 		const h = mountKeyboardHarness();
-		h.owners.storeDetail = true;
+		h.owners.productShelf = true;
 		h.selected.retailTile = true;
-		h.storeDetailFocus.openDirect('pantry');
-		expect(h.storeDetailFocus.focusedProductId).toBe('pantry');
 
 		h.press('Escape');
-		expect(h.closeOverlayCalls).toEqual(['store-detail']);
-		expect(h.storeDetailFocus.isOpen).toBe(false);
-		expect(h.storeDetailFocus.focusedProductId).toBeNull();
+		expect(h.closeOverlayCalls).toEqual(['product-shelf']);
 
 		h.press('Escape');
 		expect(h.clearSelectionCalls).toEqual(['retailTile']);
