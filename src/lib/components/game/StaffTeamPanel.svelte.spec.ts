@@ -400,6 +400,53 @@ describe('StaffTeamPanel', () => {
 		await expect.element(page.getByRole('region', { name: 'Candidates' })).toBeVisible();
 	});
 
+	// Lost focus falls to the page, where Space pauses the game.
+	it('keeps focus in the drawer when the pressed button goes away', async () => {
+		expect.assertions(4);
+		const { result } = renderTeam({ staff: [{ ...staff[0]!, xp: getStaffXpForLevel(1) }] });
+		await page.getByRole('button', { name: /^Alex Chen/ }).click();
+		const back = page.getByRole('button', { name: 'Back' });
+
+		await page.getByRole('button', { name: /^Promote Alex Chen/ }).click();
+		await result.rerender({ staff: [staff[0]!] });
+		await expect.element(back).toHaveFocus();
+
+		await page.getByRole('button', { name: /^Take Alex Chen/ }).click();
+		await result.rerender({ staff: [{ ...staff[0]!, assignedStoreId: null }] });
+		await expect.element(back).toHaveFocus();
+
+		await page.getByRole('button', { name: 'Release Alex Chen' }).click();
+		await page.getByRole('button', { name: 'Keep' }).click();
+		await expect.element(page.getByRole('button', { name: 'Release Alex Chen' })).toHaveFocus();
+
+		await back.click();
+		await page.getByRole('button', { name: /^Hire Casey/ }).click();
+		await result.rerender({ hiringCandidates: [] });
+		await expect.element(page.getByTestId('team-list')).toHaveFocus();
+	});
+
+	it('leaves focus outside the drawer alone when staff change', async () => {
+		expect.assertions(2);
+		const { result } = renderTeam();
+		await page.getByRole('button', { name: /^Alex Chen/ }).click();
+		(document.activeElement as HTMLElement).blur();
+		await result.rerender({ staff: [{ ...staff[0]!, assignedStoreId: null }] });
+		await expect.element(page.getByRole('button', { name: /^Take Alex Chen/ })).toBeDisabled();
+		expect(document.activeElement).toBe(document.body);
+	});
+
+	// Challenges never allow releasing staff, so this is their normal state.
+	it('drops only the release button when just releasing is forbidden', async () => {
+		expect.assertions(3);
+		renderTeam({ canRelease: false, disabledReason: 'Unavailable in this challenge.' });
+		await expect.element(page.getByRole('status')).not.toBeInTheDocument();
+		await page.getByRole('button', { name: /^Alex Chen/ }).click();
+		await expect.element(page.getByRole('button', { name: /^Take Alex Chen/ })).toBeEnabled();
+		await expect
+			.element(page.getByRole('button', { name: 'Release Alex Chen' }))
+			.not.toBeInTheDocument();
+	});
+
 	it('maps each permission to its own control and shows why', async () => {
 		expect.assertions(8);
 		renderTeam({
@@ -424,7 +471,9 @@ describe('StaffTeamPanel', () => {
 		await page.getByRole('button', { name: 'Back' }).click();
 		await page.getByRole('button', { name: /^Blair Kim/ }).click();
 		await expect.element(page.getByRole('button', { name: /^Promote Blair/ })).toBeDisabled();
-		await expect.element(page.getByRole('button', { name: 'Release Blair Kim' })).toBeDisabled();
+		await expect
+			.element(page.getByRole('button', { name: 'Release Blair Kim' }))
+			.not.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Mall Store' })).toBeDisabled();
 		await page.getByRole('button', { name: 'Back' }).click();
 		await page.getByRole('button', { name: /^Alex Chen/ }).click();

@@ -231,6 +231,16 @@ describe('ManagersPanel', () => {
 		await expect.element(card).toHaveFocus();
 	});
 
+	// Lost focus falls to the page, where Space pauses the game.
+	it('keeps focus in the drawer when a reset turns its own button off', async () => {
+		expect.assertions(1);
+		const { result } = renderManagers();
+		await page.getByRole('button', { name: /^Alex Chen, runs/ }).click();
+		await page.getByRole('button', { name: 'Reset Alex Chen to the default setup' }).click();
+		await result.rerender({ game: managerGame({}, null) });
+		await expect.element(page.getByRole('button', { name: 'Back' })).toHaveFocus();
+	});
+
 	it('flags a manager to look at and explains each action, newest first', async () => {
 		expect.assertions(4);
 		const game = managerGame({
