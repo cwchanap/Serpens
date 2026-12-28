@@ -413,11 +413,15 @@
 			bottom: var(--frame-float-bottom);
 		}
 
-		/* The page's phone map surface already starts below the strip and ends
-		   above the bar or guidance card, so the list only clears the challenge
-		   strip and a small gutter inside that inset. */
+		/* The page's phone map surface already starts below the strip. Without
+		   guidance it ends at the bar, so the list keeps the time cluster's
+		   extra clearance; with guidance the surface already ends at the card. */
 		:global(.map-surface) .world-node-list {
 			top: max(calc(50% + 0.5rem), var(--scenario-strip-space, 0px));
+			bottom: calc(var(--frame-float-bottom) - var(--frame-edge-bottom));
+		}
+
+		:global(.map-layout.opening-guidance-visible .map-surface) .world-node-list {
 			bottom: var(--frame-gap);
 		}
 	}
