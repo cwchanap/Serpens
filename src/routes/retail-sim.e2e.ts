@@ -320,25 +320,13 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 	for (const view of ['retail', 'industry'] as const) {
 		await switchMap(page, view);
 		const canvas = page.locator('.map-canvas canvas:visible');
-		// Heights stay above the map components' 520px minimum canvas height:
-		// below it the canvas settles nondeterministically between the reserved
-		// band height and the clamp.
 		for (const size of [
 			{ width: 1280, height: 720 },
 			{ width: 1920, height: 1080 }
 		]) {
 			await page.setViewportSize(size);
-			// The canvas fills the viewport minus the bottom band reserved for
-			// the opening-guidance card: the card's bottom margin + its measured
-			// height, capped so the canvas never drops below the renderer's
-			// 520px minimum (short windows keep a 520px canvas and stack the
-			// card over it instead). The band's top edge is the card's top
-			// edge, so the expected height is that edge's y — floor 520. (Read
-			// geometry, not computed margins: Chromium reports an auto-margin
-			// flex item's margins as 0px.)
-			const cardBox = await page.getByTestId('opening-guidance').boundingBox();
-			if (!cardBox) throw new Error('Guidance card has no bounding box');
-			const expectedHeight = Math.max(520, Math.round(cardBox.y));
+			// On desktop the frame parts float over the edge-to-edge map; the
+			// guidance card stacks above the canvas instead of reserving a band.
 			await expect
 				.poll(() =>
 					canvas.evaluate((element: HTMLCanvasElement) => ({
@@ -346,7 +334,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 						height: element.height
 					}))
 				)
-				.toEqual({ width: size.width, height: expectedHeight });
+				.toEqual({ width: size.width, height: size.height });
 		}
 	}
 	await expect.poll(() => readAutoSaveGame(page)).toEqual(saved);
@@ -3132,9 +3120,9 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 			y: Number(element.getAttribute('data-map-view-y')),
 			h: Number(element.getAttribute('data-map-view-height'))
 		}));
-	// Drag up in the left map strip (clear of the alert column and the corner
-	// time cluster) until the camera reaches the world's bottom edge.
-	const panX = smallestCanvasBox.x + 20;
+	// Drag up in the left-of-center map strip: inside the world interaction
+	// zone, but clear of the alert column and the corner time cluster.
+	const panX = smallestCanvasBox.x + 80;
 	const panBottom = smallestBottomBarBox.y - 4;
 	const panTop = smallestTopStripBox.y + smallestTopStripBox.height + 76;
 	for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -3533,9 +3521,8 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	await dismiss.click();
 	await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
 
-	// With the card gone the reserved band is released: the map canvas
-	// reclaims the full viewport height instead of staying clipped above the
-	// empty strip.
+	// On desktop the card floats over the edge-to-edge map, so the canvas
+	// keeps the full viewport height after the card is dismissed.
 	await expect
 		.poll(() =>
 			activeMapCanvas(page).evaluate((element: HTMLCanvasElement) => ({

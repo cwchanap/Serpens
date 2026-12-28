@@ -412,6 +412,14 @@
 		.world-node-list {
 			bottom: var(--frame-float-bottom);
 		}
+
+		/* The page's phone map surface already starts below the strip and ends
+		   above the bar or guidance card, so the list only clears the challenge
+		   strip and a small gutter inside that inset. */
+		:global(.map-surface) .world-node-list {
+			top: max(calc(50% + 0.5rem), var(--scenario-strip-space, 0px));
+			bottom: var(--frame-gap);
+		}
 	}
 
 	.world-city-group .world-node-card {
