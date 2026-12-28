@@ -209,6 +209,21 @@ describe('ProductShelf', () => {
 		expect(props.onUpdate).toHaveBeenCalledWith('store-1', WATER, patch);
 	});
 
+	it('keeps the focus on the minus button at the lowest price', async () => {
+		expect.assertions(3);
+		const props = shelfProps(gameWith(shelfProduct(WATER, 10, { sellingPrice: 2 })));
+		const view = render(ProductShelf, props);
+		const lower = page.getByRole('button', { name: 'Lower: Selling price for Bottled Water' });
+
+		await lower.click();
+		await view.rerender({ product: { ...props.product, sellingPrice: 1 } });
+		await expect.element(lower).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(lower).toHaveFocus();
+
+		(lower.element() as HTMLButtonElement).click();
+		expect(props.onUpdate).toHaveBeenCalledTimes(1);
+	});
+
 	it('ignores an empty number and shows the stored one again', async () => {
 		expect.assertions(2);
 		const product = shelfProduct();

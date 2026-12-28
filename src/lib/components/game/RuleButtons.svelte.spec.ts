@@ -68,6 +68,28 @@ describe('RuleButtons', () => {
 		expect(onSetRule).toHaveBeenCalledWith(STORE, 'pricing', null);
 	});
 
+	it('keeps the focus on the rule when its restore button goes away', async () => {
+		expect.assertions(2);
+		const game: GameState = {
+			...createNewGame('convenience', 7),
+			policyOverrides: [{ scope: STORE, values: { pricing: 'premium' } }]
+		};
+		const view = render(RuleButtons, {
+			i18n: createI18n('en'),
+			game,
+			scope: STORE,
+			label: 'Rules',
+			onSetRule: () => void view.rerender({ game: { ...game, policyOverrides: [] } })
+		});
+		const restore = page.getByRole('button', { name: 'Pricing: use the company rule' });
+
+		await restore.click();
+
+		await expect.element(restore).not.toBeInTheDocument();
+		// Without a focused button, the next Space would pause the game.
+		await expect.element(page.getByRole('button', { name: /^Pricing:/ })).toHaveFocus();
+	});
+
 	it('returns a store to its city where the city has its own rule', async () => {
 		expect.assertions(1);
 		renderRules(STORE, [

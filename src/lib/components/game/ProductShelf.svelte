@@ -287,13 +287,19 @@
 	};
 </script>
 
+<!-- At the lowest value minus stays focusable: a disabled button drops the focus,
+and the next Space would pause the game. -->
 {#snippet stepper(field: NumberField, label: string, step: number)}
+	{@const atMinimum = product[field] <= minimum(field)}
 	<div class="stepper">
 		<button
 			type="button"
 			aria-label={i18n.t('productShelf.lower', { label })}
-			disabled={!canEdit(field) || product[field] <= minimum(field)}
-			onclick={() => commit(field, Math.max(minimum(field), product[field] - step))}>−</button
+			disabled={!canEdit(field)}
+			aria-disabled={atMinimum || undefined}
+			onclick={() => {
+				if (!atMinimum) void commit(field, Math.max(minimum(field), product[field] - step));
+			}}>−</button
 		>
 		<span class="amount">
 			{#if field === 'sellingPrice'}<span aria-hidden="true">$</span>{/if}
@@ -760,7 +766,7 @@
 		font: 700 24px/1 var(--font-ui);
 	}
 
-	.stepper button:disabled {
+	.stepper button:is(:disabled, [aria-disabled='true']) {
 		opacity: 0.45;
 	}
 

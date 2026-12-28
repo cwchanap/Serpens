@@ -595,8 +595,6 @@ export const ja = {
 	staffPanel: {
 		candidates: '候補者',
 		unassigned: '未割当',
-		storeStaffing: '店舗の人員配置',
-		assigned: '割当済み',
 		coverage:
 			'{storeName}: マネージャー {managerAssigned}/{managerRequired}、一般 {generalAssigned}/{generalRequired}',
 		coverageShort:
@@ -610,20 +608,10 @@ export const ja = {
 			morale: '士気'
 		},
 		salaryPerMonth: '{salary}/月',
-		hireButton: '{name}を雇用',
-		assignButton: '割当',
-		unassignButton: '割当解除',
 		emptyCandidates: '利用可能な候補者はいません',
-		emptyUnassigned: '未割当スタッフはいません',
-		emptyAssigned: '割当済みスタッフはいません',
 		actionLabels: {
 			hire: '{name}、{role}候補者を雇用',
-			hireDuplicate: '（{ordinal}人目）',
-			assignToStore: '{name}、{role}スタッフ {id} を {storeName} に割当',
-			unassign: '{name}、{role}スタッフ {id} を {storeName} から解除'
-		},
-		levelProgress: {
-			storeInline: '{role} · スキル {skill} · 士気 {morale}'
+			hireDuplicate: '（{ordinal}人目）'
 		}
 	},
 	store: {

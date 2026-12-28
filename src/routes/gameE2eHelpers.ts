@@ -28,7 +28,8 @@ type PanelDestination = 'stores' | 'staff' | 'supply' | 'money';
 interface PanelMapping {
 	destination: PanelDestination;
 	barLabel: string;
-	tab: string;
+	/** null where the destination has a single panel and shows no tabs. */
+	tab: string | null;
 }
 
 // HPA-778 frame mapping: destinations open from the bottom bar, tabs live in
