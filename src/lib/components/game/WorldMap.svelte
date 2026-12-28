@@ -291,13 +291,14 @@
 
 	.world-node-list {
 		position: absolute;
-		left: 1rem;
-		top: 6rem;
-		bottom: 1rem;
+		left: var(--frame-edge-left);
+		/* Below the challenge strip when the page shows one. */
+		top: min(calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)), 50%);
+		bottom: calc(var(--frame-edge-bottom) + var(--frame-gap));
 		z-index: 3;
 		display: grid;
 		gap: 0.5rem;
-		width: min(20rem, calc(100% - 2rem));
+		width: min(20rem, calc(100% - var(--frame-edge-left) - var(--frame-edge-right)));
 		overflow: auto;
 	}
 
@@ -396,18 +397,12 @@
 		}
 
 		.world-node-list {
-			left: 1rem;
-			bottom: 5rem;
-			top: calc(50% + 0.5rem);
-			max-height: none;
+			top: max(calc(50% + 0.5rem), calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)));
 		}
 	}
 	@media (max-width: 600px) {
 		.world-node-list {
-			left: 0.5rem;
-			right: 0.5rem;
-			bottom: 8.7rem;
-			max-height: none;
+			bottom: var(--frame-float-bottom);
 		}
 	}
 

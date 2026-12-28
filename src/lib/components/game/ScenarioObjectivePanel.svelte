@@ -62,6 +62,8 @@
 		background: var(--paper-50);
 		padding: 0.8rem;
 		color: var(--ink-700);
+		/* The strip beside an open drawer can be as narrow as 10rem. */
+		overflow-wrap: anywhere;
 	}
 	section,
 	.objective-list {
@@ -79,6 +81,7 @@
 	}
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		gap: 0.7rem;
 	}

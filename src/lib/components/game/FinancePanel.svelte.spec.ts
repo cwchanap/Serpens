@@ -282,6 +282,8 @@ describe('FinancePanel', () => {
 			await page.viewport(320, 800);
 			renderPanel();
 			const panel = page.getByRole('region', { name: 'Finance' }).element();
+			// The drawer shell is the container its breakpoints query.
+			panel.parentElement!.style.container = 'shell / inline-size';
 			expect(panel.clientWidth).toBeGreaterThan(0);
 			expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
 		} finally {

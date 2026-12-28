@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { setFramedCameraBounds } from './mapCameraFrame';
 
 vi.mock('$app/paths', () => ({
 	asset: (p: string) => p
@@ -172,6 +173,12 @@ function makeSnapshot(overrides?: Partial<CityMapSnapshot>): CityMapSnapshot {
 		competitors: [],
 		...overrides
 	};
+}
+
+function framedBounds(worldWidth: number, worldHeight: number, zoom: number): number[] {
+	const setBounds = vi.fn();
+	setFramedCameraBounds({ zoom, setBounds }, worldWidth, worldHeight);
+	return setBounds.mock.calls[0]!;
 }
 
 function makePointer(canvas: any, overrides?: Record<string, any>) {
@@ -458,11 +465,15 @@ describe('CityMapScene', () => {
 			expect(s(scene).add.zone).toHaveBeenCalledTimes(1);
 		});
 
-		it('sets camera bounds based on snapshot dimensions', () => {
-			expect.assertions(1);
+		it('bounds the camera to the map plus the frame margin at the current zoom', () => {
+			expect.assertions(2);
 			scene.create();
 			scene.updateSnapshot(makeSnapshot());
-			expect(s(scene).cameras.main.setBounds).toHaveBeenCalledWith(0, 0, 96, 96);
+			const camera = s(scene).cameras.main;
+			expect(camera.setBounds).toHaveBeenLastCalledWith(...framedBounds(96, 96, camera.zoom));
+
+			s(scene).handleWheel(makePointer(s(scene).game.canvas), [], 0, 500);
+			expect(camera.setBounds).toHaveBeenLastCalledWith(...framedBounds(96, 96, camera.zoom));
 		});
 
 		it('draws placement preview attributes as inactive when no preview', () => {
@@ -2083,7 +2094,8 @@ describe('CityMapScene', () => {
 			scene.create();
 			s(scene).snapshot = null;
 			s(scene).setCameraBounds();
-			expect(s(scene).cameras.main.setBounds).toHaveBeenCalledWith(0, 0, 32, 32);
+			const camera = s(scene).cameras.main;
+			expect(camera.setBounds).toHaveBeenLastCalledWith(...framedBounds(32, 32, camera.zoom));
 		});
 
 		it('createStoreSprites sets missing mode when snapshot is null', () => {

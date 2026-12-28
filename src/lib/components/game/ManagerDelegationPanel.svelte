@@ -543,7 +543,7 @@
 		color: var(--ink-500);
 	}
 
-	@media (max-width: 720px) {
+	@container shell (max-width: 720px) {
 		.controls-grid {
 			grid-template-columns: 1fr;
 		}

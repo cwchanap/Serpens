@@ -1022,7 +1022,7 @@
 		font-weight: 700;
 		color: var(--wax-red);
 	}
-	@media (max-width: 620px) {
+	@container shell (max-width: 620px) {
 		form {
 			grid-template-columns: 1fr;
 		}
@@ -1102,7 +1102,7 @@
 		grid-template-columns: 1fr 1fr;
 		gap: 1rem;
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.dispatch-form {
 			grid-template-columns: 1fr 1fr;
 		}
@@ -1239,7 +1239,7 @@
 		background: transparent;
 		font-family: var(--font-ui);
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.material-strip {
 			grid-column: 1 / -1;
 			flex-wrap: wrap;
@@ -1403,7 +1403,7 @@
 		outline: 2px solid var(--wax-red);
 		outline-offset: 2px;
 	}
-	@media (max-width: 700px) {
+	@container shell (max-width: 700px) {
 		.route {
 			padding-right: 10px;
 			padding-top: 60px;

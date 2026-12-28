@@ -83,7 +83,7 @@
 	}
 
 	.game-drawer.wide {
-		width: min(60vw, 60rem);
+		width: var(--frame-drawer-wide-width);
 	}
 
 	.game-drawer-header {

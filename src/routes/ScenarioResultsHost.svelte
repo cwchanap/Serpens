@@ -12,6 +12,7 @@
 		closeLabel={i18n.t('scenarioResults.close')}
 		onClose={ui.closeResults}
 		dismissOnBackdrop={false}
+		opaqueBackdrop
 		variant="wide"
 	>
 		<ScenarioResultsDialog

@@ -51,7 +51,7 @@
 	import { createSupplyPlannerUi } from './supplyPlannerUi.svelte';
 	import ManagementPanelHost from './ManagementPanelHost.svelte';
 	import MapInspectorHost from './MapInspectorHost.svelte';
-	import { selectIndustryInspector, selectInspectorOverlayOpen } from './mapInspectorRoute';
+	import { selectIndustryInspector, selectSideDrawerOpen } from './mapInspectorRoute';
 	import MapSurfaceHost from './MapSurfaceHost.svelte';
 	import { createMapSession } from './mapSession.svelte';
 	import { createRetailInspection } from './retailInspection.svelte';
@@ -92,6 +92,8 @@
 	// and the placement plaque slots over it regardless of copy length (see
 	// the *.opening-guidance-visible rules).
 	let openingGuidanceCardHeight = $state(0);
+	// Measured height of the challenge strip, so the world city list starts below it.
+	let scenarioStripHeight = $state(0);
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
 	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
@@ -266,12 +268,10 @@
 		onManageSupply: (cityId) => management.openStores(cityId),
 		onPlanProduct: (productId) => planner.planProduct(productId)
 	});
-	// Every inspector overlay MapInspectorHost can render — the same four
-	// predicates over the same inputs — so the scenario strip clears exactly
-	// when an overlay covers its band (retail tile, industry/rail tile behind
-	// the placement gate, world logistics route).
-	const inspectorOverlayOpen = $derived(
-		selectInspectorOverlayOpen({
+	// Any side drawer (selection card or management), so the scenario strip
+	// clears exactly when one covers its band.
+	const sideDrawerOpen = $derived(
+		selectSideDrawerOpen({
 			retailSelectedTile: retail.selectedTile,
 			industrySelectedTile: selectIndustryInspector(
 				game,
@@ -279,6 +279,8 @@
 				session.selectedIndustryTileId
 			).selectedIndustryTile,
 			selectedLogisticsRoute: session.selectedLogisticsRoute,
+			selectedWorldCityId: session.selectedWorldCityId,
+			managementDestination: management.activeDestination,
 			activeMapView: session.activeMapView,
 			isPlacementActive: construction.isPlacementModeActive,
 			placementFeedback: construction.placementFeedback
@@ -774,6 +776,9 @@
 				management.close();
 				break;
 			case 'store-detail':
+				// Blur first: an edited field commits on change, which needs the store
+				// still selected. Removing the field would fire it too late.
+				if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 				retail.closeInspector();
 				break;
 			case 'build-menu':
@@ -902,6 +907,9 @@
 		class:opening-guidance-visible={showOpeningGuidance || showCashRecovery}
 		aria-label={i18n.t('route.cityPlanning')}
 		style:--og-card-h="{openingGuidanceCardHeight}px"
+		style:--scenario-strip-space={scenarios.showProgress
+			? `calc(${scenarioStripHeight}px + 0.5rem)`
+			: null}
 	>
 		<div class="map-surface-area">
 			<MapSurfaceHost
@@ -921,7 +929,11 @@
 		</div>
 
 		{#if scenarios.showProgress}
-			<div class="scenario-progress" class:inspector-open={inspectorOverlayOpen}>
+			<div
+				class="scenario-progress"
+				class:drawer-open={sideDrawerOpen}
+				bind:clientHeight={scenarioStripHeight}
+			>
 				<ScenarioProgressHost ui={scenarios} {i18n} />
 			</div>
 		{/if}
@@ -1041,12 +1053,14 @@
 				}}
 			>
 				{#snippet menuContent()}
-					<ScenarioMenuActions ui={scenarios} {playMode} {i18n} onOpenSaves={saves.open} />
-					<AudioSettings
-						{i18n}
-						preferences={audio.preferences}
-						onChange={audio.updatePreferences}
-					/>
+					<div class="menu-sheet paper">
+						<ScenarioMenuActions ui={scenarios} {playMode} {i18n} onOpenSaves={saves.open} />
+						<AudioSettings
+							{i18n}
+							preferences={audio.preferences}
+							onChange={audio.updatePreferences}
+						/>
+					</div>
 				{/snippet}
 			</GameMenu>
 		</GameModal>
@@ -1108,67 +1122,35 @@
 		bottom: min(calc(var(--frame-float-bottom) + var(--og-card-h, 0px)), calc(100% - 32.5rem));
 	}
 
+	.menu-sheet {
+		display: grid;
+		gap: 0.7rem;
+		padding: 0.75rem;
+	}
+
+	/* The strip fills the frame between the alert column and the right edge.
+	   z-index 9 keeps it under the drawers, whose Close button it would
+	   otherwise cover on narrow windows. */
 	.scenario-progress {
 		position: fixed;
-		top: 5rem;
-		right: 0.75rem;
-		left: 0.75rem;
-		/* Below the inspector overlays (10): the collapsed strip's band covers
-		   the tile inspector's top rows, and at 29 it intercepted the
-		   inspector's close button hit target (measured: close center y≈99 vs
-		   strip band 80–151). Dialogs sit above chrome bands, matching the
-		   guidance card (5) which already stacks under the tile inspector. */
+		top: var(--frame-edge-top);
+		right: var(--frame-edge-right);
+		left: var(--frame-edge-left);
 		z-index: 9;
-		max-height: calc(100dvh - 10rem);
+		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 		overflow: auto;
 	}
 
-	/* Desktop: the band no longer runs under opaque fixed chrome. It starts
-	   right of the dock column (0.75rem offset + 4.875rem width; 6.75rem is
-	   the guidance card's dock gap) and, while an inspector overlay is open
-	   (class:inspector-open — the same four predicates MapInspectorHost
-	   renders the retail/industry/rail/world-logistics overlays from, z 10
-	   above this strip's z 9), it keeps a guarded inset that ends before the
-	   overlay's left edge: min(desired inset, 100% − dock gap − 15rem) — the
-	   second arm only wins where the side-by-side band would fall below a
-	   usable 15rem (below ~764px), where the base geometry returns and the
-	   strip's right side passes under the overlay until the inspector closes
-	   instead of squeezing into an overflowing sliver. Measured with the
-	   inspector open: 1440 → 916px, 1100 → 576px, 800 → 276px (side-by-side,
-	   hit targets pinned in the scenario e2e), 601 → 240px (fallback, wraps
-	   without horizontal overflow). World view hides the dock column, so it
-	   drops the dock gap like the guidance card — including in the guard,
-	   whose world arm ends the strip at the overlay's left edge with the REAL
-	   available width (720px → 292px band, no overlap; the dock-based guard
-	   left 44px of strip under the overlay there). Mobile keeps the base
-	   geometry: the dock is a bottom bar and the inspector overlay is
-	   bottom-anchored there — no horizontal overlap. */
+	/* An open side drawer takes the right part of the band, so the strip ends
+	   before it. The second arm keeps a usable 10rem: below ~700px the strip's
+	   right side passes under the drawer until it closes. On phones the drawer
+	   is a bottom sheet and the strip keeps its full width. */
 	@media (min-width: 601px) {
-		.scenario-progress {
-			left: 6.75rem;
-		}
-
-		.app[data-active-map-view='world'] .scenario-progress {
-			left: 0.75rem;
-		}
-
-		.scenario-progress.inspector-open {
-			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 6.75rem - 15rem));
-		}
-
-		/* World view has no dock column, so its guard uses the REAL available
-		   width (the 0.75rem page gutter): the dock-based fallback above
-		   reserved a dock gap that does not exist there and put strip width
-		   under the overlay although the band to its left was clear (measured:
-		   720px left 44px under the overlay with 292px clear). With the real
-		   width the strip ends at the overlay's left edge whenever a ≥15rem
-		   band fits there (720px → the strip ends exactly at the overlay edge;
-		   800px → adjacent); below ~668px the 15rem floor wins and the
-		   unavoidable overlap keeps the strip's right side under the overlay
-		   (title start stays clear, inspector Close reachable — pinned in the
-		   Two-City e2e at 720). */
-		.app[data-active-map-view='world'] .scenario-progress.inspector-open {
-			right: min(calc(1rem + min(400px, 100% - 7rem)), calc(100% - 0.75rem - 15rem));
+		.scenario-progress.drawer-open {
+			right: min(
+				calc(var(--frame-edge-right) + var(--frame-drawer-wide-width) + 0.5rem),
+				calc(100% - var(--frame-edge-left) - 10rem)
+			);
 		}
 	}
 
@@ -1177,7 +1159,9 @@
 	   (--og-card-h, bound to the card's clientHeight), so the strip's bottom
 	   edge holds a gutter above the card top instead of covering its action row. */
 	.map-layout.opening-guidance-visible .scenario-progress {
-		max-height: calc(100dvh - 5rem - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem);
+		max-height: calc(
+			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem
+		);
 	}
 
 	/* The guidance card is in flow at the bottom of the layout (the only
@@ -1193,15 +1177,7 @@
 	.opening-guidance {
 		position: relative;
 		z-index: 5;
-		margin: auto 0.75rem var(--frame-float-bottom) 6.75rem;
-	}
-
-	/* On the world map the dock column is hidden, so the card drops its left
-	   gap. Horizontal only: the bottom margin must stay stable across map
-	   views or switching views mid-opening would resize the reserved canvas
-	   band. */
-	.app[data-active-map-view='world'] .opening-guidance {
-		margin-left: 0.75rem;
+		margin: auto 0.75rem var(--frame-float-bottom) var(--frame-edge-left);
 	}
 
 	@media (max-width: 600px) {
@@ -1216,20 +1192,6 @@
 
 		.opening-guidance {
 			margin: auto 0.5rem var(--frame-float-bottom) 0.5rem;
-		}
-
-		/* Without a guidance card the panel still ends above the mobile dock:
-		   the dock's outer top edge is 8.75rem from the bottom (4.5rem offset +
-		   3.65rem content height + padding/border), so top 5rem + this cap leaves
-		   0.5rem gutter instead of sliding the panel under the z-25 dock. World
-		   view hides the dock and keeps the ordinary cap. */
-		.app:not([data-active-map-view='world']) .scenario-progress {
-			max-height: calc(100dvh - 14.25rem);
-		}
-
-		/* Same cap as the desktop rule against the compact mobile clearance. */
-		.map-layout.opening-guidance-visible .scenario-progress {
-			max-height: calc(100dvh - 5rem - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem);
 		}
 	}
 </style>

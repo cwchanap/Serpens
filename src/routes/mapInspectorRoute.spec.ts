@@ -9,7 +9,7 @@ import {
 	selectRetailInspector,
 	selectIndustryInspector,
 	selectInspectorRailSegments,
-	selectInspectorOverlayOpen
+	selectSideDrawerOpen
 } from './mapInspectorRoute';
 
 const game = createNewGame('convenience', 1);
@@ -89,15 +89,16 @@ describe('industry inspector selection', () => {
 	});
 });
 
-// The scenario strip clears every inspector overlay (class:inspector-open);
-// the predicate must mirror MapInspectorHost's four render conditions exactly:
-// retail tile, industry/rail tile (both behind the placement gate) and world
-// logistics routes (not placement-gated).
-describe('inspector overlay predicate', () => {
+// The scenario strip clears every side drawer (class:drawer-open): the
+// predicate must mirror MapInspectorHost's render conditions plus the
+// management destinations that open as drawers.
+describe('side drawer predicate', () => {
 	const open = {
 		retailSelectedTile: { id: 'tile' },
 		industrySelectedTile: null,
 		selectedLogisticsRoute: null,
+		selectedWorldCityId: null,
+		managementDestination: null,
 		activeMapView: 'retail',
 		isPlacementActive: false,
 		placementFeedback: null
@@ -145,6 +146,21 @@ describe('inspector overlay predicate', () => {
 			},
 			true
 		],
+		[
+			'world city open',
+			{
+				...open,
+				retailSelectedTile: null,
+				selectedWorldCityId: 'garden-borough',
+				activeMapView: 'world'
+			},
+			true
+		],
+		[
+			'world city selection outside the world view stays closed',
+			{ ...open, retailSelectedTile: null, selectedWorldCityId: 'garden-borough' },
+			false
+		],
 		['nothing selected stays closed', { ...open, retailSelectedTile: null }, false],
 		[
 			'unresolved industry tile id stays closed',
@@ -152,7 +168,18 @@ describe('inspector overlay predicate', () => {
 			false
 		]
 	])('%s', (_name, input, expected) => {
-		expect(selectInspectorOverlayOpen(input)).toBe(expected);
+		expect(selectSideDrawerOpen(input)).toBe(expected);
+	});
+	it.each([
+		['stores', true],
+		['staff', true],
+		['money', true],
+		['supply', false],
+		['goals', false]
+	] as const)('management destination %s: %s', (managementDestination, expected) => {
+		expect(selectSideDrawerOpen({ ...open, retailSelectedTile: null, managementDestination })).toBe(
+			expected
+		);
 	});
 });
 

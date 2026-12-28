@@ -90,6 +90,9 @@ export function createRouteKeyboard(options: RouteKeyboardOptions) {
 			});
 			switch (resolution.type) {
 				case 'close-overlay':
+					// Closing a modal re-enables the map keyboard before Phaser's window
+					// listener runs; it skips prevented events, so this press ends here.
+					event.preventDefault();
 					options.closeOverlay(resolution.overlay);
 					break;
 				case 'cancel-placement':

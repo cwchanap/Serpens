@@ -1909,14 +1909,48 @@ async function clickCanvasWorldPoint(page: Page, canvas: Locator, worldX: number
 		throw new Error('Map canvas has no bounding box');
 	}
 
+	// Like a player: when the game frame covers the point, drag the map until it is clear.
+	for (let drags = 0; ; drags += 1) {
+		const point = await canvasClientPoint(canvas, box, worldX, worldY);
+		const clear = await canvas.evaluate(
+			(element, { x, y }) => document.elementFromPoint(x, y) === element,
+			point
+		);
+		if (clear) {
+			await page.mouse.click(point.x, point.y);
+			return;
+		}
+		if (drags === 5) throw new Error(`Map point ${worldX}, ${worldY} stays under the frame`);
+
+		const from = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.4 };
+		const limit = (delta: number, size: number) =>
+			Math.max(-size * 0.25, Math.min(size * 0.25, delta));
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(
+			from.x + limit(from.x - point.x, box.width),
+			from.y + limit(from.y - point.y, box.height),
+			{ steps: 4 }
+		);
+		await page.mouse.up();
+		await settleMapCamera(page);
+	}
+}
+
+async function canvasClientPoint(
+	canvas: Locator,
+	box: { x: number; y: number; width: number; height: number },
+	worldX: number,
+	worldY: number
+): Promise<{ x: number; y: number }> {
 	const viewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
 	const viewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
 	const viewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? box.width);
 	const viewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? box.height);
-	const clientX = box.x + ((worldX - viewX) / viewWidth) * box.width;
-	const clientY = box.y + ((worldY - viewY) / viewHeight) * box.height;
-
-	await page.mouse.click(clientX, clientY);
+	return {
+		x: box.x + ((worldX - viewX) / viewWidth) * box.width,
+		y: box.y + ((worldY - viewY) / viewHeight) * box.height
+	};
 }
 
 // Store activity is only written for accepted changes, so an absent attribute reads as 0 and the
@@ -3404,13 +3438,11 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	await assertSideBySideHitTargets();
 
 	// Narrow-desktop pins with the inspector open and the details expanded.
-	// 800px keeps the guarded inset's side-by-side geometry (276px band, all
-	// three controls clear); 601px — the narrow-desktop floor — falls back to
-	// the base geometry (the band between dock and overlay would be ~95px, an
-	// overflowing sliver): the strip keeps ≥15rem, wraps without horizontal
-	// overflow, and the title start and the inspector's Close keep their hit
-	// targets; the details toggle passes under the overlay until the
-	// inspector closes.
+	// 800px keeps the strip beside the drawer (all three controls clear). At
+	// 601px — the narrow-desktop floor — that band would be too thin, so the
+	// strip keeps 10rem, wraps without horizontal overflow, and its right side
+	// passes under the drawer until the inspector closes; the title start and
+	// the inspector's Close keep their hit targets.
 	for (const [width, height] of [
 		[800, 900],
 		[601, 900]
@@ -3434,6 +3466,9 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	// dispatch must follow the assignment rule and persist in the run.
 	const storeId = (await readActiveScenarioRun(page, 'first-profit')).game.stores[0]!.id;
 	const staffDialog = await openPanel(page, 'staff');
+	// Management drawers push the strip aside like the inspectors do.
+	await assertTitleStartOwned();
+	await expectOwnsHitTarget(objectiveToggle);
 	const storeStaffing = staffDialog.getByRole('region', { name: 'Store staffing' });
 	// Compact staff panel: the per-member roster sits behind the store card's
 	// collapsed details — expand Store #1 like a player would.
@@ -3537,10 +3572,7 @@ test('challenge completes Two-City Supply Run through the scenario logistics pan
 	await expect(panel.getByRole('status')).toContainText(/route created/i);
 	await closePanel(page, 'routes');
 
-	// World-view strip pin (fix round 3): the world map hides the dock, so the
-	// strip's inspector-open guard must use the REAL available width and end
-	// the strip at the route inspector's left edge — the dock-based fallback
-	// put 44px of strip under the overlay at 720px although 292px were clear.
+	// World-view strip pin: the strip must end at the drawer's left edge.
 	// Selecting the route on the world map opens the world logistics route
 	// inspector, and the selection survives the viewport resize, so the
 	// inspector stays open through the pin.
@@ -6526,6 +6558,13 @@ for (const cancellation of ['Escape', 'right-click'] as const) {
 		for (const waypoint of INDUSTRIAL_BUILD_TILES.slice(1, 3)) {
 			await clickCanvasTile(page, canvas, waypoint.x, waypoint.y);
 			await expect(status).toContainText(/select waypoints, then the destination building/i);
+		}
+
+		// Escape that closes a modal over the build must not also reach the canvas.
+		if (cancellation === 'Escape') {
+			await openMenu(page);
+			await page.keyboard.press('Escape');
+			await expect(menuDialog(page)).toHaveCount(0);
 		}
 
 		// Two waypoints make a page + canvas double-pop observable: after two

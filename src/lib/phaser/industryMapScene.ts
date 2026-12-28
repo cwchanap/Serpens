@@ -25,6 +25,7 @@ import {
 	INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT,
 	INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH
 } from '../game/industryFootprint';
+import { FRAME_MARGIN, frameTarget, setFramedCameraBounds } from './mapCameraFrame';
 
 export type IndustryMapEvent =
 	| { type: 'tileSelected'; tileId: string }
@@ -1119,6 +1120,7 @@ export class IndustryMapScene extends Phaser.Scene {
 		const nextZoom = Phaser.Math.Clamp(camera.zoom - deltaY * 0.001, MIN_ZOOM, MAX_ZOOM);
 		this.hasUserAdjustedCamera = true;
 		camera.setZoom(nextZoom);
+		this.updateCameraBounds();
 		this.updateCanvasCameraAttributes();
 	}
 
@@ -1146,10 +1148,14 @@ export class IndustryMapScene extends Phaser.Scene {
 	}
 
 	private setCameraBounds(): void {
+		this.updateCameraBounds();
+		this.fitCameraToViewport();
+	}
+
+	private updateCameraBounds(): void {
 		const width = Math.max(TILE_SIZE, (this.snapshot?.width ?? 0) * TILE_SIZE);
 		const height = Math.max(TILE_SIZE, (this.snapshot?.height ?? 0) * TILE_SIZE);
-		this.cameras.main.setBounds(0, 0, width, height);
-		this.fitCameraToViewport();
+		setFramedCameraBounds(this.cameras.main, width, height);
 	}
 
 	private fitCameraToViewport(): void {
@@ -1174,26 +1180,40 @@ export class IndustryMapScene extends Phaser.Scene {
 		);
 
 		this.cameras.main.setZoom(zoom);
+		this.updateCameraBounds();
 		// Phaser zooms around the viewport center. Frame owned buildings in world
 		// coordinates so the initial zoom does not crop them behind the HUD.
 		const firstOwned = this.snapshot.buildings[0];
-		const halfWidth = viewportWidth / (2 * zoom);
-		const halfHeight = viewportHeight / (2 * zoom);
-		const centerX = Phaser.Math.Clamp(
-			firstOwned
-				? (firstOwned.x + getBuildingFootprintWidth(firstOwned) / 2) * TILE_SIZE
-				: halfWidth,
-			halfWidth,
-			Math.max(halfWidth, worldWidth - halfWidth)
+		const viewWidth = viewportWidth / zoom;
+		const viewHeight = viewportHeight / zoom;
+		const viewX = frameTarget({
+			target: firstOwned
+				? {
+						start: firstOwned.x * TILE_SIZE,
+						size: getBuildingFootprintWidth(firstOwned) * TILE_SIZE
+					}
+				: null,
+			viewSize: viewWidth,
+			worldSize: worldWidth,
+			marginStart: FRAME_MARGIN.left / zoom,
+			marginEnd: FRAME_MARGIN.right / zoom
+		});
+		const viewY = frameTarget({
+			target: firstOwned
+				? {
+						start: firstOwned.y * TILE_SIZE,
+						size: getBuildingFootprintHeight(firstOwned) * TILE_SIZE
+					}
+				: null,
+			viewSize: viewHeight,
+			worldSize: worldHeight,
+			marginStart: FRAME_MARGIN.top / zoom,
+			marginEnd: FRAME_MARGIN.bottom / zoom
+		});
+		this.cameras.main.setScroll(
+			viewX + (viewWidth - viewportWidth) / 2,
+			viewY + (viewHeight - viewportHeight) / 2
 		);
-		const centerY = Phaser.Math.Clamp(
-			firstOwned
-				? (firstOwned.y + getBuildingFootprintHeight(firstOwned) / 2) * TILE_SIZE
-				: halfHeight,
-			halfHeight,
-			Math.max(halfHeight, worldHeight - halfHeight)
-		);
-		this.cameras.main.setScroll(centerX - viewportWidth / 2, centerY - viewportHeight / 2);
 		this.updateCanvasCameraAttributes();
 	}
 
@@ -1282,8 +1302,9 @@ export class IndustryMapScene extends Phaser.Scene {
 		const worldView = this.cameras.main.worldView;
 		const viewWidth = Math.max(1, worldView.width || this.scale.width / zoom);
 		const viewHeight = Math.max(1, worldView.height || this.scale.height / zoom);
-		const viewX = Phaser.Math.Clamp(worldView.x || 0, 0, Math.max(0, worldWidth - viewWidth));
-		const viewY = Phaser.Math.Clamp(worldView.y || 0, 0, Math.max(0, worldHeight - viewHeight));
+		// Negative when the view is scrolled past the map's left or top edge.
+		const viewX = worldView.x || 0;
+		const viewY = worldView.y || 0;
 
 		// Throttle: skip DOM writes when nothing changed since last frame.
 		const cameraKey = `${zoom.toFixed(4)}|${this.cameras.main.scrollX.toFixed(4)}|${this.cameras.main.scrollY.toFixed(4)}|${worldWidth.toFixed(4)}|${worldHeight.toFixed(4)}|${viewX.toFixed(4)}|${viewY.toFixed(4)}|${viewWidth.toFixed(4)}|${viewHeight.toFixed(4)}`;

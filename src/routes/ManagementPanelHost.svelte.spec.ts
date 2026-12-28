@@ -1,4 +1,5 @@
 import '$lib/styles/tokens.css';
+import '$lib/styles/frames.css';
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -320,6 +321,45 @@ describe('ManagementPanelHost', () => {
 		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(7);
 		await page.getByRole('button', { name: '30d', exact: true }).click();
 		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(20);
+	});
+
+	it.each([
+		'stores',
+		'rules',
+		'staff',
+		'chains',
+		'routes',
+		'advisor',
+		'daily',
+		'reports',
+		'finance',
+		'events',
+		'goals'
+	] as const)('puts the %s headings on paper, not on the wood shell', async (openAt) => {
+		render(ManagementPanelHost, hostProps({ openAt }));
+		const body = await vi.waitFor(() => {
+			const node = document.querySelector(
+				'[data-shell] > [class$="-body"], [data-shell] > [class*="-body "]'
+			);
+			expect(node).not.toBeNull();
+			return node!;
+		});
+		const onWood = Array.from(body.querySelectorAll('h2, h3, h4, label, p'))
+			.filter((node) => !node.closest('.paper'))
+			.map((node) => node.textContent);
+		expect(onWood).toEqual([]);
+	});
+
+	it.each([
+		['finance', 'Finance'],
+		['staff', 'Staff']
+	] as const)('lays the %s panel out for the drawer, not the window', async (openAt, name) => {
+		await page.viewport(1024, 800);
+		render(ManagementPanelHost, hostProps({ openAt }));
+		const panel = page.getByRole('region', { name, exact: true });
+		await expect.element(panel).toBeInTheDocument();
+		// The drawer is about 614px wide here, below both panels' breakpoints.
+		expect(getComputedStyle(panel.element()).gridTemplateColumns.split(' ')).toHaveLength(1);
 	});
 
 	it('keeps the report window within the host lifetime', async () => {
