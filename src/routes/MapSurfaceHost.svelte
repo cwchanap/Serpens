@@ -28,6 +28,8 @@
 		activity: MapActivityBatch;
 		isMapPaused: boolean;
 		railKeyboardEnabled: boolean;
+		/** Measured height of the visible guidance card, 0 when none shows. */
+		guidanceHeight?: number;
 		disabledReason: string | null;
 		onCancelRailBuild: () => void;
 	}
@@ -43,6 +45,7 @@
 		activity,
 		isMapPaused,
 		railKeyboardEnabled,
+		guidanceHeight = 0,
 		disabledReason,
 		onCancelRailBuild
 	}: Props = $props();
@@ -107,6 +110,7 @@
 				active={session.activeMapView === 'retail'}
 				paused={isMapPaused}
 				keyboardEnabled={railKeyboardEnabled}
+				{guidanceHeight}
 				{i18n}
 			/>
 		</div>
@@ -124,6 +128,7 @@
 				active={session.activeMapView === 'industry'}
 				paused={isMapPaused}
 				keyboardEnabled={railKeyboardEnabled}
+				{guidanceHeight}
 				{i18n}
 			/>
 		</div>

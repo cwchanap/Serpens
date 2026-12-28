@@ -430,11 +430,14 @@
 			);
 		}
 	}
-	@media (max-width: 600px) {
+	/* Up to 1140px the time controls sit in a row above the bar, which can
+	   reach under the list. */
+	@media (max-width: 1140px) {
 		.world-node-list {
 			bottom: var(--frame-float-bottom);
 		}
-
+	}
+	@media (max-width: 600px) {
 		/* The page's phone map surface already starts below the strip. Without
 		   guidance it ends at the bar, so the list keeps the time cluster's
 		   extra clearance; with guidance the surface already ends at the card. */

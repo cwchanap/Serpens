@@ -25,7 +25,12 @@ import {
 	INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT,
 	INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH
 } from '../game/industryFootprint';
-import { FRAME_MARGIN, frameTarget, setFramedCameraBounds } from './mapCameraFrame';
+import {
+	FRAME_MARGIN,
+	frameTarget,
+	setFramedCameraBounds,
+	type FrameMargin
+} from './mapCameraFrame';
 
 export type IndustryMapEvent =
 	| { type: 'tileSelected'; tileId: string }
@@ -179,6 +184,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	private dragStartPoint: { x: number; y: number } | null = null;
 	private lastDragPoint: { x: number; y: number } | null = null;
 	private hasUserAdjustedCamera = false;
+	private frameMargin: FrameMargin = FRAME_MARGIN;
 	// Valid-anchor set the camera last auto-panned for, so a resource preview
 	// pans at most once per armed placement instead of on every snapshot.
 	private lastPlacementPanKey: string | null = null;
@@ -254,6 +260,15 @@ export class IndustryMapScene extends Phaser.Scene {
 	updateSnapshot(snapshot: IndustryMapSnapshot): void {
 		this.snapshot = snapshot;
 		this.renderSnapshot();
+	}
+
+	/** Sets how much of each canvas edge the frame covers. Keeps the player's own pan and zoom. */
+	setFrameMargin(margin: FrameMargin): void {
+		this.frameMargin = margin;
+		// Before create() there is no camera yet; the first render applies the margin.
+		if (this.mapGraphics) {
+			this.setCameraBounds();
+		}
 	}
 
 	setReducedMotion(reduced: boolean): void {
@@ -1160,7 +1175,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	private updateCameraBounds(): void {
 		const width = Math.max(TILE_SIZE, (this.snapshot?.width ?? 0) * TILE_SIZE);
 		const height = Math.max(TILE_SIZE, (this.snapshot?.height ?? 0) * TILE_SIZE);
-		setFramedCameraBounds(this.cameras.main, width, height);
+		setFramedCameraBounds(this.cameras.main, width, height, this.frameMargin);
 	}
 
 	private fitCameraToViewport(): void {
@@ -1200,8 +1215,8 @@ export class IndustryMapScene extends Phaser.Scene {
 				: null,
 			viewSize: viewWidth,
 			worldSize: worldWidth,
-			marginStart: FRAME_MARGIN.left / zoom,
-			marginEnd: FRAME_MARGIN.right / zoom
+			marginStart: this.frameMargin.left / zoom,
+			marginEnd: this.frameMargin.right / zoom
 		});
 		const viewY = frameTarget({
 			target: firstOwned
@@ -1212,8 +1227,8 @@ export class IndustryMapScene extends Phaser.Scene {
 				: null,
 			viewSize: viewHeight,
 			worldSize: worldHeight,
-			marginStart: FRAME_MARGIN.top / zoom,
-			marginEnd: FRAME_MARGIN.bottom / zoom
+			marginStart: this.frameMargin.top / zoom,
+			marginEnd: this.frameMargin.bottom / zoom
 		});
 		this.cameras.main.setScroll(
 			viewX + (viewWidth - viewportWidth) / 2,

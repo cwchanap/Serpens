@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FRAME_MARGIN, frameTarget, setFramedCameraBounds } from './mapCameraFrame';
+import { FRAME_MARGIN, frameTarget, getFrameMargin, setFramedCameraBounds } from './mapCameraFrame';
 
 describe('setFramedCameraBounds', () => {
 	it.each([0.6, 1.5, 2.2])('lets each map edge clear the frame at zoom %s', (zoom) => {
@@ -10,6 +10,19 @@ describe('setFramedCameraBounds', () => {
 		expect(-y * zoom).toBeCloseTo(FRAME_MARGIN.top);
 		expect((x + width - 1792) * zoom).toBeCloseTo(FRAME_MARGIN.right);
 		expect((y + height - 1536) * zoom).toBeCloseTo(FRAME_MARGIN.bottom);
+	});
+});
+
+describe('getFrameMargin', () => {
+	it.each([
+		['desktop', 1440, 0, 104, 176],
+		['desktop with guidance', 1440, 130, 104, 306],
+		['narrow desktop', 1140, 0, 104, 194],
+		['narrow desktop with guidance', 601, 130, 104, 324],
+		['phone', 600, 0, 0, 62],
+		['phone with guidance', 320, 130, 0, 0]
+	])('covers the right top and bottom on %s', (_, width, guidance, top, bottom) => {
+		expect(getFrameMargin(width, guidance)).toMatchObject({ top, bottom });
 	});
 });
 

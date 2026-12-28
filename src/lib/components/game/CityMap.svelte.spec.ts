@@ -18,6 +18,7 @@ const mockResume = vi.fn();
 const mockResetFrameClock = vi.fn();
 const mockShowMapActivity = vi.fn();
 const mockSetReducedMotion = vi.fn();
+const mockSetFrameMargin = vi.fn();
 const mockCanvas = { dataset: {} as Record<string, string> };
 const MockGame = vi.fn().mockImplementation(function () {
 	if (shouldFail) throw new Error('Phaser unavailable');
@@ -51,6 +52,7 @@ vi.mock('$lib/phaser/cityMapScene', () => {
 				updateSnapshot: mockUpdateSnapshot,
 				showMapActivity: mockShowMapActivity,
 				setReducedMotion: mockSetReducedMotion,
+				setFrameMargin: mockSetFrameMargin,
 				resetFrameClock: mockResetFrameClock
 			};
 		})
@@ -92,6 +94,20 @@ describe('CityMap', () => {
 		container.style.height = '720px';
 		await expect.poll(() => mockSetParentSize.mock.lastCall).toEqual([1100, 720]);
 		expect(mockPause).toHaveBeenCalled();
+	});
+
+	it('tells the scene how much of the canvas the frame and guidance card cover', async () => {
+		const props = { snapshot: stubSnapshot, onTileSelected: vi.fn(), i18n };
+		const { rerender } = await render(CityMap, { ...props, guidanceHeight: 130 });
+		const container = document.querySelector<HTMLDivElement>('.map-canvas')!;
+		container.style.width = '1200px';
+		await expect.poll(() => mockSetFrameMargin.mock.lastCall?.[0].bottom).toBe(306);
+		await rerender({ ...props, guidanceHeight: 0 });
+		await expect.poll(() => mockSetFrameMargin.mock.lastCall?.[0].bottom).toBe(176);
+		container.style.width = '390px';
+		await expect
+			.poll(() => mockSetFrameMargin.mock.lastCall?.[0])
+			.toEqual({ top: 0, right: 10, bottom: 62, left: 80 });
 	});
 
 	it('drops the 520px floor inside the phone inset and keeps it on desktop', async () => {
