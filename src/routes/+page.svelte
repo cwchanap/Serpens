@@ -1135,10 +1135,6 @@
 		left: 0;
 	}
 
-	.map-layout.opening-guidance-visible .map-surface-area {
-		bottom: min(calc(var(--frame-float-bottom) + var(--og-card-h, 0px)), calc(100% - 32.5rem));
-	}
-
 	.menu-sheet {
 		display: grid;
 		gap: 0.7rem;
@@ -1186,11 +1182,9 @@
 	   --frame-float-bottom lifts the whole card clear of both bottom-edge frame
 	   clusters — the centered bottom bar and the right-hand time controls —
 	   with the token's built-in gutter, so no fixed chrome covers the card's
-	   copy or action row at any window width. The position/z-index 5 matters
-	   only when the 520px canvas cap binds on short windows, where the card
-	   stacks over the canvas like it already does on short phones — above map
-	   content and the world node list (3) / inspector (4), under the tile
-	   inspector (10), dock (25), and top chrome (29/30). */
+	   copy or action row at any window width. The position/z-index 5 keeps the
+	   card clickable above the edge-to-edge map, under the inspector, dock and
+	   top chrome. */
 	.opening-guidance {
 		position: relative;
 		z-index: 5;
@@ -1198,13 +1192,26 @@
 	}
 
 	@media (max-width: 600px) {
-		/* Mobile mirror of the desktop band: the card uses the compact
-		   --frame-float-bottom clearance (above the bottom-bar dock and the time
-		   cluster), the space is measured from the card, and the cap keeps the
-		   renderer's 520px minimum canvas height (below ~800px the cap binds and
-		   the card out-stacks the canvas per .opening-guidance's z-index). */
+		/* Phones inset the map between the strip and the bar. While guidance is
+		   visible, the bottom inset grows to the card's top edge; the phone
+		   renderers drop the desktop 520px floor so the canvas fits that band. */
+		.map-surface-area {
+			top: var(--frame-edge-top);
+			bottom: var(--frame-edge-bottom);
+		}
+
 		.map-layout.opening-guidance-visible .map-surface-area {
-			bottom: min(calc(var(--frame-float-bottom) + var(--og-card-h, 0px)), calc(100dvh - 32.5rem));
+			bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px));
+		}
+
+		/* Keep a 7rem map band in the cramped phone state; the expanded
+		   challenge strip scrolls instead of consuming the world city list's
+		   last usable height. */
+		.map-layout.opening-guidance-visible .scenario-progress {
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) -
+					0.5rem - 7rem
+			);
 		}
 
 		.opening-guidance {

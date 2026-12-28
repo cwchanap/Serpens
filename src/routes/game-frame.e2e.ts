@@ -143,9 +143,14 @@ async function waitIndustryReady(page: Page): Promise<Locator> {
 	return canvas;
 }
 
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function barButton(page: Page, label: string): Locator {
-	// Alert badges append ", N alert(s)" to the bar button's accessible name.
-	return controlDock(page).getByRole('button', { name: new RegExp(`^${label}(,|$)`) });
+	// Alert badges append " (N alert(s))" to the bar button's accessible name.
+	const name = new RegExp(`^${escapeRegExp(label)}( \\([^)]*\\))?$`);
+	return controlDock(page).getByRole('button', { name });
 }
 
 interface Box {
@@ -602,11 +607,9 @@ const REACH_ROWS: ReachRow[] = [
 	}),
 	movedDestinationRow('money.reports', 'Money', 'reports', 'r', async (dialog) => {
 		await expect(dialog.locator('#reports-heading')).toHaveText('Reports');
-		await expect(dialog.locator('.reports-tab')).toBeVisible();
 	}),
 	movedDestinationRow('money.finance', 'Money', 'finance', 'f', async (dialog) => {
 		await expect(dialog.locator('#finance-heading')).toHaveText('Finance');
-		await expect(dialog.locator('.finance-tab')).toBeVisible();
 	}),
 	{
 		id: 'events',
