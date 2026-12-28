@@ -203,6 +203,25 @@ describe('StoresList supply city', () => {
 		await expect.element(supplySelect('Harbor City')).toHaveFocus();
 	});
 
+	it('answers a supply handoff once, so a new day leaves the focus alone', async () => {
+		expect.assertions(3);
+		const onSupplyFocused = vi.fn();
+		const { props, rerender } = renderList(base, {
+			focusedSupplyCityId: 'harbor-city',
+			onSupplyFocused
+		});
+		await expect.element(supplySelect('Harbor City')).toHaveFocus();
+		expect(onSupplyFocused).toHaveBeenCalledTimes(1);
+
+		// The owner drops the request; the player moves on and the day changes.
+		await rerender({ ...props, focusedSupplyCityId: null });
+		const row = page.getByTestId('stores-list').getByRole('button').first();
+		(row.element() as HTMLElement).focus();
+		await rerender({ ...props, focusedSupplyCityId: null, game: { ...base, day: base.day + 1 } });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await expect.element(row).toHaveFocus();
+	});
+
 	it('focuses nothing for a city that is not open', async () => {
 		expect.assertions(1);
 		renderList(base, { focusedSupplyCityId: 'campus-junction' });

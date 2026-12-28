@@ -248,6 +248,7 @@
 				store={retail.selectedStore}
 				product={retail.openProduct}
 				latestReport={retail.latestReport}
+				takeFocus={retail.shelfTakesFocus}
 				onClose={retail.closeShelf}
 				onUpdate={retail.changeStoreProduct}
 				onUpdateBrand={retail.changeStoreProductBrand}
@@ -280,7 +281,7 @@
 					store={retail.selectedStore}
 					latestReport={retail.latestReport}
 					openProductId={retail.openProduct?.productId ?? null}
-					onOpenProduct={retail.openShelf}
+					onOpenProduct={(productId) => retail.openShelf(productId)}
 					{onSelectStore}
 					{onManageStaff}
 					onUpgradeStore={retail.upgradeStore}

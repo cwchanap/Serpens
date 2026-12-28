@@ -153,17 +153,21 @@ it('opens the shelf only for products the selected store sells', () => {
 	expect(ui.openProduct).toBeNull();
 });
 
-it('lets an alert open the shelf before its store is selected', () => {
+it('never opens a shelf by itself when an upgrade unlocks the product', () => {
 	const mounted = mountRetail();
 	const { ui, holder } = mounted;
-	const { tileId } = holder.game!.stores[0]!;
-	holder.selectedTileId = null;
+	const store = holder.game!.stores[0]!;
 
-	ui.openShelf('bottled-water');
+	// The store arrows ask for the product that was open in the other store.
+	ui.openShelf('soft-drinks');
 	expect(ui.openProduct).toBeNull();
 
-	holder.selectedTileId = tileId;
-	expect(ui.openProduct?.productId).toBe('bottled-water');
+	const unlocked = { ...store.products[0]!, productId: 'soft-drinks' as const };
+	holder.game = {
+		...holder.game!,
+		stores: [{ ...store, products: [...store.products, unlocked] }]
+	};
+	expect(ui.openProduct).toBeNull();
 });
 
 it('applies price patches first, then inventory defaults from the current product', async () => {

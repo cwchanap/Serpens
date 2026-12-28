@@ -23,6 +23,8 @@
 		latestReports: DailyStoreReport[];
 		/** City whose supply choice takes focus after a supply handoff. */
 		focusedSupplyCityId?: string | null;
+		/** The handoff is answered; keeping it would take the focus back on every new day. */
+		onSupplyFocused?: () => void;
 		onOpenStore: (storeId: string, productId: ProductId | null) => void;
 		onBuildStore: () => void;
 		onSetSupplySource: (retailCityId: string, supplyCityId: string | null) => void;
@@ -39,6 +41,7 @@
 		game,
 		latestReports,
 		focusedSupplyCityId = null,
+		onSupplyFocused,
 		onOpenStore,
 		onBuildStore,
 		onSetSupplySource,
@@ -105,6 +108,7 @@
 			const select = document.getElementById(view.selectId);
 			select?.scrollIntoView({ block: 'nearest' });
 			select?.focus();
+			onSupplyFocused?.();
 		});
 		return () => {
 			cancelled = true;

@@ -635,13 +635,11 @@ export const en = {
 		location: '{neighborhood} ({x}, {y})'
 	},
 	storesList: {
-		title: 'Stores',
 		open: '{storeName}, level {level}',
 		build: 'Open a new store',
 		missingProduct: '{storeName}: {product}, {status}',
 		missingStaff: '{storeName}: staff missing',
-		nothingMissing: 'Nothing missing',
-		supplyLabel: 'Supply'
+		nothingMissing: 'Nothing missing'
 	},
 	retailSupplySources: {
 		controlLabel: 'Local supply source for {cityName}',

@@ -270,10 +270,10 @@ describe('MapInspectorHost', () => {
 		mounted.rerender();
 
 		await page.getByRole('button', { name: /^upgrade/i }).click();
-		await page.getByRole('button', { name: /review soft drinks stock & supply/i }).click();
 		const upgraded = upgradeStore(game, store.id);
 		await mounted.rerender({ game: upgraded });
 		mounted.holder.game = upgraded;
+		await page.getByRole('button', { name: /review soft drinks stock & supply/i }).click();
 
 		await expect
 			.element(page.getByTestId('product-shelf'))

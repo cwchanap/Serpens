@@ -627,13 +627,11 @@ export const zhHant = {
 		location: '{neighborhood} ({x}, {y})'
 	},
 	storesList: {
-		title: '店鋪',
 		open: '{storeName}，等級 {level}',
 		build: '開設新店鋪',
 		missingProduct: '{storeName}：{product}，{status}',
 		missingStaff: '{storeName}：缺少員工',
-		nothingMissing: '沒有缺少任何東西',
-		supplyLabel: '供貨'
+		nothingMissing: '沒有缺少任何東西'
 	},
 	retailSupplySources: {
 		controlLabel: '{cityName}的本地供應來源',
