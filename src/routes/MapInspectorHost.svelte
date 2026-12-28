@@ -144,7 +144,7 @@
 			if (retail.focus.isOpen && retail.selectedStore) {
 				return {
 					kind: 'retail-store-detail',
-					key: `store-detail:${retail.selectedStore.id}:${retail.focus.focusedProductId ?? ''}`,
+					key: `store-detail:${retail.selectedStore.id}:${retail.focus.focusedProductId ?? ''}:${retail.focus.openRevision}`,
 					title: storeDetailTitle,
 					closeLabel: i18n.t('storeDetail.closeLabel')
 				};

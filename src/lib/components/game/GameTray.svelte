@@ -12,6 +12,7 @@
 		tabsLabel?: string;
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
+		scrollResetKey?: string;
 		children: Snippet;
 	}
 
@@ -24,10 +25,19 @@
 		tabsLabel,
 		onSelectTab = () => {},
 		variant = 'normal',
+		scrollResetKey,
 		children
 	}: Props = $props();
 
 	const titleId = $props.id();
+	let body = $state<HTMLDivElement | undefined>();
+
+	$effect(() => {
+		void scrollResetKey;
+		if (!body) return;
+		body.scrollTop = 0;
+		body.scrollLeft = 0;
+	});
 </script>
 
 <div
@@ -50,7 +60,7 @@
 	{#if tabs.length > 1}
 		<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
 	{/if}
-	<div class="game-tray-body">
+	<div class="game-tray-body" bind:this={body}>
 		{@render children()}
 	</div>
 </div>

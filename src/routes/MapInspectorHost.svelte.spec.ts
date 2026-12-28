@@ -587,6 +587,27 @@ describe('MapInspectorHost', () => {
 		expect(mounted.commands.unassignStaff).toHaveBeenCalledWith('staff-1');
 	});
 
+	it('restores Stock and refocuses the product when the same alert opens again', async () => {
+		const mounted = mountInspector();
+		const store = mounted.holder.game!.stores[0]!;
+		mounted.session.acceptReadOnlySelection('retail', store.tileId);
+		mounted.retail.openDirect('bottled-water');
+		const detail = page.getByRole('dialog', { name: /Store #\d/i });
+		await expect.element(detail).toBeVisible();
+		const productRow = page.getByTestId('store-product-row-bottled-water');
+		await expect.poll(() => document.activeElement).toBe(productRow.element());
+
+		const staffTab = page.getByRole('tab', { name: 'Staff' });
+		await staffTab.click();
+		await expect.element(staffTab).toHaveAttribute('aria-selected', 'true');
+
+		mounted.retail.openDirect('bottled-water');
+		await expect
+			.element(page.getByRole('tab', { name: /stock/i }))
+			.toHaveAttribute('aria-selected', 'true');
+		await expect.poll(() => document.activeElement).toBe(productRow.element());
+	});
+
 	it('hides the store-detail modal when the selection vanishes without resetting focus', async () => {
 		const mounted = mountInspector();
 		const store = mounted.holder.game!.stores[0]!;

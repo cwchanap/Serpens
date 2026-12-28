@@ -17,6 +17,7 @@ import type { ProductId } from '$lib/game/types';
 export function createStoreDetailFocus(hasSelectedStore: () => boolean) {
 	let isOpen = $state(false);
 	let focusedProductId = $state<ProductId | null>(null);
+	let openRevision = $state(0);
 
 	return {
 		get isOpen() {
@@ -25,6 +26,9 @@ export function createStoreDetailFocus(hasSelectedStore: () => boolean) {
 		get focusedProductId() {
 			return focusedProductId;
 		},
+		get openRevision() {
+			return openRevision;
+		},
 		/**
 		 * Brief contract, verbatim: `openStoreDetail(productId = null)` — same
 		 * guard, same writes, same order (focus first, then open).
@@ -32,11 +36,13 @@ export function createStoreDetailFocus(hasSelectedStore: () => boolean) {
 		open(productId: ProductId | null = null): void {
 			if (!hasSelectedStore()) return;
 			focusedProductId = productId;
+			openRevision += 1;
 			isOpen = true;
 		},
 		/** Stock-alert deep-link: opens focused without a pre-selected store. */
 		openDirect(productId: ProductId | null): void {
 			focusedProductId = productId;
+			openRevision += 1;
 			isOpen = true;
 		},
 		/** Shared close semantics: closing the detail always clears focus. */

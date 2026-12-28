@@ -521,6 +521,7 @@
 			tabsLabel={title}
 			onSelectTab={selectTab}
 			{variant}
+			scrollResetKey={`${destination}:${tab}`}
 		>
 			{@render panelBody()}
 		</GameDrawer>
@@ -534,11 +535,18 @@
 			tabsLabel={title}
 			onSelectTab={selectTab}
 			{variant}
+			scrollResetKey={`${destination}:${tab}`}
 		>
 			{@render panelBody()}
 		</GameTray>
 	{:else}
-		<GameModal {title} {closeLabel} onClose={() => ui.close()} {variant}>
+		<GameModal
+			{title}
+			{closeLabel}
+			onClose={() => ui.close()}
+			{variant}
+			scrollResetKey={`${destination}:${tab}`}
+		>
 			{@render panelBody()}
 		</GameModal>
 	{/if}

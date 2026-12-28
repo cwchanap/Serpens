@@ -12,6 +12,7 @@
 		tabsLabel?: string;
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
+		scrollResetKey?: string;
 		children: Snippet;
 	}
 
@@ -24,10 +25,19 @@
 		tabsLabel,
 		onSelectTab = () => {},
 		variant = 'normal',
+		scrollResetKey,
 		children
 	}: Props = $props();
 
 	const titleId = $props.id();
+	let body = $state<HTMLDivElement | undefined>();
+
+	$effect(() => {
+		void scrollResetKey;
+		if (!body) return;
+		body.scrollTop = 0;
+		body.scrollLeft = 0;
+	});
 </script>
 
 <div
@@ -50,7 +60,7 @@
 	{#if tabs.length > 1}
 		<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
 	{/if}
-	<div class="game-drawer-body">
+	<div class="game-drawer-body" bind:this={body}>
 		{@render children()}
 	</div>
 </div>
@@ -143,10 +153,13 @@
 			right: 0;
 			/* Rise above the bar and time cluster so the frame controls stay
 			   reachable, leaving the top of the map visible below the strip. */
-			bottom: var(--frame-float-bottom);
+			bottom: calc(var(--frame-float-bottom) + var(--placement-status-clearance, 0px));
 			width: auto;
 			max-width: none;
-			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 4rem);
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) -
+					var(--placement-status-clearance, 0px) - 4rem
+			);
 			padding-top: 1.35rem;
 			border-radius: 22px 22px 0 0;
 		}

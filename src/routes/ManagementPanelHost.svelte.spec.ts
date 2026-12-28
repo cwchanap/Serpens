@@ -919,6 +919,46 @@ describe('ManagementPanelHost', () => {
 		expect(buildLogisticsPanelView).toHaveBeenCalled();
 	});
 
+	it('resets tray scroll when the supply tab changes', async () => {
+		await page.viewport(1280, 720);
+		render(ManagementPanelHost, hostProps({ openAt: 'advisor' }));
+		const body = await vi.waitFor(() => {
+			const element = document.querySelector<HTMLElement>('.game-tray-body');
+			expect(element).not.toBeNull();
+			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
+			return element!;
+		});
+		body.scrollTop = body.scrollHeight;
+		expect(body.scrollTop).toBeGreaterThan(0);
+
+		await page.getByRole('button', { name: 'Chains', exact: true }).click();
+		expect(body.scrollTop).toBe(0);
+	});
+
+	it('resets drawer scroll when the destination changes', async () => {
+		await page.viewport(1280, 720);
+		const base = compositionGame();
+		const staff = Array.from({ length: 12 }, (_, index) => ({
+			...base.staff[0]!,
+			id: `host-staff-${index}`,
+			name: `Host Staff ${index}`
+		}));
+		const props = hostProps({ openAt: 'staff', game: { ...base, staff } });
+		render(ManagementPanelHost, props);
+		const body = await vi.waitFor(() => {
+			const element = document.querySelector<HTMLElement>('.game-drawer-body');
+			expect(element).not.toBeNull();
+			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
+			return element!;
+		});
+		body.scrollTop = body.scrollHeight;
+		expect(body.scrollTop).toBeGreaterThan(0);
+
+		props.ui.openDestination('money', 'finance');
+		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		expect(body.scrollTop).toBe(0);
+	});
+
 	it('renders every moved destination in the wide shell variant', async () => {
 		for (const openAt of [
 			'goals',
