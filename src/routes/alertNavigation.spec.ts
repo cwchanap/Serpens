@@ -116,7 +116,7 @@ describe('alert navigation', () => {
 		).toEqual({
 			kind: 'destination',
 			destination: 'money',
-			tab: 'finance',
+			tab: 'ledger',
 			focusedFinanceLoanId: 'loan-7'
 		});
 		expect(
@@ -134,7 +134,7 @@ describe('alert navigation', () => {
 		expect(resolveAlertNavigation({ id: 'covenantRisk', kind: 'covenantRisk' })).toEqual({
 			kind: 'destination',
 			destination: 'money',
-			tab: 'finance',
+			tab: 'ledger',
 			focusedFinanceLoanId: null
 		});
 	});

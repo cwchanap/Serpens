@@ -44,10 +44,10 @@ const expectedTable: Array<{
 	{
 		id: 'money',
 		shell: 'drawer',
-		tabs: ['daily', 'reports', 'finance'],
+		tabs: ['ledger', 'details'],
 		shortcuts: [
-			{ key: 'r', tab: 'reports' },
-			{ key: 'f', tab: 'finance' }
+			{ key: 'r', tab: 'details' },
+			{ key: 'f', tab: 'ledger' }
 		]
 	},
 	{ id: 'goals', shell: 'modal', tabs: [], shortcuts: [{ key: 'o', tab: null }] },
@@ -77,7 +77,7 @@ describe('navigation model', () => {
 		expect(getDefaultGameTab('stores')).toBe('stores');
 		expect(getDefaultGameTab('staff')).toBe('staff');
 		expect(getDefaultGameTab('supply')).toBe('chains');
-		expect(getDefaultGameTab('money')).toBe('daily');
+		expect(getDefaultGameTab('money')).toBe('ledger');
 		expect(getDefaultGameTab('goals')).toBeNull();
 		expect(getDefaultGameTab('events')).toBeNull();
 		expect(getDefaultGameTab('menu')).toBeNull();
@@ -92,8 +92,8 @@ describe('navigation model', () => {
 			h: { destination: 'staff', tab: 'staff' },
 			g: { destination: 'supply', tab: 'chains' },
 			l: { destination: 'supply', tab: 'routes' },
-			r: { destination: 'money', tab: 'reports' },
-			f: { destination: 'money', tab: 'finance' },
+			r: { destination: 'money', tab: 'details' },
+			f: { destination: 'money', tab: 'ledger' },
 			o: { destination: 'goals', tab: null },
 			c: { destination: 'events', tab: null },
 			escape: { destination: 'menu', tab: null }
@@ -129,11 +129,11 @@ describe('navigation model', () => {
 		});
 		expect(resolveDestinationShortcut('r', context)).toEqual({
 			destination: 'money',
-			tab: 'reports'
+			tab: 'details'
 		});
 		expect(resolveDestinationShortcut('f', context)).toEqual({
 			destination: 'money',
-			tab: 'finance'
+			tab: 'ledger'
 		});
 		expect(resolveDestinationShortcut('o', context)).toEqual({
 			destination: 'goals',
@@ -150,19 +150,19 @@ describe('navigation model', () => {
 		expect(resolveDestinationShortcut('x', context)).toBeNull();
 	});
 
-	it('opens daily with O before founding and in a challenge', () => {
+	it('opens the daily result with O before founding and in a challenge', () => {
 		expect.assertions(4);
 		expect(resolveDestinationShortcut('o', { hasGame: false, mode: 'sandbox' })).toEqual({
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 		expect(resolveDestinationShortcut('o', { hasGame: true, mode: 'scenario' })).toEqual({
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 		expect(resolveDestinationShortcut('o', { hasGame: false, mode: 'scenario' })).toEqual({
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 		expect(resolveDestinationEntry('goals', { hasGame: true, mode: 'sandbox' })).toEqual({
 			destination: 'goals',

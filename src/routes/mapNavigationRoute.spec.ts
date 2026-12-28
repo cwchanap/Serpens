@@ -182,7 +182,7 @@ describe('map-specific alert destinations', () => {
 		).toEqual({
 			kind: 'destination',
 			destination: 'money',
-			tab: 'finance',
+			tab: 'ledger',
 			focusedFinanceLoanId: 'loan1'
 		});
 	});
@@ -214,7 +214,7 @@ describe('map-specific alert destinations', () => {
 		).toEqual({
 			kind: 'destination',
 			destination: 'money',
-			tab: 'finance',
+			tab: 'ledger',
 			focusedFinanceLoanId: null
 		});
 		expect(

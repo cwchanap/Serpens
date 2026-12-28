@@ -32,7 +32,7 @@ describe('CashRecoveryGuidance card', () => {
 			.toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Restock empty shelves' })).toBeVisible();
 		await expect
-			.element(page.getByRole('button', { name: 'Borrow or refinance in Finance' }))
+			.element(page.getByRole('button', { name: 'Borrow or refinance in Money' }))
 			.toBeVisible();
 		await expect
 			.element(page.getByRole('button', { name: 'Release 2 idle staff members' }))

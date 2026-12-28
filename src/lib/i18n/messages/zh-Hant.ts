@@ -367,13 +367,9 @@ export const zhHant = {
 		restoreCity: '{rule}：使用城市規則'
 	},
 	reportsPanel: {
-		dayRange: '第 {start}–{end} 日',
 		perDay: '/日',
-		shortDays: '{days}日',
 		byStore: '按店鋪',
 		byProduct: '按商品',
-		chart: { title: '營收與成本', cost: '成本', window: '報表期間' },
-		title: '報表',
 		modifierImpacts: {
 			title: '最近一天的修正效果影響',
 			source: '來源: {source}',
@@ -459,10 +455,8 @@ export const zhHant = {
 		inventory: {
 			productionCloseTitle: '生產結束時庫存（零售補貨前）',
 			reportDay: '報表日 {day}',
-			productionCloseUnavailable: '生產結束時的城市庫存無法使用。',
 			productionCloseEmpty: '沒有生產結束時的城市庫存記錄。',
 			currentTitle: '目前城市庫存（最近一次補貨後）',
-			currentUnavailable: '目前城市庫存無法使用。',
 			currentEmpty: '沒有目前城市庫存記錄。',
 			citySummary: '{cityName}：已使用 {used} / {capacity} 城市庫存。',
 			cityOverflow: '城市庫存溢出：{units} 單位（{cost}）。'
@@ -501,8 +495,7 @@ export const zhHant = {
 			destinationFull: '目的地已滿',
 			recoveriesTitle: '修正效果回復'
 		},
-		dailyWarnings: '每日警告',
-		empty: '尚未有報表。推進第一天後會產生結果。'
+		dailyWarnings: '每日警告'
 	},
 	scorecard: {
 		title: '評分卡',
@@ -971,14 +964,14 @@ export const zhHant = {
 			build: '切換建設選單',
 			cameraPan: '平移鏡頭',
 			mapViews: '零售 / 工業 / 世界檢視',
-			goals: '切換目標（創業前或情境中為資金 → 每日）',
+			goals: '切換目標（創業前或情境中為金錢 → 明細）',
 			stores: '切換商店',
 			rules: '切換店鋪與公司規則',
 			staff: '切換員工',
 			chains: '切換鏈條',
 			routes: '切換路線',
-			reports: '切換報表',
-			finance: '切換財務',
+			moneyDetails: '切換金錢明細',
+			money: '切換金錢',
 			events: '切換事件',
 			pauseResume: '暫停或繼續時間',
 			escape: '開啟選單，或關閉 / 取消',
@@ -1174,15 +1167,12 @@ export const zhHant = {
 		}
 	},
 	financePanel: {
-		title: '財務',
 		metrics: {
 			outstandingPrincipal: '未償還本金',
 			amountDue: '應付總額',
 			nextPayment: '下次付款',
 			debtServiceCoverage: '債務償付覆蓋率',
-			cashRunway: '現金續航',
-			availableCredit: '84 天可用信用額度',
-			noDebtServiceDue: '沒有到期債務服務'
+			cashRunway: '現金續航'
 		},
 		credit: {
 			baseApr: '基本年利率',
@@ -1230,13 +1220,8 @@ export const zhHant = {
 			financingCashFlow: '融資現金流'
 		},
 		ui: {
-			outstanding: '未償本金',
-			runwayCoverage: '現金續航・償債保障',
-			borrow: '借款',
-			loans: '貸款',
 			daysShort: '{days}天',
 			compactReview: '審核',
-			ledger: '帳簿',
 			cash: '現金',
 			creditOffer: '信用方案',
 			creditExplanation: '信用額度依營業現金流、債務、健康度、還款紀錄、本金餘裕與償債餘裕決定。',
@@ -1252,7 +1237,6 @@ export const zhHant = {
 			regularPayment: '一般付款',
 			peakPayment: '最高付款',
 			reviewBorrowing: '檢視借款',
-			loansAndHistory: '貸款與歷史',
 			originalPrincipal: '原始本金',
 			remainingPrincipal: '剩餘本金',
 			term: '期限',
@@ -1261,7 +1245,6 @@ export const zhHant = {
 			payoffQuote: '清償報價',
 			repayAmount: '還款金額',
 			reviewRepayment: '檢視還款',
-			reviewPayoff: '檢視清償',
 			refinance: '再融資',
 			transactionActivity: '交易活動',
 			noActivity: '尚無財務活動。',
@@ -1289,10 +1272,7 @@ export const zhHant = {
 			actionRepayment: '還款',
 			actionPayoff: '清償',
 			actionRefinancing: '再融資',
-			reviewSubmission: '{amount} 僅會在確認後送出。',
-			refinanceReview: '以 {term} 再融資 {amount}。不包含現金套現。',
-			replacementComparison:
-				'替換年利率 {apr} · 首次付款 {firstPayment} · 最高付款 {peakPayment} · 不包含現金套現。'
+			refinanceReview: '以 {term} 再融資 {amount}。不包含現金套現。'
 		}
 	},
 	game: {
@@ -1534,7 +1514,7 @@ export const zhHant = {
 			stores: '商店',
 			staff: '員工',
 			supply: '供應',
-			money: '資金',
+			money: '金錢',
 			goals: '目標',
 			events: '事件',
 			menu: '選單'
@@ -1546,9 +1526,8 @@ export const zhHant = {
 			chains: '鏈條',
 			routes: '路線',
 			advisor: '顧問',
-			daily: '每日',
-			reports: '報表',
-			finance: '財務'
+			ledger: '帳本',
+			details: '明細'
 		},
 		loanPurposes: {
 			founding: '創業貸款',
@@ -2199,17 +2178,38 @@ export const zhHant = {
 			loanProceeds: '借款所得'
 		}
 	},
+	moneyLedger: {
+		cashFlow: {
+			title: '收入與支出',
+			window: '顯示天數',
+			income: '收入',
+			spending: '支出',
+			day: '第 {day} 天：收入 {income}，支出 {spending}'
+		},
+		loan: {
+			coins: '已償還 {total} 枚硬幣中的 {repaid} 枚',
+			repay: '還款',
+			payOff: '全數還清 {amount}',
+			amount: '金額'
+		},
+		offers: {
+			title: '貸款方案',
+			offer: '借入 {amount}，期限 {term}，年利率 {apr}'
+		},
+		health: { title: '公司健康度' },
+		details: { keyFigures: '重點數字', loanTerms: '貸款條款' }
+	},
 	openingGuidance: {
 		heading: '開店指引',
 		reason: {
 			cashRisk: '有款項逾期或現金餘裕不足。',
 			stockRecovery: '有貨架缺貨，請補貨以維持銷售。',
 			firstResult: '完成一天，建立第一份證據。',
-			resultEvidence: '在資金 → 每日檢視最新完成結果。'
+			resultEvidence: '在金錢 → 明細檢視最新完成結果。'
 		},
-		financeAction: '開啟財務',
+		financeAction: '開啟金錢',
 		stockAction: '開啟商店',
-		dailyResultAction: '開啟資金 → 每日',
+		dailyResultAction: '開啟金錢 → 明細',
 		// Session-hide semantics (the card re-arms on reload), not a dialog close.
 		dismiss: '隱藏'
 	},
@@ -2222,7 +2222,7 @@ export const zhHant = {
 				one: '將 {count} 名閒置員工指派到人手不足的店鋪',
 				other: '將 {count} 名閒置員工指派到人手不足的店鋪'
 			},
-			finance: '在財務借款或再融資',
+			finance: '在金錢借款或再融資',
 			releaseIdleStaff: {
 				one: '解僱 {count} 名閒置員工',
 				other: '解僱 {count} 名閒置員工'

@@ -374,13 +374,9 @@ export const en = {
 		restoreCity: '{rule}: use the city rule'
 	},
 	reportsPanel: {
-		dayRange: 'Days {start}–{end}',
 		perDay: '/d',
-		shortDays: '{days}d',
 		byStore: 'By store',
 		byProduct: 'By product',
-		chart: { title: 'Revenue vs cost', cost: 'Cost', window: 'Report window' },
-		title: 'Reports',
 		modifierImpacts: {
 			title: 'Latest-day modifier impacts',
 			source: 'Source: {source}',
@@ -466,10 +462,8 @@ export const en = {
 		inventory: {
 			productionCloseTitle: 'Production-close inventory (before retail replenishment)',
 			reportDay: 'Report day {day}',
-			productionCloseUnavailable: 'Production-close city inventory is unavailable.',
 			productionCloseEmpty: 'No production-close city inventory records.',
 			currentTitle: 'Current city inventory (after the latest replenishment)',
-			currentUnavailable: 'Current city inventory is unavailable.',
 			currentEmpty: 'No current city inventory records.',
 			citySummary: '{cityName}: {used} / {capacity} city inventory used.',
 			cityOverflow: 'City inventory overflow: {units} units ({cost}).'
@@ -509,8 +503,7 @@ export const en = {
 			destinationFull: 'Destination full',
 			recoveriesTitle: 'Modifier recoveries'
 		},
-		dailyWarnings: 'Daily warnings',
-		empty: 'No reports yet. Advance the first day to generate results.'
+		dailyWarnings: 'Daily warnings'
 	},
 	scorecard: {
 		title: 'Scorecard',
@@ -994,14 +987,14 @@ export const en = {
 			build: 'Toggle build menu',
 			cameraPan: 'Pan camera',
 			mapViews: 'Retail / Industry / World view',
-			goals: 'Toggle Goals (Money → Daily before founding or in scenarios)',
+			goals: 'Toggle Goals (Money → Details before founding or in scenarios)',
 			stores: 'Toggle Stores',
 			rules: 'Toggle Stores and company rules',
 			staff: 'Toggle Staff',
 			chains: 'Toggle Chains',
 			routes: 'Toggle Routes',
-			reports: 'Toggle Reports',
-			finance: 'Toggle Finance',
+			moneyDetails: 'Toggle Money details',
+			money: 'Toggle Money',
 			events: 'Toggle Events',
 			pauseResume: 'Pause or resume time',
 			escape: 'Open menu, or close / cancel',
@@ -1197,15 +1190,12 @@ export const en = {
 		}
 	},
 	financePanel: {
-		title: 'Finance',
 		metrics: {
 			outstandingPrincipal: 'Outstanding principal',
 			amountDue: 'Amount due',
 			nextPayment: 'Next payment',
 			debtServiceCoverage: 'Debt-service coverage',
-			cashRunway: 'Cash runway',
-			availableCredit: '84-day available credit',
-			noDebtServiceDue: 'No debt service due'
+			cashRunway: 'Cash runway'
 		},
 		credit: {
 			baseApr: 'Base APR',
@@ -1253,13 +1243,8 @@ export const en = {
 			financingCashFlow: 'Financing cash flow'
 		},
 		ui: {
-			outstanding: 'Outstanding',
-			runwayCoverage: 'Runway · coverage',
-			borrow: 'Borrow',
-			loans: 'Loans',
 			daysShort: '{days}d',
 			compactReview: 'Review',
-			ledger: 'Ledger',
 			cash: 'Cash',
 			creditOffer: 'Credit offer',
 			creditExplanation:
@@ -1276,7 +1261,6 @@ export const en = {
 			regularPayment: 'Regular payment',
 			peakPayment: 'Peak payment',
 			reviewBorrowing: 'Review borrowing',
-			loansAndHistory: 'Loans and history',
 			originalPrincipal: 'Original principal',
 			remainingPrincipal: 'Remaining principal',
 			term: 'Term',
@@ -1285,7 +1269,6 @@ export const en = {
 			payoffQuote: 'Payoff quote',
 			repayAmount: 'Repay amount',
 			reviewRepayment: 'Review repayment',
-			reviewPayoff: 'Review payoff',
 			refinance: 'Refinance',
 			transactionActivity: 'Transaction activity',
 			noActivity: 'No finance activity yet.',
@@ -1313,10 +1296,7 @@ export const en = {
 			actionRepayment: 'repayment',
 			actionPayoff: 'payoff',
 			actionRefinancing: 'refinancing',
-			reviewSubmission: '{amount} will be submitted only after confirmation.',
-			refinanceReview: 'Refinance {amount} with {term}. No cash-out is included.',
-			replacementComparison:
-				'Replacement APR {apr} · First payment {firstPayment} · Peak payment {peakPayment} · No cash-out is included.'
+			refinanceReview: 'Refinance {amount} with {term}. No cash-out is included.'
 		}
 	},
 	game: {
@@ -1575,9 +1555,8 @@ export const en = {
 			chains: 'Chains',
 			routes: 'Routes',
 			advisor: 'Advisor',
-			daily: 'Daily',
-			reports: 'Reports',
-			finance: 'Finance'
+			ledger: 'Ledger',
+			details: 'Details'
 		} satisfies Record<GameTabId, string>,
 		loanPurposes: {
 			founding: 'Founding loan',
@@ -2274,12 +2253,33 @@ export const en = {
 			title: 'Recorded cash contributors',
 			// Cash-direction wording: each label names a cash movement, so the
 			// signed amount on the row is expected and cannot collide with the
-			// unsigned activity totals shown under the same names on Reports.
+			// unsigned activity totals shown under the same names in Money details.
 			importSpend: 'Import spend',
 			principalRepayment: 'Principal repayment',
 			interestPayment: 'Interest payment',
 			loanProceeds: 'Loan proceeds'
 		}
+	},
+	moneyLedger: {
+		cashFlow: {
+			title: 'Income and spending',
+			window: 'Days shown',
+			income: 'Income',
+			spending: 'Spending',
+			day: 'Day {day}: {income} in, {spending} out'
+		},
+		loan: {
+			coins: '{repaid} of {total} coins repaid',
+			repay: 'Repay',
+			payOff: 'Pay off {amount}',
+			amount: 'Amount'
+		},
+		offers: {
+			title: 'Loan offers',
+			offer: 'Borrow {amount} for {term} at {apr}'
+		},
+		health: { title: 'Company health' },
+		details: { keyFigures: 'Key figures', loanTerms: 'Loan terms' }
 	},
 	openingGuidance: {
 		heading: 'Opening guidance',
@@ -2287,11 +2287,11 @@ export const en = {
 			cashRisk: 'A payment was missed or cash runway is short.',
 			stockRecovery: 'A shelf is short on stock — restock it to keep selling.',
 			firstResult: 'Complete a day to create your first evidence.',
-			resultEvidence: 'Inspect the latest completed result in Money → Daily.'
+			resultEvidence: 'Inspect the latest completed result in Money → Details.'
 		},
-		financeAction: 'Open Finance',
+		financeAction: 'Open Money',
 		stockAction: 'Open store',
-		dailyResultAction: 'Open Money → Daily',
+		dailyResultAction: 'Open Money → Details',
 		dismiss: 'Dismiss'
 	},
 	cashRecovery: {
@@ -2303,7 +2303,7 @@ export const en = {
 				one: 'Assign {count} idle staff member to a short-staffed store',
 				other: 'Assign {count} idle staff members to short-staffed stores'
 			},
-			finance: 'Borrow or refinance in Finance',
+			finance: 'Borrow or refinance in Money',
 			releaseIdleStaff: {
 				one: 'Release {count} idle staff member',
 				other: 'Release {count} idle staff members'

@@ -64,9 +64,8 @@ interface ManagementUiOptions {
  * Stores, Staff, Supply, Money, Goals and Events, plus the panel-scoped focus
  * atoms (logistics route/preset, retail supply city, finance loan). `hide()`
  * parks the panel while another shell owns the screen and keeps every focus
- * atom; `close()` is the user's explicit dismissal and clears the logistics and
- * supply focus while the finance loan focus survives until an explicit
- * `clearFinanceFocus()`. Holds no game state and issues no commands.
+ * atom; `close()` is the user's explicit dismissal and clears them all. Holds
+ * no game state and issues no commands.
  */
 export function createManagementUi(options: ManagementUiOptions) {
 	let activeDestination = $state<ManagedDestinationId | null>(null);
@@ -92,6 +91,9 @@ export function createManagementUi(options: ManagementUiOptions) {
 		}
 		if (destination !== 'stores') {
 			focusedRetailSupplyCityId = null;
+		}
+		if (destination !== 'money') {
+			focusedFinanceLoanId = null;
 		}
 		activeDestination = destination;
 		activeTab = tab;
@@ -137,6 +139,7 @@ export function createManagementUi(options: ManagementUiOptions) {
 		focusedLogisticsRouteId = null;
 		logisticsRoutePreset = null;
 		focusedRetailSupplyCityId = null;
+		focusedFinanceLoanId = null;
 	}
 
 	return {

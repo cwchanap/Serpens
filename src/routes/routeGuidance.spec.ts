@@ -101,8 +101,8 @@ describe('guidance action handoffs', () => {
 		}
 	);
 	it.each([
-		[{ kind: 'first-result' }, { kind: 'destination', destination: 'money', tab: 'daily' }],
-		[{ kind: 'result-evidence' }, { kind: 'destination', destination: 'money', tab: 'daily' }],
+		[{ kind: 'first-result' }, { kind: 'destination', destination: 'money', tab: 'details' }],
+		[{ kind: 'result-evidence' }, { kind: 'destination', destination: 'money', tab: 'details' }],
 		[
 			{ kind: 'assign-idle-staff', count: 1 },
 			{ kind: 'destination', destination: 'staff', tab: 'staff' }

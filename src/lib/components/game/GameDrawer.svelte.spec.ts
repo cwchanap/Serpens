@@ -1,3 +1,4 @@
+import '../../../routes/layout.css';
 import '$lib/styles/tokens.css';
 import { createRawSnippet } from 'svelte';
 import { page } from 'vitest/browser';
@@ -77,6 +78,35 @@ describe('GameDrawer', () => {
 		await expect.element(rules).toHaveAttribute('aria-pressed', 'false');
 		await rules.click();
 		expect(onSelectTab).toHaveBeenCalledWith('rules');
+	});
+
+	it('shows a lead in place of the title, with named icon tabs beside it', async () => {
+		const onSelectTab = vi.fn();
+		render(
+			GameDrawer,
+			baseProps({
+				lead: createRawSnippet(() => ({ render: () => '<strong>$5,000</strong>' })),
+				tabs: [
+					{ id: 'ledger', label: 'Ledger', icon: 'bank' },
+					{ id: 'details', label: 'Details', icon: 'chart' }
+				],
+				activeTab: 'ledger',
+				onSelectTab
+			})
+		);
+
+		// The title stays the dialog's accessible name but takes no room on screen.
+		await expect.element(page.getByRole('dialog', { name: 'Stores' })).toBeVisible();
+		const title = page.getByRole('heading', { name: 'Stores' }).element();
+		expect(title.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+		await expect.element(page.getByText('$5,000')).toBeVisible();
+		expect(document.querySelectorAll('nav')).toHaveLength(1);
+
+		const details = page.getByRole('button', { name: 'Details', exact: true });
+		await expect.element(details).toHaveAttribute('title', 'Details');
+		expect(details.element().querySelector('span')!.getBoundingClientRect().width).toBeLessThan(2);
+		await details.click();
+		expect(onSelectTab).toHaveBeenCalledWith('details');
 	});
 
 	it('hides the tab strip when a destination has zero or one tab', async () => {

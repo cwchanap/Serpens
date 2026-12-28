@@ -350,7 +350,7 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.openGameMenu).not.toHaveBeenCalled();
 	});
 
-	it('maps every shortcut letter and resolves O to daily before founding or in a challenge', () => {
+	it('maps every shortcut letter and resolves O to the daily result before founding or in a challenge', () => {
 		const h = mountKeyboardHarness();
 		for (const [key, entry] of [
 			['t', { destination: 'stores', tab: 'stores' }],
@@ -358,8 +358,8 @@ describe('route keyboard adapter', () => {
 			['h', { destination: 'staff', tab: 'staff' }],
 			['g', { destination: 'supply', tab: 'chains' }],
 			['l', { destination: 'supply', tab: 'routes' }],
-			['r', { destination: 'money', tab: 'reports' }],
-			['f', { destination: 'money', tab: 'finance' }],
+			['r', { destination: 'money', tab: 'details' }],
+			['f', { destination: 'money', tab: 'ledger' }],
 			['c', { destination: 'events', tab: null }]
 		] as const) {
 			h.spies.toggleDestination.mockClear();
@@ -375,7 +375,7 @@ describe('route keyboard adapter', () => {
 		expect(h.press('o').defaultPrevented).toBe(true);
 		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 
 		h.setHasGame(true);
@@ -384,7 +384,7 @@ describe('route keyboard adapter', () => {
 		expect(h.press('o').defaultPrevented).toBe(true);
 		expect(h.spies.toggleDestination).toHaveBeenLastCalledWith({
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 	});
 

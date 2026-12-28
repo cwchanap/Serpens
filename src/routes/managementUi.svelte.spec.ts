@@ -32,24 +32,24 @@ describe('createManagementUi navigation', () => {
 		expect(ui.activeTab).toBe('stores');
 		ui.openDestination('money');
 		expect(ui.activeDestination).toBe('money');
-		expect(ui.activeTab).toBe('daily');
+		expect(ui.activeTab).toBe('ledger');
 		ui.openDestination('supply', 'advisor');
 		expect(ui.isAdvisorTabActive()).toBe(true);
 		expect(onOpen).toHaveBeenCalledTimes(4);
 		expect(ui.isEntryActive({ destination: 'supply', tab: 'advisor' })).toBe(true);
 	});
 
-	it('resolves Goals to daily before founding and in a challenge', () => {
+	it('resolves Goals to the daily result before founding and in a challenge', () => {
 		expect.assertions(4);
 		const beforeFounding = createUi({ hasGame: false, mode: 'sandbox' });
 		beforeFounding.ui.openDestination('goals');
 		expect(beforeFounding.ui.activeDestination).toBe('money');
-		expect(beforeFounding.ui.activeTab).toBe('daily');
+		expect(beforeFounding.ui.activeTab).toBe('details');
 
 		const challenge = createUi({ hasGame: true, mode: 'scenario' });
 		challenge.ui.openDestination('goals');
 		expect(challenge.ui.activeDestination).toBe('money');
-		expect(challenge.ui.activeTab).toBe('daily');
+		expect(challenge.ui.activeTab).toBe('details');
 	});
 
 	it('opens goals in a founded sandbox game', () => {
@@ -116,16 +116,21 @@ describe('createManagementUi navigation', () => {
 		expect(ui.logisticsRoutePreset).toBeNull();
 	});
 
-	it('keeps the finance focus through a close until it is reset explicitly', () => {
-		expect.assertions(3);
+	it('forgets the loan an alert asked for once the player closes or leaves Money', () => {
+		expect.assertions(4);
 		const { ui } = createUi();
 
-		ui.openDestination('money', 'finance');
+		ui.openDestination('money', 'ledger');
 		ui.focusFinance('loan-1');
+		ui.openDestination('money', 'details');
+		expect(ui.focusedFinanceLoanId).toBe('loan-1');
 		ui.close();
 		expect(ui.activeDestination).toBeNull();
-		expect(ui.focusedFinanceLoanId).toBe('loan-1');
-		ui.clearFinanceFocus();
+		expect(ui.focusedFinanceLoanId).toBeNull();
+
+		ui.openDestination('money', 'ledger');
+		ui.focusFinance('loan-1');
+		ui.openDestination('staff');
 		expect(ui.focusedFinanceLoanId).toBeNull();
 	});
 

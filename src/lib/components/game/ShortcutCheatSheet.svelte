@@ -12,8 +12,8 @@
 		| 'staff'
 		| 'chains'
 		| 'routes'
-		| 'reports'
-		| 'finance'
+		| 'moneyDetails'
+		| 'money'
 		| 'events'
 		| 'pauseResume'
 		| 'escape'
@@ -35,8 +35,8 @@
 		{ keys: 'H', actionKey: 'staff' },
 		{ keys: 'G', actionKey: 'chains' },
 		{ keys: 'L', actionKey: 'routes' },
-		{ keys: 'R', actionKey: 'reports' },
-		{ keys: 'F', actionKey: 'finance' },
+		{ keys: 'R', actionKey: 'moneyDetails' },
+		{ keys: 'F', actionKey: 'money' },
 		{ keys: 'C', actionKey: 'events' },
 		{ keys: 'Space', actionKey: 'pauseResume' },
 		{ keys: 'Esc', actionKey: 'escape' },
