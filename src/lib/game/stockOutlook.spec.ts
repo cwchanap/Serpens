@@ -54,6 +54,14 @@ describe('buildStockOutlook', () => {
 		expect(days.some((day) => day.delivery)).toBe(false);
 	});
 
+	it('counts exact weeks and levels without rounding errors', () => {
+		expect(buildStockOutlook(shelf(9), view({ cycleCap: 9 }), 3).daysLeft).toBe(7);
+
+		// Seven days of 4/7 units leave exactly the reorder level, which needs no refill.
+		const { days } = buildStockOutlook(shelf(24), view({ cycleCap: 4, nextCheckDay: 14 }), 8);
+		expect(days.some((day) => day.delivery)).toBe(false);
+	});
+
 	it('expects no delivery with a zero reorder level or a product without refills', () => {
 		const levels = { reorderThreshold: 0, targetStock: 60 };
 		const blocked = buildStockOutlook(shelf(0), view({ effectiveLevels: levels }), 3);

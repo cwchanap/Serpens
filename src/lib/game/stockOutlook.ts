@@ -34,24 +34,28 @@ export function buildStockOutlook(
 	currentDay: number
 ): StockOutlook {
 	const stock = getStoreProductStock(product);
-	const dailyDemand = view.cycleCap === null ? null : view.cycleCap / REPLENISHMENT_INTERVAL_DAYS;
+	const week = REPLENISHMENT_INTERVAL_DAYS;
+	const { cycleCap } = view;
 	const { reorderThreshold, targetStock } = view.effectiveLevels;
 	const replenishable = view.eligibility !== 'not-replenishable-product';
 
-	let remaining = stock;
-	const days = Array.from({ length: REPLENISHMENT_INTERVAL_DAYS }, (_, offset) => {
+	// Counted in sevenths of a unit: a day then sells exactly the weekly demand,
+	// and no rounding error can tip a comparison.
+	let remaining = stock * week;
+	const days = Array.from({ length: week }, (_, offset) => {
 		const day = currentDay + offset;
-		const closing = Math.max(0, remaining - (dailyDemand ?? 0));
+		const closing = Math.max(0, remaining - (cycleCap ?? 0));
 		const state: StockOutlookState = remaining <= 0 ? 'empty' : closing <= 0 ? 'last' : 'stocked';
-		const delivery = replenishable && day === view.nextCheckDay && closing < reorderThreshold;
-		remaining = delivery ? targetStock : closing;
+		const delivery =
+			replenishable && day === view.nextCheckDay && closing < reorderThreshold * week;
+		remaining = delivery ? targetStock * week : closing;
 		return { day, state, delivery };
 	});
 
 	return {
 		stock,
-		dailyDemand,
-		daysLeft: stock <= 0 ? 0 : dailyDemand ? Math.floor(stock / dailyDemand) : null,
+		dailyDemand: cycleCap === null ? null : cycleCap / week,
+		daysLeft: stock <= 0 ? 0 : cycleCap ? Math.floor((stock * week) / cycleCap) : null,
 		days
 	};
 }

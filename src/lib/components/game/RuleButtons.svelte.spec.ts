@@ -102,6 +102,19 @@ describe('RuleButtons', () => {
 			.toBeVisible();
 	});
 
+	it('names the city rule also when it matches the company', async () => {
+		expect.assertions(1);
+		const { pricing } = createNewGame('convenience', 7).policy;
+		renderRules(STORE, [
+			{ scope: CITY, values: { pricing } },
+			{ scope: STORE, values: { pricing: 'premium' } }
+		]);
+
+		await expect
+			.element(page.getByRole('button', { name: 'Pricing: use the city rule' }))
+			.toBeVisible();
+	});
+
 	it('drops the own rule when the next step is what the level above uses', async () => {
 		expect.assertions(1);
 		// Company service is the second step, so stepping up from the first lands on it.

@@ -271,9 +271,9 @@ function setupScene() {
 		sceneEventsListeners = {};
 	}
 
-	function fireKeydownEscape(timeStamp = 1) {
+	function fireKeydownEscape(event = new Event('keydown')) {
 		for (const handler of keyboardListeners['keydown-ESC'] ?? []) {
-			handler.call(scene, { timeStamp });
+			handler.call(scene, event);
 		}
 	}
 
@@ -2142,11 +2142,14 @@ describe('IndustryMapScene', () => {
 			const handler = vi.fn();
 			scene.setEventHandler(handler);
 			scene.create();
-			fireKeydownEscape(10);
-			// A second press in the same frame: Phaser emits the first one again.
-			fireKeydownEscape(10);
-			fireKeydownEscape(20);
-			expect(interactionEvents(handler)).toHaveLength(2);
+			// Browsers can round timestamps, so quick presses may share one.
+			const presses = [1, 2, 3].map(() =>
+				Object.defineProperty(new Event('keydown'), 'timeStamp', { value: 10 })
+			);
+			// Three presses in one frame: Phaser emits the earlier ones again each time.
+			for (const end of [1, 2, 3])
+				presses.slice(0, end).forEach((press) => fireKeydownEscape(press));
+			expect(interactionEvents(handler)).toHaveLength(3);
 		});
 
 		test('suppresses buildCancelled when keyboard is disabled', () => {
