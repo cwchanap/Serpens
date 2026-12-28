@@ -132,6 +132,7 @@
 	$effect(() => {
 		void destination;
 		void tab;
+		void ui.openCount;
 		const activeShell = document.querySelector<HTMLElement>(
 			'[data-shell="drawer"], [data-shell="tray"], [data-shell="modal"]'
 		);
