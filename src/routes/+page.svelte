@@ -553,7 +553,11 @@
 	}
 
 	/** Shows a store's drawer on its own city map, with a product's shelf when one is given. */
-	async function openStore(storeId: string, productId: ProductId | null): Promise<void> {
+	async function openStore(
+		storeId: string,
+		productId: ProductId | null,
+		shelfTakesFocus = true
+	): Promise<void> {
 		const store = game?.stores.find((candidate) => candidate.id === storeId);
 		if (!store) return;
 		const cityId = store.cityId as WorldCityId;
@@ -562,14 +566,18 @@
 			const result = await gameRouteController.selectAlertCity(cityId);
 			if (!isGameRouteCommitted(result)) return;
 		}
-		showRetailTile(store.tileId, productId);
+		showRetailTile(store.tileId, productId, shelfTakesFocus);
 	}
 
-	function showRetailTile(tileId: string, productId: ProductId | null): void {
+	function showRetailTile(
+		tileId: string,
+		productId: ProductId | null,
+		shelfTakesFocus = true
+	): void {
 		showMap('retail');
 		closeOtherPanels({ keepSelection: true, clearManagementFocus: true });
 		session.acceptReadOnlySelection('retail', tileId);
-		if (productId) retail.openShelf(productId);
+		if (productId) retail.openShelf(productId, shelfTakesFocus);
 	}
 
 	function openStoreBuildTray(): void {
@@ -999,7 +1007,8 @@
 			onBuildRailFromBuilding={mutationAvailability.buildRail
 				? (id) => void startRailFromBuilding(id)
 				: undefined}
-			onSelectStore={(storeId) => void openStore(storeId, retail.openProduct?.productId ?? null)}
+			onSelectStore={(storeId) =>
+				void openStore(storeId, retail.openProduct?.productId ?? null, false)}
 			onManageStaff={() => openDestination('staff')}
 		/>
 	</section>

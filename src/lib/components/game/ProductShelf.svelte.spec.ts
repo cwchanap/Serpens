@@ -209,13 +209,17 @@ describe('ProductShelf', () => {
 		expect(props.onUpdate).toHaveBeenCalledWith('store-1', WATER, patch);
 	});
 
-	it('ignores an empty number', async () => {
-		expect.assertions(1);
-		const { props } = renderShelf(gameWith(shelfProduct()));
+	it('ignores an empty number and shows the stored one again', async () => {
+		expect.assertions(2);
+		const product = shelfProduct();
+		const { props } = renderShelf(gameWith(product));
 
 		await type('Selling price for Bottled Water', '');
 
 		expect(props.onUpdate).not.toHaveBeenCalled();
+		await expect
+			.element(field('Selling price for Bottled Water'))
+			.toHaveValue(product.sellingPrice);
 	});
 
 	it('offers only compatible brands and sends the picked one', async () => {

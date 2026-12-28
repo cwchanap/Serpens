@@ -34,6 +34,8 @@
 		store: Store;
 		product: StoreProduct;
 		latestReport: DailyStoreReport | null;
+		/** Moves the focus into the pane when it opens. */
+		takeFocus?: boolean;
 		onClose: () => void;
 		onUpdate: (
 			storeId: string,
@@ -56,6 +58,7 @@
 		store,
 		product,
 		latestReport,
+		takeFocus = true,
 		onClose,
 		onUpdate,
 		onUpdateBrand,
@@ -216,7 +219,11 @@
 	 * claimed to have moved: new levels apply at the next weekly check.
 	 */
 	async function commit(field: NumberField, value: number, input?: HTMLInputElement) {
-		if (!canEdit(field) || !Number.isFinite(value)) return;
+		if (!canEdit(field)) return;
+		if (!Number.isFinite(value)) {
+			if (input) input.value = String(product[field]);
+			return;
+		}
 		const source = { storeId: store.id, productId };
 		const result = await onUpdate(source.storeId, source.productId, { [field]: value });
 		await tick();
@@ -265,7 +272,11 @@
 		let release: ReturnType<typeof focusNonModalShell> | null = null;
 		let mounted = true;
 		void tick().then(() => {
-			if (mounted) release = focusNonModalShell(node);
+			if (!mounted) return;
+			const previous = document.activeElement;
+			release = focusNonModalShell(node);
+			// The focus stays where it was, but closing the pane still returns it there.
+			if (!takeFocus && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
 		});
 		return () => {
 			mounted = false;

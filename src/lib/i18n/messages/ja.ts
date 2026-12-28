@@ -631,13 +631,11 @@ export const ja = {
 		location: '{neighborhood} ({x}, {y})'
 	},
 	storesList: {
-		title: '店舗',
 		open: '{storeName}、レベル {level}',
 		build: '新しい店舗を開く',
 		missingProduct: '{storeName}: {product}、{status}',
 		missingStaff: '{storeName}: スタッフ不足',
-		nothingMissing: '不足はありません',
-		supplyLabel: '供給'
+		nothingMissing: '不足はありません'
 	},
 	retailSupplySources: {
 		controlLabel: '{cityName}のローカル供給元',

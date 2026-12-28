@@ -301,6 +301,7 @@
 				game={panelGame}
 				latestReports={summary.latest?.storeReports ?? []}
 				focusedSupplyCityId={ui.focusedRetailSupplyCityId}
+				onSupplyFocused={ui.clearRetailSupplyFocus}
 				{onOpenStore}
 				{onBuildStore}
 				onSetSupplySource={setRetailSupplySource}

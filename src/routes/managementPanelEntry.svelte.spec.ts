@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { openStoreAtTile } from '$lib/game/placement';
 import { createNewGame } from '$lib/game/state';
 import type { GameState } from '$lib/game/types';
 import {
@@ -283,6 +284,72 @@ it('keeps placement cancel reachable beside the wide drawer above the phone brea
 
 		await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
 		await expect.element(placementStatus).not.toBeInTheDocument();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('keeps focus on the store arrow while the next store shows its shelf', async () => {
+	await page.viewport(1280, 800);
+	const base = seededGame();
+	const first = base.stores[0]!;
+	const city = base.cities.find((candidate) => candidate.id === first.cityId)!;
+	const game = city.tiles
+		.filter((tile) => tile.terrain === 'commercial' && tile.id !== first.tileId)
+		.reduce(
+			(current, tile) =>
+				current.stores.length > 1
+					? current
+					: openStoreAtTile(current, { tileId: tile.id, archetypeId: 'convenience' }),
+			base
+		);
+	expect(game.stores).toHaveLength(2);
+	const view = mountSeededPage(game);
+	try {
+		await vi.waitFor(() => {
+			flushSync(() => mountedSession().selectRetailTile(first.tileId));
+			expect(document.querySelector('[data-testid="store-drawer"]')).not.toBeNull();
+		});
+		await page.getByTestId('product-card-snacks').click();
+		await expect.element(page.getByTestId('product-shelf')).toHaveFocus();
+
+		const next = page.getByRole('button', { name: 'Next store' });
+		(next.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect
+			.element(page.getByTestId('store-drawer'))
+			.toHaveAttribute('data-store-id', game.stores[1]!.id);
+		await expect.element(page.getByTestId('product-shelf')).toBeVisible();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(next).toHaveFocus();
+
+		await page.getByRole('button', { name: 'Close product' }).click();
+		await expect.element(page.getByTestId('product-shelf')).not.toBeInTheDocument();
+		await expect.element(next).toHaveFocus();
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('answers a supply handoff once and leaves the focus alone when the game changes', async () => {
+	await page.viewport(1280, 800);
+	const game = seededGame();
+	const view = mountSeededPage(game);
+	try {
+		await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+		const { retail } = vi.mocked(MapInspectorHost).mock.calls.at(-1)![1];
+		flushSync(() => retail.manageSupplySource(game.stores[0]!.cityId));
+		await expect.element(page.getByLabelText(/local supply source for/i)).toHaveFocus();
+
+		// Changing a company rule publishes a new game.
+		const rule = page
+			.getByTestId('stores-list')
+			.getByRole('button', { name: /pricing/i })
+			.first();
+		await rule.click();
+		await expect.element(page.getByTestId('stores-list').getByRole('status')).toBeVisible();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(rule).toHaveFocus();
 	} finally {
 		await view.unmount();
 	}

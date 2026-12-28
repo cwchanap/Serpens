@@ -743,7 +743,7 @@ it('the root alert path still rejects unchanged city selection', async () => {
 		await page.getByRole('button', { name: /Store #2: Bottled Water/i }).click();
 		expect(session.activeMapView).toBe('retail');
 		expect(session.selectedTileId).toBe(campusTile);
-		expect(openShelf).toHaveBeenCalledWith('bottled-water');
+		expect(openShelf).toHaveBeenCalledWith('bottled-water', true);
 	} finally {
 		await view.unmount();
 	}

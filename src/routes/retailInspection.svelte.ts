@@ -52,9 +52,10 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 	const selected = $derived(
 		selectRetailInspector(options.getGame(), options.getCity(), options.getSelectedTileId())
 	);
-	// Transient and never persisted. An alert may set it before its store is selected.
+	// Transient and never persisted.
 	let openProductId = $state<ProductId | null>(null);
 	let shelfRevision = $state(0);
+	let shelfTakesFocus = $state(true);
 	const openProduct = $derived(
 		selected.selectedStore?.products.find((product) => product.productId === openProductId) ?? null
 	);
@@ -160,8 +161,15 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 		get shelfRevision(): number {
 			return shelfRevision;
 		},
-		openShelf(productId: ProductId): void {
-			openProductId = productId;
+		/** False while the store arrows walk through the stores, so they keep the focus. */
+		get shelfTakesFocus(): boolean {
+			return shelfTakesFocus;
+		},
+		/** Opens nothing for a product the selected store does not sell (yet). */
+		openShelf(productId: ProductId, takeFocus = true): void {
+			const sold = selected.selectedStore?.products.some((item) => item.productId === productId);
+			openProductId = sold ? productId : null;
+			shelfTakesFocus = takeFocus;
 			shelfRevision += 1;
 		},
 		closeShelf(): void {
