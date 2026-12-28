@@ -161,8 +161,8 @@
 		return member.morale < LOW_MORALE ? 'alert' : 'smile';
 	}
 
-	async function backToList(): Promise<void> {
-		const staffId = view?.kind === 'member' ? view.staffId : null;
+	/** Focuses the given person's face, or the list when they have none left. */
+	async function backToList(staffId: string | null = null): Promise<void> {
 		view = null;
 		await tick();
 		const face = staffId
@@ -206,7 +206,10 @@
 	{/if}
 
 	{#if shownMember}
-		<DrawerBackButton label={i18n.t('staffDrawer.back')} onclick={backToList} />
+		<DrawerBackButton
+			label={i18n.t('staffDrawer.back')}
+			onclick={() => backToList(shownMember.id)}
+		/>
 		{#key shownMember.id}
 			<StaffMemberCard
 				member={shownMember}
@@ -225,7 +228,7 @@
 		{/key}
 	{:else if shownSpot}
 		{@const { store, role } = shownSpot}
-		<DrawerBackButton label={i18n.t('staffDrawer.back')} onclick={backToList} />
+		<DrawerBackButton label={i18n.t('staffDrawer.back')} onclick={() => backToList()} />
 		<section class="card spot" aria-labelledby="open-spot-heading">
 			<h3 id="open-spot-heading">
 				<img src={asset(getStoreArt(store.archetypeId).path)} alt="" />
@@ -252,7 +255,7 @@
 			{/each}
 		</section>
 	{:else}
-		<div class="list" bind:this={list} tabindex="-1">
+		<div class="list" data-testid="team-list" bind:this={list} tabindex="-1">
 			<section
 				class={['candidates', { many: hiringCandidates.length > 2 }]}
 				aria-label={i18n.t('staffPanel.candidates')}

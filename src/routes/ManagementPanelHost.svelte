@@ -341,35 +341,38 @@
 				</div>
 			{/if}
 		{:else if destination === 'staff'}
-			{#if tab === 'managers'}
-				<ManagersPanel
-					{i18n}
-					game={panelGame}
-					onChange={setManagerDelegation}
-					onRemove={removeManagerDelegation}
-					canUpdate={availability.delegation}
-					{disabledReason}
-				/>
-			{:else}
-				<StaffTeamPanel
-					{i18n}
-					stores={panelGame.stores}
-					staff={panelGame.staff}
-					hiringCandidates={panelGame.hiringCandidates}
-					cash={panelGame.cash}
-					onHire={hireStaff}
-					onAssign={assignStaff}
-					onUnassign={unassignStaff}
-					onRelease={releaseStaff}
-					onPromote={promoteStaff}
-					canHire={availability.hireStaff}
-					canAssign={availability.assignStaff}
-					canUnassign={availability.unassignStaff}
-					canRelease={availability.releaseStaff}
-					canPromote={availability.promoteStaff}
-					{disabledReason}
-				/>
-			{/if}
+			<!-- An alert that reopens this tab leaves any person or manager view. -->
+			{#key ui.openCount}
+				{#if tab === 'managers'}
+					<ManagersPanel
+						{i18n}
+						game={panelGame}
+						onChange={setManagerDelegation}
+						onRemove={removeManagerDelegation}
+						canUpdate={availability.delegation}
+						{disabledReason}
+					/>
+				{:else}
+					<StaffTeamPanel
+						{i18n}
+						stores={panelGame.stores}
+						staff={panelGame.staff}
+						hiringCandidates={panelGame.hiringCandidates}
+						cash={panelGame.cash}
+						onHire={hireStaff}
+						onAssign={assignStaff}
+						onUnassign={unassignStaff}
+						onRelease={releaseStaff}
+						onPromote={promoteStaff}
+						canHire={availability.hireStaff}
+						canAssign={availability.assignStaff}
+						canUnassign={availability.unassignStaff}
+						canRelease={availability.releaseStaff}
+						canPromote={availability.promoteStaff}
+						{disabledReason}
+					/>
+				{/if}
+			{/key}
 		{:else if destination === 'supply'}
 			{#if tab === 'routes'}
 				<div class="sheet paper">

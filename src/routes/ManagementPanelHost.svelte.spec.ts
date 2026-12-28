@@ -663,6 +663,25 @@ describe('ManagementPanelHost', () => {
 		);
 	});
 
+	it.each(['staff', 'managers'] as const)(
+		'shows the whole %s list when an alert reopens the tab on a detail view',
+		async (tab) => {
+			expect.assertions(2);
+			const props = hostProps({ openAt: 'staff' });
+			props.ui.openDestination('staff', tab);
+			render(ManagementPanelHost, props);
+			await page
+				.getByRole('button', { name: tab === 'staff' ? /^Assigned Host Staff,/ : /Show details/ })
+				.first()
+				.click();
+			const back = page.getByRole('button', { name: 'Back' });
+			await expect.element(back).toBeVisible();
+
+			props.ui.openEntry({ destination: 'staff', tab });
+			await expect.element(back).not.toBeInTheDocument();
+		}
+	);
+
 	it('maps staff mutation availability to representative staff controls', async () => {
 		expect.assertions(4);
 		const game = compositionGame();

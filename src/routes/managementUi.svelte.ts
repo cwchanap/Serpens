@@ -72,6 +72,8 @@ interface ManagementUiOptions {
 export function createManagementUi(options: ManagementUiOptions) {
 	let activeDestination = $state<ManagedDestinationId | null>(null);
 	let activeTab = $state<GameTabId | null>(null);
+	// Counts opens, so a panel can tell a repeated open of its tab from no change.
+	let openCount = $state(0);
 	let focusedFinanceLoanId = $state<string | null>(null);
 	let focusedLogisticsRouteId = $state<string | null>(null);
 	// Replaced wholesale by handoffs, never mutated in place — raw keeps the
@@ -94,6 +96,7 @@ export function createManagementUi(options: ManagementUiOptions) {
 		}
 		activeDestination = destination;
 		activeTab = tab;
+		openCount += 1;
 	}
 
 	function openDestination(destination: GameDestinationId, tab?: GameTabId | null): void {
@@ -143,6 +146,9 @@ export function createManagementUi(options: ManagementUiOptions) {
 		},
 		get activeTab() {
 			return activeTab;
+		},
+		get openCount() {
+			return openCount;
 		},
 		get focusedFinanceLoanId() {
 			return focusedFinanceLoanId;
