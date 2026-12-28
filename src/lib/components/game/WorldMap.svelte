@@ -290,10 +290,11 @@
 	}
 
 	.world-node-list {
+		--world-list-top: min(calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)), 50%);
 		position: absolute;
 		left: var(--frame-edge-left);
 		/* Below the challenge strip when the page shows one. */
-		top: min(calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)), 50%);
+		top: var(--world-list-top);
 		bottom: calc(var(--frame-edge-bottom) + var(--frame-gap));
 		z-index: 3;
 		display: grid;
@@ -391,6 +392,24 @@
 		line-height: 1.35;
 	}
 
+	/* Desktop maps run edge-to-edge behind the in-flow guidance card, so the
+	   list itself reserves the measured card height plus the card's bottom
+	   clearance. Phones instead inset the map surface above the card. */
+	@media (min-width: 601px) {
+		:global(.map-layout.opening-guidance-visible .map-surface) .world-node-list {
+			--world-list-bottom-reserve: calc(
+				var(--frame-float-bottom) + var(--og-card-h, 0px) + var(--frame-gap)
+			);
+			/* If the narrow-layout midpoint start would consume the reserved card
+			   band, lift the list only enough to preserve its minimum height. */
+			top: min(
+				var(--world-list-top),
+				calc(100% - var(--world-list-bottom-reserve) - var(--world-list-reserve))
+			);
+			bottom: var(--world-list-bottom-reserve);
+		}
+	}
+
 	/* Inside the page's positioned map surface the world map fills the phone
 	   inset instead of keeping the standalone 34rem floor. */
 	@media (max-width: 600px) {
@@ -405,7 +424,10 @@
 		}
 
 		.world-node-list {
-			top: max(calc(50% + 0.5rem), calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)));
+			--world-list-top: max(
+				calc(50% + 0.5rem),
+				calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px))
+			);
 		}
 	}
 	@media (max-width: 600px) {
@@ -417,7 +439,7 @@
 		   guidance it ends at the bar, so the list keeps the time cluster's
 		   extra clearance; with guidance the surface already ends at the card. */
 		:global(.map-surface) .world-node-list {
-			top: max(calc(50% + 0.5rem), var(--scenario-strip-space, 0px));
+			--world-list-top: max(calc(50% + 0.5rem), var(--scenario-strip-space, 0px));
 			bottom: calc(var(--frame-float-bottom) - var(--frame-edge-bottom));
 		}
 

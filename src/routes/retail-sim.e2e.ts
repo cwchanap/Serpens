@@ -3434,6 +3434,19 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	const cardBox = await guidance.boundingBox();
 	if (!clusterBox || !cardBox) throw new Error('Time cluster or guidance card has no box');
 	expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(clusterBox.y);
+	await switchMap(page, 'world');
+	const desktopWorldList = page.locator('.world-node-list');
+	const desktopWorldListBox = await desktopWorldList.boundingBox();
+	if (!desktopWorldListBox) throw new Error('Desktop world city list has no box');
+	expect(desktopWorldListBox.height).toBeGreaterThanOrEqual(104);
+	expect(desktopWorldListBox.y + desktopWorldListBox.height).toBeLessThanOrEqual(cardBox.y + 1);
+	await desktopWorldList.evaluate((list) => {
+		list.scrollTop = list.scrollHeight;
+	});
+	const desktopWorldCityCard = page.getByRole('button', { name: 'Harbor City', exact: true });
+	await desktopWorldCityCard.scrollIntoViewIfNeeded();
+	await expectOwnsHitTarget(desktopWorldCityCard);
+	await switchMap(page, 'retail');
 	// The reproduced bug: the click opened the Daily result, not pause/resume.
 	await guidance.getByTestId('opening-guidance-action').click();
 	const dashboard = panel(page, 'moneyDetails');
