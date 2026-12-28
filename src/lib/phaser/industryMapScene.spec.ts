@@ -271,9 +271,9 @@ function setupScene() {
 		sceneEventsListeners = {};
 	}
 
-	function fireKeydownEscape() {
+	function fireKeydownEscape(timeStamp = 1) {
 		for (const handler of keyboardListeners['keydown-ESC'] ?? []) {
-			handler.call(scene);
+			handler.call(scene, { timeStamp });
 		}
 	}
 
@@ -2134,6 +2134,19 @@ describe('IndustryMapScene', () => {
 			scene.create();
 			fireKeydownEscape();
 			expect(handler).toHaveBeenCalledWith({ type: 'buildCancelled' });
+		});
+
+		test('counts each Escape press once when Phaser replays its key queue', () => {
+			expect.assertions(1);
+			const { scene, fireKeydownEscape } = setupScene();
+			const handler = vi.fn();
+			scene.setEventHandler(handler);
+			scene.create();
+			fireKeydownEscape(10);
+			// A second press in the same frame: Phaser emits the first one again.
+			fireKeydownEscape(10);
+			fireKeydownEscape(20);
+			expect(interactionEvents(handler)).toHaveLength(2);
 		});
 
 		test('suppresses buildCancelled when keyboard is disabled', () => {
