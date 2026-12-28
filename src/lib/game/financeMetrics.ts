@@ -233,7 +233,7 @@ export interface AlertFinanceSnapshot {
  * Lightweight finance slice for alert derivation. Computes only debt-service
  * coverage and cash runway — the two metrics `collectGameAlerts` consumes —
  * without the three term-specific `assessCredit` scans that `getFinanceMetrics`
- * runs for the Finance panel. Each `assessCredit` can perform an exact
+ * runs for the Money drawer. Each `assessCredit` can perform an exact
  * whole-dollar downward scan via `findMaxPrincipalByService`, so routing the
  * reactive alert path through `getFinanceMetrics` would repeat that work on
  * every game-state update even though alerts never read `creditAssessments`.
@@ -247,7 +247,7 @@ interface SevenDayDebtServiceCoverage {
 
 /**
  * Shared seven-day debt-service coverage calculation for the alert snapshot
- * and the Finance panel metrics. Performs the scheduled debt-service
+ * and the Money drawer metrics. Performs the scheduled debt-service
  * reduction, the zero-service null handling, and the
  * `Math.max(0, trailingOperatingCashFlow.total)` clamp once so both callers
  * stay in sync.

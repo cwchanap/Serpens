@@ -11,6 +11,8 @@ export const LOAN_PAYMENT_FREQUENCY_DAYS = 7;
 export const FOUNDING_LOAN_TERM_DAYS = 84;
 export const FOUNDING_LOAN_APR_BPS = 1_200;
 export const FINANCE_TRANSACTION_LIMIT = 200;
+/** The bank refuses a smaller working-capital loan. */
+export const MINIMUM_WORKING_CAPITAL_LOAN = 1_000;
 
 export type FinanceFailureCode =
 	| 'loanNotFound'
@@ -1067,8 +1069,15 @@ export function borrow(
 	if (!isValidActionAmount(input.amount)) {
 		return failure('invalidAmount', { amount: input.amount });
 	}
-	if (input.purpose === 'workingCapital' && !input.allowBelowMinimum && input.amount < 1_000) {
-		return failure('belowMinimumBorrowing', { amount: input.amount, minimum: 1_000 });
+	if (
+		input.purpose === 'workingCapital' &&
+		!input.allowBelowMinimum &&
+		input.amount < MINIMUM_WORKING_CAPITAL_LOAN
+	) {
+		return failure('belowMinimumBorrowing', {
+			amount: input.amount,
+			minimum: MINIMUM_WORKING_CAPITAL_LOAN
+		});
 	}
 
 	const assessment = assessCredit(game, input.termDays);

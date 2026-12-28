@@ -92,7 +92,7 @@
 				>
 					<HudIcon name="clock" />
 					<span class="sr-only">{i18n.t('financePanel.metrics.nextPayment')}</span>
-					{i18n.format.days(loan.nextPaymentDay - game.day)}
+					{i18n.format.daysFromNow(loan.nextPaymentDay - game.day)}
 					<strong>{i18n.format.currency(estimateNextLoanPayment(loan))}</strong>
 				</span>
 			{/if}
@@ -108,6 +108,7 @@
 				class="money-button"
 				aria-expanded={expanded}
 				aria-controls={`loan-controls-${loan.id}`}
+				disabled={review !== null}
 				onclick={() => (expanded = !expanded)}
 			>
 				<HudIcon name="check" />{i18n.t('moneyLedger.loan.repay')}

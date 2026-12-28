@@ -410,6 +410,15 @@ describe('ManagementPanelHost', () => {
 		expect(page.getByTestId('daily-result-current-cash').elements()).toHaveLength(0);
 	});
 
+	it('heads the money drawer with its name before a company exists', async () => {
+		expect.assertions(2);
+		const props = hostProps({ openAt: 'ledger', game: null });
+		render(ManagementPanelHost, props);
+		const drawer = page.getByRole('dialog', { name: 'Money' });
+		await expect.element(drawer.getByRole('heading', { name: 'Money' })).toBeVisible();
+		await expect.element(drawer.getByText('Current cash')).not.toBeInTheDocument();
+	});
+
 	it('heads the money drawer with the cash held and its two tabs', async () => {
 		expect.assertions(5);
 		const game = { ...compositionGame(), cash: 123_456 };
@@ -589,6 +598,28 @@ describe('ManagementPanelHost', () => {
 				.querySelector('[data-focused-finance-loan]')
 				?.getAttribute('data-focused-finance-loan')
 		).toBe(focusedFinanceLoanId);
+	});
+
+	it('stays on the finished action instead of returning to the loan an alert asked for', async () => {
+		expect.assertions(4);
+		const game = compositionGame();
+		const loanId = game.finance.loans[0]!.id;
+		const props = hostProps({ openAt: 'ledger', game });
+		props.commands.payOffFinanceLoan = vi
+			.fn()
+			.mockResolvedValueOnce({ status: 'unavailable' })
+			.mockResolvedValue({ status: 'sandbox-committed', changed: true });
+		props.ui.focusFinance(loanId);
+		render(ManagementPanelHost, props);
+
+		await page.getByRole('button', { name: /^Pay off/ }).click();
+		await page.getByRole('button', { name: 'Confirm payoff' }).click();
+		await expect.element(page.getByRole('alert')).toBeVisible();
+		expect(props.ui.focusedFinanceLoanId).toBe(loanId);
+
+		await page.getByRole('button', { name: 'Confirm payoff' }).click();
+		await expect.element(page.getByTestId('money-ledger')).toHaveFocus();
+		expect(props.ui.focusedFinanceLoanId).toBeNull();
 	});
 
 	it('sends company rules from the stores list', async () => {

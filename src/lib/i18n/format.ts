@@ -11,6 +11,8 @@ export interface LocaleFormatters {
 	apr(basisPoints: number): string;
 	/** A number of days with its unit, such as "5 days". */
 	days(value: number): string;
+	/** A coming day by its distance, such as "today" or "in 5 days". */
+	daysFromNow(value: number): string;
 	dateTime(value: string | number | Date): string;
 	list(values: readonly string[]): string;
 }
@@ -56,6 +58,7 @@ export function createLocaleFormatters(locale: SupportedLocale): LocaleFormatter
 		unitDisplay: 'long',
 		maximumFractionDigits: 0
 	});
+	const relativeFormatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
 	const dateTimeFormatter = new Intl.DateTimeFormat(locale, {
 		dateStyle: 'medium',
 		timeStyle: 'short'
@@ -77,6 +80,7 @@ export function createLocaleFormatters(locale: SupportedLocale): LocaleFormatter
 		decimal: (value) => decimalFormatter.format(value),
 		percent: (value) => percentFormatter.format(value),
 		days: (value) => dayFormatter.format(value),
+		daysFromNow: (value) => relativeFormatter.format(value, 'day'),
 		apr: (basisPoints) => aprFormatter.format(basisPoints / 10_000),
 		dateTime: (value) => dateTimeFormatter.format(new Date(value)),
 		list: (values) => listFormatter.format([...values])

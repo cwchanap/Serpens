@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { projectLoanSchedule } from '$lib/game/finance';
+	import { MINIMUM_WORKING_CAPITAL_LOAN, projectLoanSchedule } from '$lib/game/finance';
 	import { quoteLoanAction, type FinanceMetrics, type LoanAction } from '$lib/game/financeMetrics';
 	import type { GameState, LoanTermDays } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
@@ -26,10 +26,15 @@
 	let failure = $state<string | null>(null);
 
 	const amount = $derived(parseWholeDollars(amountText));
+	/** The bank gives no loan below its minimum, however much credit is left. */
+	function isOpen(termDays: LoanTermDays): boolean {
+		return creditAssessments[termDays].availableCredit >= MINIMUM_WORKING_CAPITAL_LOAN;
+	}
+
 	// Explain the credit limits once a term is picked, or when nothing is on offer.
 	const limitedTerms = $derived.by((): readonly LoanTermDays[] => {
 		if (selectedTerm !== null) return [selectedTerm];
-		return LOAN_TERMS.some((term) => creditAssessments[term].availableCredit > 0) ? [] : LOAN_TERMS;
+		return LOAN_TERMS.some(isOpen) ? [] : LOAN_TERMS;
 	});
 	const limits = $derived(
 		[...new Set(limitedTerms.flatMap((term) => creditAssessments[term].reasons))].map((reason) =>
@@ -67,7 +72,7 @@
 					term: i18n.labels.loanTerm(termDays),
 					apr: i18n.format.apr(annualInterestRateBps)
 				})}
-				disabled={busy || review !== null || availableCredit === 0}
+				disabled={busy || review !== null || !isOpen(termDays)}
 				onclick={() => select(termDays)}
 			>
 				<HudIcon name="bank" />

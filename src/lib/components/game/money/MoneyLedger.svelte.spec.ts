@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
 import { assessCredit, borrow } from '$lib/game/finance';
-import { getFinanceMetrics, type LoanAction } from '$lib/game/financeMetrics';
+import { getFinanceMetrics, type FinanceMetrics, type LoanAction } from '$lib/game/financeMetrics';
 import { simulateDay } from '$lib/game/simulateDay';
 import { createNewGame } from '$lib/game/state';
 import type { GameState, LoanInstrument } from '$lib/game/types';
@@ -32,6 +32,7 @@ function renderLedger(
 	overrides: Partial<{
 		game: GameState;
 		i18n: I18nBundle;
+		metrics: FinanceMetrics;
 		mutationPending: boolean;
 		focusedLoanId: string | null;
 		onSelectWindow: (days: number) => void;
@@ -206,6 +207,30 @@ describe('MoneyLedger borrowing', () => {
 		}
 	);
 
+	it('offers no loan below the smallest one the bank gives', async () => {
+		expect.assertions(4);
+		const game = gameWithLoan();
+		const metrics = getFinanceMetrics(game);
+		const { 28: short, 56: middle, 84: long } = metrics.creditAssessments;
+		renderLedger({
+			game,
+			metrics: {
+				...metrics,
+				creditAssessments: {
+					28: { ...short, availableCredit: 999 },
+					56: { ...middle, availableCredit: 999 },
+					84: { ...long, availableCredit: 999, reasons: ['principalCapacityLimited'] }
+				}
+			}
+		});
+		for (const days of [28, 56, 84]) await expect.element(offer(days)).toBeDisabled();
+		await expect
+			.element(
+				page.getByText(createI18n('en').t('financePanel.credit.reasons.principalCapacityLimited'))
+			)
+			.toBeVisible();
+	});
+
 	it('blocks the confirmation once the reviewed terms stop being possible', async () => {
 		expect.assertions(3);
 		const game = gameWithLoan();
@@ -225,8 +250,17 @@ describe('MoneyLedger loans', () => {
 		const loan = page.getByRole('group', { name: 'Working capital · Active' });
 		await expect.element(loan.getByRole('img', { name: '3 of 8 coins repaid' })).toBeVisible();
 		await expect.element(loan).toHaveTextContent('Remaining principal $1,250');
-		await expect.element(loan.getByText('7 days')).toBeVisible();
+		await expect.element(loan.getByText('in 7 days')).toBeVisible();
 		await expect.element(loan.getByText('$250', { exact: true })).toBeVisible();
+	});
+
+	it('says today for a payment due on the current day', async () => {
+		expect.assertions(1);
+		const game = gameWithLoan();
+		renderLedger({ game: { ...game, day: game.finance.loans[0]!.nextPaymentDay! } });
+		await expect
+			.element(page.getByRole('group', { name: 'Working capital · Active' }).getByText('today'))
+			.toBeVisible();
 	});
 
 	it('repays part of a loan after a review and clears the input', async () => {
@@ -243,6 +277,16 @@ describe('MoneyLedger loans', () => {
 		await expect.element(page.getByRole('status')).toHaveTextContent('Repayment confirmed.');
 		await button('Repay').click();
 		await expect.element(page.getByLabelText('Repay amount')).toHaveValue('');
+	});
+
+	it('leaves the repay form shut while its action is under review', async () => {
+		expect.assertions(2);
+		renderLedger();
+		await button('Repay').click();
+		await button('Pay off $2,000').click();
+		await expect.element(button('Repay')).toBeDisabled();
+		await button('Cancel review').click();
+		await expect.element(button(/^Repay$/)).toBeEnabled();
 	});
 
 	it('rejects a repayment above what is owed', async () => {

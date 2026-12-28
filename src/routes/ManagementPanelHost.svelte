@@ -207,7 +207,7 @@
 		void commands.resolveDecision(decisionId, optionId);
 	}
 
-	function applyLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
+	function runLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
 		const unavailable = Promise.resolve<GameRouteCommitResult>({ status: 'unavailable' });
 		if (game === null) return unavailable;
 		switch (action.kind) {
@@ -226,6 +226,13 @@
 					? commands.refinanceFinanceLoan(action.loanId, action.termDays)
 					: unavailable;
 		}
+	}
+
+	async function applyLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
+		const result = await runLoanAction(action);
+		// The alert's loan has had its turn; stay with the action the player just finished.
+		if (isGameRouteCommitted(result)) ui.clearFinanceFocus();
+		return result;
 	}
 
 	function dispatchManualTransfer(input: ManualTransferInput): Promise<GameRouteCommitResult> {
@@ -446,7 +453,7 @@
 	{#if shell === 'drawer'}
 		<GameDrawer
 			{title}
-			lead={destination === 'money' ? cashLead : undefined}
+			lead={destination === 'money' && game !== null ? cashLead : undefined}
 			{closeLabel}
 			onClose={() => ui.close()}
 			tabs={shelfTabs}

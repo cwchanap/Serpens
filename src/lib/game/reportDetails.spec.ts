@@ -44,9 +44,23 @@ describe('cash flow days', () => {
 	});
 
 	it('keeps a payroll day from flattening the ordinary days', () => {
-		const ordinary = [flowDay(300, 200), flowDay(250, 280), flowDay(320, 210)];
+		const ordinary = Array.from({ length: 6 }, () => flowDay(320, 280));
 		expect(getCashFlowCeiling(ordinary)).toBe(320);
 		expect(getCashFlowCeiling([...ordinary, flowDay(310, 5_000)])).toBe(320);
+	});
+
+	it('keeps every day on the scale once a company has grown', () => {
+		const small = Array.from({ length: 7 }, () => flowDay(1_000, 800));
+		const grown = Array.from({ length: 7 }, () => flowDay(4_000, 3_200));
+		expect(getCashFlowCeiling([...small, ...grown])).toBe(4_000);
+		expect(getCashFlowCeiling([...small, flowDay(4_000, 3_200)])).toBe(4_000);
+		expect(getCashFlowCeiling([flowDay(100, 90), flowDay(400, 350)])).toBe(400);
+	});
+
+	it('keeps spending on the scale when it stays high', () => {
+		const calm = Array.from({ length: 5 }, () => flowDay(300, 200));
+		const costly = Array.from({ length: 2 }, () => flowDay(300, 2_000));
+		expect(getCashFlowCeiling([...calm, ...costly])).toBe(2_000);
 	});
 
 	it('scales a single day, an idle day and no days at all', () => {
