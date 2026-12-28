@@ -33,6 +33,14 @@ describe('createLocaleFormatters', () => {
 		expect(createLocaleFormatters('zh-Hant').days(14).replace(/\s/g, '')).toBe('14天');
 	});
 
+	it('names a day by its distance from today', () => {
+		expect.assertions(3);
+		const { daysFromNow } = createLocaleFormatters('en');
+		expect([0, 1, 5].map((days) => daysFromNow(days))).toEqual(['today', 'tomorrow', 'in 5 days']);
+		expect(createLocaleFormatters('zh-Hant').daysFromNow(0)).toBe('今天');
+		expect(createLocaleFormatters('ja').daysFromNow(0)).toBe('今日');
+	});
+
 	it('formats integers, percents, dates, and lists', () => {
 		expect.assertions(5);
 		const format = createLocaleFormatters('en');

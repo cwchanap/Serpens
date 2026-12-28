@@ -30,19 +30,25 @@ export function buildCashFlowDays(reports: readonly DailyReport[], days: number)
 	}));
 }
 
-/** A day this many times above the typical one (such as payroll day) runs off the chart. */
-const CASH_FLOW_SPIKE_RATIO = 3;
+/** Spending this many times above the ordinary days (such as payroll) runs off the chart. */
+const SPENDING_SPIKE_RATIO = 3;
 
 /**
- * Top of the income/spending scale. Leaves spike days out so a monthly payroll
- * does not flatten every ordinary day around it.
+ * Top of the income/spending scale. A rare spending spike, at most one day in
+ * seven, is left off so a monthly payroll does not flatten the days around it.
+ * Income always fits, and so does spending that stays high.
  */
 export function getCashFlowCeiling(days: readonly CashFlowDay[]): number {
-	const peaks = days
-		.map((day) => Math.max(day.income, day.spending))
-		.sort((left, right) => left - right);
-	const typical = peaks[Math.floor((peaks.length - 1) / 2)] ?? 0;
-	return Math.max(1, ...peaks.filter((peak) => peak <= typical * CASH_FLOW_SPIKE_RATIO));
+	const spending = days.map((day) => day.spending).sort((left, right) => right - left);
+	const ordinary = Math.max(
+		1,
+		...days.map((day) => day.income),
+		...spending.slice(Math.floor(days.length / 7))
+	);
+	return Math.max(
+		ordinary,
+		...spending.filter((amount) => amount <= ordinary * SPENDING_SPIKE_RATIO)
+	);
 }
 
 export interface DailyKeyFigures {
