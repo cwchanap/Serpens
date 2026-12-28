@@ -8,16 +8,13 @@
 	import GameTray from '$lib/components/game/GameTray.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
 	import ManagersPanel from '$lib/components/game/ManagersPanel.svelte';
-	import PolicyPanel from '$lib/components/game/PolicyPanel.svelte';
 	import ProductChainsPanel from '$lib/components/game/ProductChainsPanel.svelte';
 	import ReportsPanel from '$lib/components/game/ReportsPanel.svelte';
-	import RetailSupplySources from '$lib/components/game/RetailSupplySources.svelte';
 	import SandboxProgression from '$lib/components/game/SandboxProgression.svelte';
 	import Scorecard from '$lib/components/game/Scorecard.svelte';
 	import StaffTeamPanel from '$lib/components/game/StaffTeamPanel.svelte';
-	import StoreOverview from '$lib/components/game/StoreOverview.svelte';
+	import StoresList from '$lib/components/game/StoresList.svelte';
 	import SupplyAdvisor from '$lib/components/game/SupplyAdvisor.svelte';
-	import { buildRetailCitySupplyViews } from '$lib/components/game/retailSupplySources';
 	import { buildLogisticsPanelView } from '$lib/components/game/logisticsPanel';
 	import type { GameShellTab, GameShellVariant } from '$lib/components/game/gameShell';
 	import { getFinanceMetrics } from '$lib/game/financeMetrics';
@@ -27,16 +24,11 @@
 	import type { ManualTransferInput } from '$lib/game/interCityLogistics';
 	import type { FinanceMetrics } from '$lib/game/financeMetrics';
 	import type { LogisticsPanelView } from '$lib/components/game/logisticsPanel';
-	import type {
-		CompanyPolicy,
-		GameState,
-		LoanTermDays,
-		ManagerDelegation,
-		PolicyOverrideScope
-	} from '$lib/game/types';
+	import type { GameState, LoanTermDays, ManagerDelegation, ProductId } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { MutationAvailability } from './gameRouteController';
 	import type { ManagementUi, ManagementUiCommands } from './managementUi.svelte';
+	import { createRuleSetter } from './policyRules';
 	import type { SupplyPlannerUi } from './supplyPlannerUi.svelte';
 
 	interface Props {
@@ -55,6 +47,11 @@
 		commands: ManagementUiCommands;
 		/** Notified with the removed route id, but only after a committed removal. */
 		onRouteRemoved: (routeId: string) => void;
+		/** Shows a store on its map, with a product's shelf when one is given. */
+		onOpenStore: (storeId: string, productId: ProductId | null) => void;
+		/** Opens the build tray for a new store. */
+		onBuildStore: () => void;
+		canBuildStore: boolean;
 	}
 
 	let {
@@ -67,7 +64,10 @@
 		availability,
 		disabledReason,
 		commands,
-		onRouteRemoved
+		onRouteRemoved,
+		onOpenStore,
+		onBuildStore,
+		canBuildStore
 	}: Props = $props();
 
 	const destination = $derived(ui.activeDestination);
@@ -82,17 +82,12 @@
 	const dailyResultView = $derived(buildDailyResultView(panelGame.reports));
 	const currentCash = $derived(game !== null ? game.cash : null);
 	const sandboxProgressionGame = $derived(mode === 'sandbox' ? game : null);
-	const retailSupplyDisabled = $derived(game === null || !availability.setRetailSupplySource);
 	// Expensive panel projections are gated on their own tab being active.
-	const storesTabActive = $derived(destination === 'stores' && tab === 'stores');
 	const financeMetrics = $derived(
 		destination === 'money' && tab === 'finance' ? getFinanceMetrics(panelGame) : null
 	);
 	const logisticsView = $derived(
 		destination === 'supply' && tab === 'routes' ? buildLogisticsPanelView(panelGame, i18n) : null
-	);
-	const retailSupplyViews = $derived(
-		storesTabActive ? buildRetailCitySupplyViews(panelGame, i18n) : null
 	);
 
 	let reportDays = $state(14);
@@ -105,7 +100,7 @@
 		});
 		switch (destination) {
 			case 'stores':
-				return [tabEntry('stores', 'stores'), tabEntry('rules', 'rule-pricing')];
+				return [tabEntry('stores', 'stores')];
 			case 'staff':
 				return [tabEntry('staff', 'people'), tabEntry('managers', 'crown')];
 			case 'supply':
@@ -124,8 +119,10 @@
 				return [];
 		}
 	});
-	// Moved panel bodies are old, wide content until their redesign ticket lands.
-	const variant = $derived<GameShellVariant>(destination === 'staff' ? 'normal' : 'wide');
+	// The other panel bodies are old, wide content until their redesign tickets land.
+	const variant = $derived<GameShellVariant>(
+		destination === 'stores' || destination === 'staff' ? 'normal' : 'wide'
+	);
 
 	// Removing the keyed tab body can drop focus on <body>; move it to the
 	// active tab button (or the shell itself) when that happens.
@@ -164,25 +161,11 @@
 		return logisticsView;
 	}
 
-	function changePolicy(patch: Partial<CompanyPolicy>): void {
-		if (game === null || !availability.updatePolicy) return;
-		void commands.updatePolicy(patch);
-	}
-
-	function setPolicyOverride(scope: PolicyOverrideScope, patch: Partial<CompanyPolicy>): void {
-		if (game === null || !availability.scopedPolicy) return;
-		void commands.setPolicyOverride(scope, patch);
-	}
-
-	function clearPolicyOverrideField(scope: PolicyOverrideScope, field: keyof CompanyPolicy): void {
-		if (game === null || !availability.scopedPolicy) return;
-		void commands.clearPolicyOverrideField(scope, field);
-	}
-
-	function resetPolicyOverrideScope(scope: PolicyOverrideScope): void {
-		if (game === null || !availability.scopedPolicy) return;
-		void commands.resetPolicyOverrideScope(scope);
-	}
+	const setRule = createRuleSetter({
+		getHasGame: () => game !== null,
+		getAvailability: () => availability,
+		getCommands: () => commands
+	});
 
 	function setManagerDelegation(delegation: ManagerDelegation): void {
 		if (game === null || !availability.delegation) return;
@@ -313,34 +296,21 @@
 {#snippet panelBody()}
 	{#key `${destination}:${tab}`}
 		{#if destination === 'stores'}
-			{#if tab === 'rules'}
-				<PolicyPanel
-					{i18n}
-					game={panelGame}
-					onChange={changePolicy}
-					onSetPolicyOverride={setPolicyOverride}
-					onClearPolicyOverrideField={clearPolicyOverrideField}
-					onResetPolicyOverrideScope={resetPolicyOverrideScope}
-					canUpdate={availability.updatePolicy}
-					canUpdateScoped={availability.scopedPolicy}
-					{disabledReason}
-				/>
-			{:else}
-				<div class="stores-surfaces">
-					<RetailSupplySources
-						retailCities={retailSupplyViews ?? []}
-						disabled={retailSupplyDisabled}
-						focusedRetailCityId={ui.focusedRetailSupplyCityId}
-						onChange={setRetailSupplySource}
-					/>
-					<StoreOverview
-						{i18n}
-						stores={panelGame.stores}
-						staff={panelGame.staff}
-						latestReports={summary.latest?.storeReports ?? []}
-					/>
-				</div>
-			{/if}
+			<StoresList
+				{i18n}
+				game={panelGame}
+				latestReports={summary.latest?.storeReports ?? []}
+				focusedSupplyCityId={ui.focusedRetailSupplyCityId}
+				{onOpenStore}
+				{onBuildStore}
+				onSetSupplySource={setRetailSupplySource}
+				onSetRule={setRule}
+				{canBuildStore}
+				canSetSupplySource={game !== null && availability.setRetailSupplySource}
+				canUpdateCompanyRules={game !== null && availability.updatePolicy}
+				canUpdateScopedRules={game !== null && availability.scopedPolicy}
+				{disabledReason}
+			/>
 		{:else if destination === 'staff'}
 			<!-- An alert that reopens this tab leaves any person or manager view. -->
 			{#key ui.openCount}
@@ -566,8 +536,7 @@
 	.report-windows button[aria-pressed='true'] {
 		background: var(--paper-300);
 	}
-	.decisions-surfaces,
-	.stores-surfaces {
+	.decisions-surfaces {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		align-items: start;
@@ -578,8 +547,7 @@
 		gap: 1rem;
 	}
 	@container shell (max-width: 980px) {
-		.decisions-surfaces,
-		.stores-surfaces {
+		.decisions-surfaces {
 			grid-template-columns: 1fr;
 		}
 	}

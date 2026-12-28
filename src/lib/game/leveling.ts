@@ -56,6 +56,13 @@ export function getUnlockedProductCount(level: number): number {
 	return 2;
 }
 
+/** The store level that unlocks the product at `catalogIndex` in the archetype's catalog. */
+export function getProductUnlockLevel(catalogIndex: number): number {
+	return [1, ...STORE_MILESTONE_LEVELS].find(
+		(level) => getUnlockedProductCount(level) > catalogIndex
+	)!;
+}
+
 /**
  * The product prefix an archetype's catalog actually grants at `level`. The
  * level-10 milestone budgets five categories, but only convenience authors

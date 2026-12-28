@@ -3640,15 +3640,6 @@ describe('GameRouteController', () => {
 				)
 			).toEqual({ status: 'sandbox-committed', changed: true });
 			expect(
-				await harness.controller.setPolicyOverride(
-					{ kind: 'store', storeId: 'store-1' },
-					{ pricing: 'premium', service: 'highTouch' }
-				)
-			).toEqual({ status: 'sandbox-committed', changed: true });
-			expect(
-				await harness.controller.resetPolicyOverrideScope({ kind: 'store', storeId: 'store-1' })
-			).toEqual({ status: 'sandbox-committed', changed: true });
-			expect(
 				await harness.controller.setManagerDelegation({
 					managerId: manager.id,
 					scope: { kind: 'store', storeId: 'store-1' },
@@ -3672,7 +3663,7 @@ describe('GameRouteController', () => {
 			expect(harness.controller.state.sandboxGame?.policyOverrides).toEqual([]);
 			expect(harness.controller.state.sandboxGame?.managerDelegations).toEqual([]);
 			await flushMicrotasks();
-			expect(harness.onAutoSave).toHaveBeenCalledTimes(6);
+			expect(harness.onAutoSave).toHaveBeenCalledTimes(4);
 		});
 
 		it('notifies the accepted-change observer once with the prior and published sandbox game for a cued command', async () => {
@@ -4126,9 +4117,6 @@ describe('GameRouteController', () => {
 				status: 'unavailable'
 			});
 			expect(await harness.controller.clearPolicyOverrideField(scope, 'pricing')).toEqual({
-				status: 'unavailable'
-			});
-			expect(await harness.controller.resetPolicyOverrideScope(scope)).toEqual({
 				status: 'unavailable'
 			});
 			expect(

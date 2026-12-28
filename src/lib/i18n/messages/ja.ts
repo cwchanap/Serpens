@@ -139,45 +139,10 @@ export const ja = {
 		}
 	},
 	tileInspector: {
-		onShift: '勤務中',
-		details: '詳細',
 		ariaLabel: 'タイルインスペクター',
 		close: 'タイルインスペクターを閉じる',
 		selectTile: '都市タイルを選択',
 		tileHeading: 'タイル {x}, {y}',
-		storeVitals: '店舗指標',
-		revenuePerDay: '日次売上',
-		storeResult: {
-			label: '店舗営業損益',
-			day: '{day}日目',
-			scopeSummary: 'この結果に含まれるもの',
-			scopeIncluded: 'この店舗レポートの粗利益・店舗運営費・在庫ロスのみで計算しています。',
-			scopeExcluded:
-				'外部輸入や共有の人件費・生産・物流・資金調達コストは、この店舗の結果には含まれません。'
-		},
-		stockHealth: '在庫健全度',
-		staffMorale: '従業員士気',
-		level: 'レベル {level} / {max}',
-		upgradeCard: {
-			heading: '店舗アップグレード',
-			levelTransition: 'レベル {from} → {to}',
-			cost: 'コスト {cost}',
-			revenueMultiplier: '売上 ×{before} → ×{after}',
-			unlocksProduct: '{product} を解放',
-			staffCapacity: 'スタッフ上限 {before} → {after}',
-			staffing:
-				'必要スタッフ マネージャー {beforeManagers} + 一般 {beforeGeneral} → マネージャー {afterManagers} + 一般 {afterGeneral}',
-			nextMilestone: '次のマイルストーン: レベル {level} で {product}'
-		},
-		upgrade: 'アップグレード - {cost}',
-		maxLevel: '最大レベル',
-		notEnoughCash: '現金が足りません。',
-		upgradeStatus: {
-			success: 'アップグレードが完了しました。',
-			reviewStockSupply: '{product}の在庫・補給を確認',
-			unchanged: 'レベルはすでに最新です。',
-			notApplied: 'アップグレードは適用されませんでした。'
-		},
 		openDetails: '詳細を開く ▸',
 		tileStats: 'タイル情報',
 		demand: '需要',
@@ -393,33 +358,16 @@ export const ja = {
 			other: '残り{days}日'
 		}
 	},
-	policyPanel: {
-		compactValues: {
-			pricing: { discount: '安値', competitive: '競争', standard: '標準', premium: '高値' },
-			inventory: { lean: '最小', balanced: '均衡', generous: '豊富' },
-			staffing: { minimal: '最小', efficient: '効率', service: '接客' },
-			marketing: { none: 'なし', awareness: '認知', promotions: '販促', loyalty: '常連' },
-			service: { speed: '速度', balanced: '均衡', highTouch: '丁寧' }
-		},
-		title: 'ポリシー',
-		scopeLabel: 'ポリシーの範囲',
-		targetLabel: 'ポリシーの対象',
-		scopes: {
-			company: '会社',
-			city: '都市',
-			store: '店舗'
-		},
-		selectedScope: '{scope}: {target}',
-		parent: '親: {value}',
-		provenance: {
-			company: '会社ポリシー',
-			city: '都市の上書き',
-			store: '店舗の上書き',
-			explicit: '明示的な上書き（{source}）',
-			inherited: '{source}から継承'
-		},
-		inheritField: '{field}を継承',
-		resetScope: '範囲をリセット'
+	rules: {
+		company: '会社のルール',
+		city: '{cityName}のルール',
+		store: '{storeName}のルール',
+		button: '{rule}: {value}、{step} / {total}',
+		current: '{rule}: {value}',
+		differsCompany: '会社のルールと異なります',
+		differsCity: '都市のルールと異なります',
+		restoreCompany: '{rule}: 会社のルールを使う',
+		restoreCity: '{rule}: 都市のルールを使う'
 	},
 	reportsPanel: {
 		dayRange: '{start}〜{end}日目',
@@ -682,26 +630,16 @@ export const ja = {
 		defaultName: '店舗 #{ordinal}',
 		location: '{neighborhood} ({x}, {y})'
 	},
-	storeOverview: {
+	storesList: {
 		title: '店舗',
-		dayOpen: '{day}日目',
-		metrics: {
-			revenue: '売上',
-			grossMargin: '粗利',
-			stock: '在庫',
-			imports: '外部輸入',
-			staff: 'スタッフ',
-			coverage: '充足'
-		},
-		productSources: '{storeName}の商品供給内訳',
-		warnings: '{storeName}の警告',
-		warehouseUnits: 'ローカル供給 {count}',
-		importedUnits: '外部輸入 {count}',
-		noWarnings: '現在の警告はありません。'
+		open: '{storeName}、レベル {level}',
+		build: '新しい店舗を開く',
+		missingProduct: '{storeName}: {product}、{status}',
+		missingStaff: '{storeName}: スタッフ不足',
+		nothingMissing: '不足はありません',
+		supplyLabel: '供給'
 	},
 	retailSupplySources: {
-		title: '小売供給元',
-		citySection: '{cityName}の供給元',
 		controlLabel: '{cityName}のローカル供給元',
 		controlDescription: '{cityName}がローカル供給を受け取る方法を選択します。',
 		importsOnly: '輸入のみ',
@@ -711,20 +649,28 @@ export const ja = {
 		overflowSingular: '超過: {units} 単位（{cost}）。',
 		noOverflow: '超過なし。'
 	},
-	storeStockTable: {
-		title: '{storeName}の在庫',
-		headings: {
-			product: '商品',
-			brand: 'ブランド',
-			stock: '在庫',
-			importCost: '輸入単価',
-			configuredPrice: '設定価格',
-			sellingPrice: '販売価格',
-			reorder: '再発注',
-			target: '目標',
-			status: '状態',
-			latest: '直近'
-		},
+	productShelf: {
+		close: '商品を閉じる',
+		back: '戻る',
+		lower: '下げる: {label}',
+		raise: '上げる: {label}',
+		margin: '1単位あたりの粗利: {amount}',
+		week: '今後7日間',
+		dayStocked: '{day}日目: 在庫あり',
+		dayLast: '{day}日目: 残りわずか',
+		dayEmpty: '{day}日目: 棚が空',
+		dayDelivery: '{day}日目: 販売後に入荷',
+		stock: '在庫 {stock}、{target} まで補充',
+		reorderPin: '{units} 未満で再発注',
+		targetPin: '{units} まで補充',
+		demand: '{units} / 日',
+		demandLabel: '1日の購入数は約 {units}',
+		demandUnknown: '販売実績なし',
+		warehouse: '{cityName}の倉庫に {units}',
+		noWarehouse: '仕入都市なし',
+		importEach: '1個 {price}',
+		importLabel: '1個 {price} で輸入',
+		details: '詳細',
 		inputLabels: {
 			brand: '{categoryName}のブランド',
 			sellingPrice: '{categoryName}の販売価格',
@@ -774,7 +720,7 @@ export const ja = {
 				'not-below-threshold':
 					'現在の在庫は再発注しきい値以上のため、まだ補充対象ではありません。実際の確認はその締め日の販売処理後に行われるため、本日の販売でしきい値を下回れば後から補充対象になることがあります。',
 				'blocked-by-zero-threshold':
-					'再発注しきい値が 0 のため補充されません。この行の再発注しきい値入力を上げてください。'
+					'再発注しきい値が 0 のため補充されません。しきい値を上げると入荷が再開します。'
 			},
 			receipt:
 				'前回の入荷 — {day} 日:都市倉庫から {warehouse} 単位、輸入 {imported} 単位({outcome})。過去の記録であり、現在の店頭在庫とは異なる場合があります。',
@@ -792,39 +738,58 @@ export const ja = {
 			unchanged: '変更はありません:再発注しきい値 {reorder}、目標在庫 {target}。',
 			notSaved: '在庫設定は保存されませんでした。'
 		},
-		actions: {
-			manageSupplySource: '仕入元を管理',
-			planSupply: '補給を計画'
-		}
+		actions: { manageSupplySource: '仕入元を管理', planSupply: '補給を計画' }
 	},
-	storeDetail: {
-		dismiss: '店舗詳細を閉じる',
-		eyebrow: '店舗詳細',
-		staffTitle: '{storeName}のスタッフ',
-		close: '閉じる',
-		closeLabel: '店舗詳細を閉じる',
-		sections: '{storeName}のセクション',
-		pressureSummary: {
-			title: '商品圧力',
-			neutral: '商品圧力は検出されませんでした。',
-			waste: '{productName}: {units} 単位を廃棄。',
-			shrink: '{productName}: {units} 単位の在庫減耗。',
-			stockout: '{productName}: 直近の確定日に在庫切れで {units} 単位の需要を損失。',
-			markdown: '{productName}: 値下げにより {amount} の売上を損失。',
-			obsolescence: '{productName}: 陳腐化により需要が {percent} に低下。',
-			freshness: '{productName}: 鮮度は {percent}%。',
-			inventoryLoss: '在庫損失費用: {amount}。'
+	storeDrawer: {
+		close: '店舗を閉じる',
+		previous: '前の店舗',
+		next: '次の店舗',
+		profitPerDay: '日次利益',
+		reputation: '評判',
+		product: '{product}: {price}、在庫 {stock}、{status}',
+		daysLeft: { one: '{count}日', other: '{count}日' },
+		lockedProduct: '{product}はレベル {level} で解放',
+		team: 'チーム',
+		manageStaff: 'スタッフを管理',
+		missingManager: 'マネージャー不足',
+		missingGeneral: 'スタッフ不足',
+		details: '詳細',
+		trend: '直近 {days} 件のレポートの売上',
+		coverage: 'スタッフ充足率',
+		revenuePerDay: '日次売上',
+		storeResult: {
+			label: '店舗営業損益',
+			day: '{day}日目',
+			scopeIncluded: 'この店舗レポートの粗利益・店舗運営費・在庫ロスのみで計算しています。',
+			scopeExcluded:
+				'外部輸入や共有の人件費・生産・物流・資金調達コストは、この店舗の結果には含まれません。'
 		},
-		tabs: {
-			stock: '在庫',
-			chain: '商品チェーン',
-			staff: 'スタッフ'
+		stockHealth: '在庫健全度',
+		staffMorale: '従業員士気',
+		level: 'レベル {level} / {max}',
+		dayOpen: '{day}日目',
+		grossMargin: '粗利',
+		imports: '外部輸入',
+		warnings: '{storeName}の警告',
+		noWarnings: '現在の警告はありません。',
+		upgradeCard: {
+			heading: '店舗アップグレード',
+			levelTransition: 'レベル {from} → {to}',
+			revenueMultiplier: '売上 ×{before} → ×{after}',
+			unlocksProduct: '{product} を解放',
+			staffCapacity: 'スタッフ上限 {before} → {after}',
+			staffing:
+				'必要スタッフ マネージャー {beforeManagers} + 一般 {beforeGeneral} → マネージャー {afterManagers} + 一般 {afterGeneral}'
+		},
+		upgrade: 'アップグレード - {cost}',
+		maxLevel: '最大レベル',
+		notEnoughCash: '現金が足りません。',
+		upgradeStatus: {
+			success: 'アップグレードが完了しました。',
+			reviewStockSupply: '{product}の在庫・補給を確認',
+			unchanged: 'レベルはすでに最新です。',
+			notApplied: 'アップグレードは適用されませんでした。'
 		}
-	},
-	storeProductChainPanel: {
-		ariaLabel: '{storeName}の商品チェーン',
-		categoryLabel: '商品カテゴリ',
-		empty: 'この店舗カテゴリで利用できるローカル生産チェーンはまだありません。'
 	},
 	productChainsPanel: {
 		overview: '概要',
@@ -1029,7 +994,7 @@ export const ja = {
 			mapViews: '小売 / 工業 / 世界ビュー',
 			goals: '目標を切り替え（創業前・シナリオでは資金 → 日次）',
 			stores: '店舗を切り替え',
-			rules: 'ルールを切り替え',
+			rules: '店舗と会社のルールを切り替え',
 			staff: 'スタッフを切り替え',
 			chains: 'チェーンを切り替え',
 			routes: 'ルートを切り替え',
@@ -1599,7 +1564,6 @@ export const ja = {
 		},
 		tabs: {
 			stores: '店舗',
-			rules: 'ルール',
 			staff: 'チーム',
 			managers: 'マネージャー',
 			chains: 'チェーン',

@@ -89,6 +89,30 @@ describe('GameDrawer', () => {
 		await unmount();
 	});
 
+	it('keeps a hidden title for assistive tech and shows a second pane beside the body', async () => {
+		await page.viewport(1440, 900);
+		const pane = createRawSnippet(() => ({ render: () => '<p>Second pane</p>' }));
+		const { unmount } = render(GameDrawer, baseProps({ titleHidden: true, pane }));
+
+		const dialog = page.getByRole('dialog', { name: 'Stores' });
+		await expect.element(dialog).toBeVisible();
+		expect(dialog.element().querySelector('h2')!.classList.contains('sr-only')).toBe(true);
+		const body = page.getByText('Drawer body').element().getBoundingClientRect();
+		const second = page.getByText('Second pane').element().getBoundingClientRect();
+		expect(body.right <= second.left || second.right <= body.left).toBe(true);
+		await unmount();
+	});
+
+	it('shows only the second pane on phones', async () => {
+		await page.viewport(390, 844);
+		const pane = createRawSnippet(() => ({ render: () => '<p>Second pane</p>' }));
+		const { unmount } = render(GameDrawer, baseProps({ pane }));
+
+		await expect.element(page.getByText('Second pane')).toBeVisible();
+		await expect.element(page.getByText('Drawer body')).not.toBeVisible();
+		await unmount();
+	});
+
 	it('moves focus in on open and returns it on close', async () => {
 		outside.focus();
 		const { unmount } = render(GameDrawer, baseProps());

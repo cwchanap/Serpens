@@ -8,25 +8,23 @@ import type {
 	ProductId,
 	StoreProductPatch
 } from '$lib/game/types';
-import StoreStockTable from './StoreStockTable.svelte';
+import ProductShelf from './ProductShelf.svelte';
 import SupplyAdvisor from './SupplyAdvisor.svelte';
 
 describe('current product/report boundary contracts', () => {
 	it('uses ProductId for retail stock and planner props', () => {
 		expect(true).toBe(true);
-		type StockProps = ComponentProps<typeof StoreStockTable>;
+		type ShelfProps = ComponentProps<typeof ProductShelf>;
 		type PlannerProps = ComponentProps<typeof SupplyAdvisor>;
 
-		expectTypeOf<StockProps['onUpdate']>().toEqualTypeOf<
+		expectTypeOf<ShelfProps['onUpdate']>().toEqualTypeOf<
 			(
 				storeId: string,
 				productId: ProductId,
 				patch: StoreProductPatch
-			) => Promise<GameRouteCommitResult | null> | void
+			) => Promise<GameRouteCommitResult | null>
 		>();
-		expectTypeOf<StockProps['allowedProductIds']>().toEqualTypeOf<
-			readonly ProductId[] | undefined
-		>();
+		expectTypeOf<ShelfProps['onPlanSupply']>().toEqualTypeOf<(productId: ProductId) => void>();
 		expectTypeOf<PlannerProps['productIds']>().toEqualTypeOf<readonly ProductId[]>();
 		expectTypeOf<PlannerProps['selectedProductId']>().toEqualTypeOf<ProductId | null>();
 		expectTypeOf<PlannerProps['onSelectProduct']>().toEqualTypeOf<(productId: ProductId) => void>();

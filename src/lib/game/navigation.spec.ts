@@ -20,10 +20,10 @@ const expectedTable: Array<{
 	{
 		id: 'stores',
 		shell: 'drawer',
-		tabs: ['stores', 'rules'],
+		tabs: ['stores'],
 		shortcuts: [
 			{ key: 't', tab: 'stores' },
-			{ key: 'p', tab: 'rules' }
+			{ key: 'p', tab: 'stores' }
 		]
 	},
 	{
@@ -88,7 +88,7 @@ describe('navigation model', () => {
 		expect(GAME_DESTINATION_SHORTCUTS).toEqual({
 			b: { destination: 'build', tab: null },
 			t: { destination: 'stores', tab: 'stores' },
-			p: { destination: 'stores', tab: 'rules' },
+			p: { destination: 'stores', tab: 'stores' },
 			h: { destination: 'staff', tab: 'staff' },
 			g: { destination: 'supply', tab: 'chains' },
 			l: { destination: 'supply', tab: 'routes' },
@@ -113,7 +113,7 @@ describe('navigation model', () => {
 		});
 		expect(resolveDestinationShortcut('P', context)).toEqual({
 			destination: 'stores',
-			tab: 'rules'
+			tab: 'stores'
 		});
 		expect(resolveDestinationShortcut('h', context)).toEqual({
 			destination: 'staff',

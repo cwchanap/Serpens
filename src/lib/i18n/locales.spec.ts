@@ -73,9 +73,6 @@ describe('locale resolution', () => {
 			'reportsPanel.attribution.localSupplyUnavailable',
 			'reportsPanel.attribution.externalImports',
 			'reportsPanel.attribution.externalImportsUnavailable',
-			'storeOverview.metrics.imports',
-			'storeOverview.warehouseUnits',
-			'storeOverview.importedUnits',
 			'productChainsPanel.cityInventoryFlow',
 			'productChainsPanel.scopeAria',
 			'productChainsPanel.activeIndustryInventory',
@@ -98,8 +95,6 @@ describe('locale resolution', () => {
 
 	it('provides the identical retail supply source control key set in every supported locale', () => {
 		const keys = [
-			'retailSupplySources.title',
-			'retailSupplySources.citySection',
 			'retailSupplySources.controlLabel',
 			'retailSupplySources.controlDescription',
 			'retailSupplySources.importsOnly',

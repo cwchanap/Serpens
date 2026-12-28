@@ -7,6 +7,7 @@ import {
 	isMilestoneLevel,
 	getUnlockedProductCount,
 	getUnlockedProductIds,
+	getProductUnlockLevel,
 	getStoreRevenueMultiplier,
 	getStoreStaffCapacityBonus,
 	getStoreUpgradeCost,
@@ -35,6 +36,11 @@ describe('leveling math', () => {
 		expect(isMilestoneLevel(8)).toBe(false);
 		expect(isMilestoneLevel(9)).toBe(false);
 		expect(isMilestoneLevel(10)).toBe(true);
+	});
+
+	test('names the level that unlocks each product of the catalog', () => {
+		expect.assertions(1);
+		expect([0, 1, 2, 3, 4].map(getProductUnlockLevel)).toEqual([1, 1, 4, 7, 10]);
 	});
 
 	test('unlocked category count steps at milestones', () => {

@@ -10,6 +10,7 @@
 	import ShortcutCheatSheet from '$lib/components/game/ShortcutCheatSheet.svelte';
 	import TimeControls from '$lib/components/game/TimeControls.svelte';
 	import TopStrip from '$lib/components/game/TopStrip.svelte';
+	import { isGameRouteCommitted } from '$lib/game/commandResult';
 	import { buildAlertReadModel, EMPTY_ALERT_READ_MODEL } from '$lib/game/alertReadModel';
 	import {
 		buildStockStatusContextsByStore,
@@ -200,7 +201,7 @@
 		onReviewPurchase: (purchase) => construction.review(purchase),
 		onSelection: () => closeOtherPanels({ keepSelection: true, clearManagementFocus: true }),
 		onViewChanged: () => {
-			retail.close();
+			retail.closeShelf();
 			clearTypingFocus();
 		},
 		commands: gameRouteController
@@ -256,8 +257,8 @@
 		isAdvisorTabActive: () => management.isAdvisorTabActive(),
 		onOpenAdvisor: () => management.openDestination('supply', 'advisor')
 	});
-	// Retail inspection owner: selected tile/store/report, the focused
-	// store-detail selection card and the guarded store-product mutations.
+	// Retail inspection owner: selected tile/store/report, the open product
+	// shelf and the guarded store-product mutations.
 	const retail = createRetailInspection({
 		getGame: () => game,
 		getCity: () => session.activeRetailCity,
@@ -374,7 +375,7 @@
 		else if (management.activeDestination === 'events') openOverlays.add('events');
 		else if (management.activeDestination !== null) openOverlays.add('management-panel');
 		if (construction.isMenuOpen) openOverlays.add('build-menu');
-		if (retail.focus.isOpen) openOverlays.add('store-detail');
+		if (retail.openProduct !== null) openOverlays.add('product-shelf');
 		return {
 			openOverlays,
 			isPlacementActive: construction.isPlacementModeActive,
@@ -456,7 +457,7 @@
 	interface CloseOtherPanelsOptions {
 		/** Keep an in-progress placement/rail route (modals can open over it and return). */
 		keepPlacement?: boolean;
-		/** Keep the current map selection (selection handoffs and store-detail replacement). */
+		/** Keep the current map selection (selection handoffs). */
 		keepSelection?: boolean;
 		/** Dismiss the open destination with its user-close focus clearing. */
 		clearManagementFocus?: boolean;
@@ -475,7 +476,7 @@
 		construction.hideMenu();
 		if (options.clearManagementFocus) management.close();
 		else management.hide();
-		retail.close();
+		retail.closeShelf();
 		if (!(options.keepPlacement && construction.isPlacementModeActive)) {
 			construction.cancel();
 			if (!options.keepSelection) clearMapSelections();
@@ -551,9 +552,29 @@
 		setCheatSheet(!isCheatSheetOpen);
 	}
 
-	function openStoreDetail(productId: ProductId | null): void {
-		closeOtherPanels({ keepSelection: true, keepPlacement: true });
-		retail.open(productId);
+	/** Shows a store's drawer on its own city map, with a product's shelf when one is given. */
+	async function openStore(storeId: string, productId: ProductId | null): Promise<void> {
+		const store = game?.stores.find((candidate) => candidate.id === storeId);
+		if (!store) return;
+		const cityId = store.cityId as WorldCityId;
+		if (cityId !== session.activeRetailCity.id) {
+			if (!worldCitySelectionAvailable || !allowedWorldCityIds.includes(cityId)) return;
+			const result = await gameRouteController.selectAlertCity(cityId);
+			if (!isGameRouteCommitted(result)) return;
+		}
+		showRetailTile(store.tileId, productId);
+	}
+
+	function showRetailTile(tileId: string, productId: ProductId | null): void {
+		showMap('retail');
+		closeOtherPanels({ keepSelection: true, clearManagementFocus: true });
+		session.acceptReadOnlySelection('retail', tileId);
+		if (productId) retail.openShelf(productId);
+	}
+
+	function openStoreBuildTray(): void {
+		showMap('retail');
+		construction.openMenu();
 	}
 
 	function handleGuidanceAction(action: RouteGuidanceAction): void {
@@ -589,7 +610,7 @@
 		session.clearSelection('industryTile');
 		session.clearSelection('worldCity');
 		session.clearSelection('logisticsRoute');
-		retail.close();
+		retail.closeShelf();
 		construction.hideMenu();
 		// Pause the auto-tick whenever the active play mode or scenario run
 		// changes (start/restart/import a challenge, return to sandbox, etc.)
@@ -646,7 +667,7 @@
 		session.clearSelection('worldCity');
 		session.clearSelection('logisticsRoute');
 		construction.cancel();
-		retail.close();
+		retail.closeShelf();
 		// Only a successful load re-arms the sandbox opening and cash guidance.
 		sandboxOpeningGuidanceDismissed = false;
 		cashRecoveryDismissed = false;
@@ -705,10 +726,7 @@
 			if (result.status !== 'committed' && result.status !== 'sandbox-committed') return;
 		}
 		if (destination.kind === 'retail') {
-			showMap('retail');
-			closeOtherPanels({ keepSelection: true, clearManagementFocus: true });
-			session.acceptReadOnlySelection('retail', destination.tileId);
-			retail.openDirect(destination.productId);
+			showRetailTile(destination.tileId, destination.productId);
 			return;
 		}
 		showMap('industry');
@@ -763,11 +781,11 @@
 			case 'management-panel':
 				management.close();
 				break;
-			case 'store-detail':
-				// Blur first: an edited field commits on change, which needs the store
-				// still selected. Removing the field would fire it too late.
+			case 'product-shelf':
+				// Blur first: an edited field commits on change, which needs the shelf
+				// still open. Removing the field would fire it too late.
 				if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-				retail.closeInspector();
+				retail.closeShelf();
 				break;
 			case 'build-menu':
 				construction.hideMenu();
@@ -790,7 +808,7 @@
 		if (kind !== 'logisticsRoute') {
 			session.clearSelection('logisticsRoute');
 		}
-		if (kind === 'retailTile') retail.close();
+		if (kind === 'retailTile') retail.closeShelf();
 		clearTypingFocus();
 	}
 
@@ -858,7 +876,7 @@
 	<BottomBar
 		{i18n}
 		activeMapView={session.activeMapView}
-		activeDestination={management.activeDestination}
+		activeDestination={management.activeDestination ?? (retail.selectedStore ? 'stores' : null)}
 		buildActive={construction.isMenuOpen}
 		badges={alertReadModel.badges}
 		buildDisabled={session.activeMapView === 'world' ||
@@ -981,8 +999,8 @@
 			onBuildRailFromBuilding={mutationAvailability.buildRail
 				? (id) => void startRailFromBuilding(id)
 				: undefined}
-			onPlayClickSfx={() => playSfx('sfx.ui.click')}
-			onOpenStoreDetails={openStoreDetail}
+			onSelectStore={(storeId) => void openStore(storeId, retail.openProduct?.productId ?? null)}
+			onManageStaff={() => openDestination('staff')}
 		/>
 	</section>
 
@@ -998,6 +1016,9 @@
 			disabledReason={mutationDisabledReason}
 			commands={gameRouteController}
 			onRouteRemoved={session.acceptRouteRemoved}
+			onOpenStore={(storeId, productId) => void openStore(storeId, productId)}
+			onBuildStore={openStoreBuildTray}
+			canBuildStore={construction.canStartRetailExpansion}
 		/>
 	{/if}
 

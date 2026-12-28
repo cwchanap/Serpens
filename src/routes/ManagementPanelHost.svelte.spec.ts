@@ -17,6 +17,7 @@ import type {
 	DecisionItem,
 	GameState,
 	IndustrialBuildingTypeId,
+	ProductId,
 	RecurringRoute
 } from '$lib/game/types';
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
@@ -48,7 +49,6 @@ type OpenAt =
 	| 'goals'
 	| 'events'
 	| 'stores'
-	| 'rules'
 	| 'staff'
 	| 'daily'
 	| 'reports'
@@ -68,6 +68,9 @@ interface HostProps {
 	disabledReason: string | null;
 	commands: ManagementUiCommands;
 	onRouteRemoved: (routeId: string) => void;
+	onOpenStore: (storeId: string, productId: ProductId | null) => void;
+	onBuildStore: () => void;
+	canBuildStore: boolean;
 }
 
 function managementCommands(): ManagementUiCommands {
@@ -76,7 +79,6 @@ function managementCommands(): ManagementUiCommands {
 		updatePolicy: vi.fn(unavailable),
 		setPolicyOverride: vi.fn(unavailable),
 		clearPolicyOverrideField: vi.fn(unavailable),
-		resetPolicyOverrideScope: vi.fn(unavailable),
 		setManagerDelegation: vi.fn(unavailable),
 		removeManagerDelegation: vi.fn(unavailable),
 		resolveDecision: vi.fn(unavailable),
@@ -191,9 +193,6 @@ function openAtEntry(ui: ManagementUi, openAt: OpenAt): void {
 		case 'events':
 			ui.openDestination('events');
 			break;
-		case 'rules':
-			ui.openDestination('stores', 'rules');
-			break;
 		case 'stores':
 			ui.openDestination('stores', 'stores');
 			break;
@@ -272,7 +271,10 @@ function hostProps(overrides: HostPropsOverrides = {}): HostProps {
 		availability,
 		disabledReason: disabledReason ?? 'Unavailable in this challenge.',
 		commands: commands ?? managementCommands(),
-		onRouteRemoved: onRouteRemoved ?? vi.fn()
+		onRouteRemoved: onRouteRemoved ?? vi.fn(),
+		onOpenStore: vi.fn(),
+		onBuildStore: vi.fn(),
+		canBuildStore: true
 	};
 	if (openAt) openAtEntry(ui, openAt);
 	return props;
@@ -325,8 +327,6 @@ describe('ManagementPanelHost', () => {
 	});
 
 	it.each([
-		'stores',
-		'rules',
 		'chains',
 		'routes',
 		'advisor',
@@ -540,27 +540,24 @@ describe('ManagementPanelHost', () => {
 		// ...but does not change focusedFinanceLoanId.
 		expect(props.ui.focusedFinanceLoanId).toBe('loan-1');
 	});
-	it('renders retail supply sources and the store overview in the stores panel', async () => {
-		expect.assertions(3);
-		const props = hostProps({
-			openAt: 'stores',
-			availability: mutationAvailability({ setRetailSupplySource: false })
-		});
+	it('opens a store, a missing product and the build tray from the stores list', async () => {
+		expect.assertions(4);
+		const base = compositionGame();
+		const store = {
+			...base.stores[0]!,
+			products: base.stores[0]!.products.map((product) => ({ ...product, lots: [] }))
+		};
+		const props = hostProps({ openAt: 'stores', game: { ...base, stores: [store] } });
 		render(ManagementPanelHost, props);
 
-		await expect
-			.element(page.getByRole('heading', { name: props.i18n.t('retailSupplySources.title') }))
-			.toBeVisible();
-		await expect
-			.element(
-				page
-					.getByRole('region', { name: props.i18n.t('storeOverview.title') })
-					.getByRole('heading', { name: props.i18n.t('storeOverview.title') })
-			)
-			.toBeVisible();
-		await expect
-			.element(page.getByRole('combobox', { name: 'Local supply source for Harbor City' }))
-			.toBeDisabled();
+		const row = page.getByTestId(`store-row-${store.id}`);
+		await row.getByRole('button').first().click();
+		expect(props.onOpenStore).toHaveBeenLastCalledWith(store.id, null);
+		await row.getByRole('button', { name: /Bottled Water/ }).click();
+		expect(props.onOpenStore).toHaveBeenLastCalledWith(store.id, 'bottled-water');
+		await page.getByRole('button', { name: 'Open a new store' }).click();
+		expect(props.onBuildStore).toHaveBeenCalledTimes(1);
+		expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('normal');
 	});
 
 	it('disables the starter supply selector before a company exists', async () => {
@@ -620,29 +617,27 @@ describe('ManagementPanelHost', () => {
 			.toBeVisible();
 	});
 
-	it('maps policy mutation availability to the policy control', async () => {
+	it('sends company rules from the stores list', async () => {
 		expect.assertions(1);
-		const props = hostProps({
-			openAt: 'rules',
-			availability: mutationAvailability({ updatePolicy: false })
-		});
+		const props = hostProps({ openAt: 'stores' });
 		render(ManagementPanelHost, props);
 
-		await expect.element(page.getByRole('combobox', { name: 'Pricing' })).toBeDisabled();
+		await page.getByRole('button', { name: /^Pricing:/ }).click();
+
+		expect(props.commands.updatePolicy).toHaveBeenCalledWith({ pricing: 'premium' });
 	});
 
-	it('keeps company policy editable while scoped policy controls are unavailable', async () => {
-		expect.assertions(3);
-		const props = hostProps({
-			openAt: 'rules',
-			availability: mutationAvailability({ scopedPolicy: false })
-		});
-		render(ManagementPanelHost, props);
+	it('locks the company rules when the run does not allow them', async () => {
+		expect.assertions(1);
+		render(
+			ManagementPanelHost,
+			hostProps({
+				openAt: 'stores',
+				availability: mutationAvailability({ updatePolicy: false })
+			})
+		);
 
-		await expect.element(page.getByLabelText('Pricing')).toBeEnabled();
-		await page.getByLabelText('Policy scope').selectOptions('city');
-		await expect.element(page.getByLabelText('Pricing')).toBeDisabled();
-		await expect.element(page.getByText('Unavailable in this challenge.')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: /^Pricing:/ })).toBeDisabled();
 	});
 
 	it('switches between Team and Managers and forwards delegation changes', async () => {
@@ -1081,12 +1076,10 @@ describe('ManagementPanelHost', () => {
 		expect(body.scrollTop).toBe(0);
 	});
 
-	it('keeps old panels wide and the redesigned Staff drawer at its normal width', async () => {
+	it('keeps old panels wide and the redesigned drawers at their normal width', async () => {
 		for (const openAt of [
 			'goals',
 			'events',
-			'stores',
-			'rules',
 			'daily',
 			'reports',
 			'finance',
@@ -1098,8 +1091,11 @@ describe('ManagementPanelHost', () => {
 			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('wide');
 			await view.unmount();
 		}
-		render(ManagementPanelHost, hostProps({ openAt: 'staff' }));
-		expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('normal');
+		for (const openAt of ['stores', 'staff'] as const) {
+			const view = render(ManagementPanelHost, hostProps({ openAt }));
+			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('normal');
+			await view.unmount();
+		}
 	});
 
 	it('opens the Advisor tab and forwards category, horizon and action through the real owner', async () => {

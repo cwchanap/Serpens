@@ -21,6 +21,7 @@ import {
 	resumeButton,
 	resumeSimulation,
 	selectSimulationSpeed,
+	setRule,
 	timeControls
 } from './gameE2eHelpers';
 
@@ -116,9 +117,9 @@ test('automatic day clock keeps advancing across a non-day mutation', async ({ p
 	// company policy. Management panels intentionally do not block the clock, so
 	// this is exactly the case where subscribing the timer to the whole snapshot
 	// would clear the pending timeout and restart the day delay.
-	const policies = await openPanel(page, 'rules');
-	await policies.getByLabel(/pricing/i).selectOption('premium');
-	await closePanel(page, 'rules');
+	const stores = await openPanel(page, 'stores');
+	await setRule(stores, 'Company rules', 'pricing', 'Premium');
+	await closePanel(page, 'stores');
 	await page.clock.runFor(0);
 
 	// Deadline assertion: at 999ms since arming the day must not have
@@ -177,16 +178,15 @@ test('automatic day clock keeps advancing across a non-day mutation in scenario 
 	// day delay — the exact regression the sandbox test pins for snapshot
 	// re-subscription, here scoped to the scenario command-busy flag.
 	//
-	// The First Profit challenge starts with pricing 'premium', so select
-	// 'standard' to ensure the command actually changes the game (a no-op
-	// 'premium'->'premium' publish would not exercise the command-busy path).
+	// The First Profit challenge starts with pricing 'premium', and one tap
+	// moves the rule on to 'discount', so the command changes the game.
 	// This also pins that an ordinary scenario command does NOT pause the
 	// auto-tick: resetTransientViewState() must be keyed on run identity
 	// (runId/status), not the run object reference, which changes on every
 	// command publish.
-	const policies = await openPanel(page, 'rules');
-	await policies.getByLabel(/pricing/i).selectOption('standard');
-	await closePanel(page, 'rules');
+	const stores = await openPanel(page, 'stores');
+	await setRule(stores, 'Company rules', 'pricing', 'Discount');
+	await closePanel(page, 'stores');
 	// Wait for the scenario command to finish persisting so advanceDay is true
 	// again before the day timer fires.
 	await expect(page.locator('main.app')).toHaveAttribute('data-scenario-command-pending', 'false');

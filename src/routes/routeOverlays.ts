@@ -8,7 +8,7 @@ export type ModalOverlayId =
 	| 'goals'
 	| 'events';
 
-export type DockOverlayId = 'management-panel' | 'build-menu' | 'store-detail';
+export type DockOverlayId = 'management-panel' | 'build-menu' | 'product-shelf';
 
 export type OverlayId = ModalOverlayId | DockOverlayId;
 
@@ -46,7 +46,7 @@ export const OVERLAY_SURFACE: Readonly<Record<OverlayId, OverlaySurface>> = Obje
 	events: 'modal',
 	'management-panel': 'dock',
 	'build-menu': 'dock',
-	'store-detail': 'dock'
+	'product-shelf': 'dock'
 });
 
 export type OverlaySnapshot = {
@@ -76,7 +76,7 @@ export type EscapeResolution =
 
 // Modal surfaces resolve first (dialogs that keep Escape for themselves are
 // handled before this list); then the rail canvas / placement; then drawer and
-// tray; then store detail and map selections; then the menu fallback.
+// tray; then the product shelf and map selections; then the menu fallback.
 export const ESCAPE_MODAL_ORDER = [
 	'scenario-results',
 	'save-panel',
@@ -131,7 +131,7 @@ export function resolveEscapeTarget(snapshot: OverlaySnapshot): EscapeResolution
 	for (const overlay of ESCAPE_DOCK_ORDER) {
 		if (open.has(overlay)) return { type: 'close-overlay', overlay };
 	}
-	if (open.has('store-detail')) return { type: 'close-overlay', overlay: 'store-detail' };
+	if (open.has('product-shelf')) return { type: 'close-overlay', overlay: 'product-shelf' };
 	if (snapshot.selected.worldCity) return { type: 'clear-selection', kind: 'worldCity' };
 	if (snapshot.selected.retailTile) return { type: 'clear-selection', kind: 'retailTile' };
 	if (snapshot.selected.industryTile) return { type: 'clear-selection', kind: 'industryTile' };

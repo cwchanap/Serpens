@@ -12,6 +12,10 @@
 		tabsLabel?: string;
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
+		/** Keeps the title for assistive tech only; the content shows its own heading. */
+		titleHidden?: boolean;
+		/** Second pane beside the drawer; replaces the drawer's content on narrow windows. */
+		pane?: Snippet;
 		scrollResetKey?: string;
 		children: Snippet;
 	}
@@ -25,6 +29,8 @@
 		tabsLabel,
 		onSelectTab = () => {},
 		variant = 'normal',
+		titleHidden = false,
+		pane,
 		scrollResetKey,
 		children
 	}: Props = $props();
@@ -41,7 +47,7 @@
 </script>
 
 <div
-	class={['game-drawer', { wide: variant === 'wide' }]}
+	class={['game-drawer', { wide: variant === 'wide', 'has-pane': pane !== undefined }]}
 	role="dialog"
 	aria-labelledby={`${titleId}-title`}
 	data-shell="drawer"
@@ -49,8 +55,8 @@
 	tabindex="-1"
 	{@attach focusNonModalShell}
 >
-	<header class="game-drawer-header">
-		<h2 id={`${titleId}-title`}>{title}</h2>
+	<header class={['game-drawer-header', { 'title-hidden': titleHidden }]}>
+		<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden }}>{title}</h2>
 		<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
 			<svg aria-hidden="true" viewBox="0 0 24 24">
 				<path d="M5 5l14 14M19 5L5 19" />
@@ -63,6 +69,11 @@
 	<div class="game-drawer-body" bind:this={body}>
 		{@render children()}
 	</div>
+	{#if pane}
+		<div class="game-drawer-pane">
+			{@render pane()}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -113,6 +124,10 @@
 		color: var(--frame-cream);
 	}
 
+	.game-drawer-header.title-hidden {
+		display: contents;
+	}
+
 	.game-shell-close {
 		position: absolute;
 		top: -12px;
@@ -143,6 +158,31 @@
 		min-height: 0;
 		overflow: auto;
 		overscroll-behavior: contain;
+	}
+
+	.game-drawer-pane {
+		position: absolute;
+		right: calc(100% + var(--frame-gap));
+		bottom: 0;
+		display: flex;
+		width: 430px;
+		max-height: 100%;
+	}
+
+	/* No room beside the drawer: the pane takes the place of its content. */
+	@media (max-width: 980px) {
+		.has-pane > .game-drawer-body,
+		.has-pane > .game-drawer-header h2 {
+			display: none;
+		}
+
+		.game-drawer-pane {
+			position: static;
+			flex: 0 1 auto;
+			width: auto;
+			min-height: 0;
+			max-height: none;
+		}
 	}
 
 	@media (max-width: 600px) {

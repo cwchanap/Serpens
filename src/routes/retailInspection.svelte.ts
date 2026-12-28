@@ -1,5 +1,4 @@
 import { selectRetailInspector } from './mapInspectorRoute';
-import { createStoreDetailFocus, type StoreDetailFocus } from './storeDetailFocus.svelte';
 import { summarizeReports } from '$lib/game/reports';
 import { resolveWorldCityId } from '$lib/game/cityInventory';
 import type {
@@ -10,6 +9,7 @@ import type {
 	GameState,
 	ProductId,
 	Store,
+	StoreProduct,
 	StoreProductPatch,
 	WorldCityId
 } from '$lib/game/types';
@@ -44,17 +44,20 @@ interface RetailInspectionOptions {
 
 /**
  * Retail inspection owner: the selected retail tile/store with its latest
- * report, the focused store-detail overlay (reusing the existing focus
- * factory — there is no second open/product atom), the individual edit
- * permission flags and the guarded store-product mutations. Handing off to
- * management/planner closes the focus overlay first; dismissing the inspector
- * also clears the map selection through the root callback.
+ * report, the product whose shelf is open beside the store, the individual
+ * edit permission flags and the guarded store-product mutations. Dismissing
+ * the inspector also clears the map selection through the root callback.
  */
 export function createRetailInspection(options: RetailInspectionOptions) {
 	const selected = $derived(
 		selectRetailInspector(options.getGame(), options.getCity(), options.getSelectedTileId())
 	);
-	const focus: StoreDetailFocus = createStoreDetailFocus(() => selected.selectedStore !== null);
+	// Transient and never persisted. An alert may set it before its store is selected.
+	let openProductId = $state<ProductId | null>(null);
+	let shelfRevision = $state(0);
+	const openProduct = $derived(
+		selected.selectedStore?.products.find((product) => product.productId === openProductId) ?? null
+	);
 	const summary = $derived.by(() => {
 		const game = options.getGame();
 		return game ? summarizeReports(game.reports) : summarizeReports([]);
@@ -73,12 +76,10 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 	function manageSupplySource(retailCityId: string): void {
 		const cityId = resolveWorldCityId(retailCityId);
 		if (!cityId) return;
-		focus.close();
 		options.onManageSupply(cityId);
 	}
 
 	function planSupplyProduct(productId: ProductId): void {
-		focus.close();
 		options.onPlanProduct(productId);
 	}
 
@@ -126,7 +127,7 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 
 	function closeInspector(): void {
 		options.onClearRetailSelection();
-		focus.close();
+		openProductId = null;
 	}
 
 	return {
@@ -139,8 +140,9 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 		get latestReport(): DailyStoreReport | null {
 			return latestReport;
 		},
-		get focus(): StoreDetailFocus {
-			return focus;
+		/** Product whose shelf is open; null when closed or not sold by this store. */
+		get openProduct(): StoreProduct | null {
+			return openProduct;
 		},
 		get canUpgradeStore(): boolean {
 			return canUpgradeStore;
@@ -154,16 +156,16 @@ export function createRetailInspection(options: RetailInspectionOptions) {
 		get canUpdateBrand(): boolean {
 			return canUpdateBrand;
 		},
-		/** Guarded overlay open: ordinary opening clears the product focus. */
-		open(productId: ProductId | null = null): void {
-			focus.open(productId);
+		/** Changes on every open, so opening the same product again starts a fresh shelf. */
+		get shelfRevision(): number {
+			return shelfRevision;
 		},
-		/** Stock-alert deep-link: opens focused, possibly before any selection. */
-		openDirect(productId: ProductId | null): void {
-			focus.openDirect(productId);
+		openShelf(productId: ProductId): void {
+			openProductId = productId;
+			shelfRevision += 1;
 		},
-		close(): void {
-			focus.close();
+		closeShelf(): void {
+			openProductId = null;
 		},
 		closeInspector,
 		manageSupplySource,

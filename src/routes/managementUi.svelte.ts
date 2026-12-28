@@ -16,7 +16,6 @@ export type ManagementUiCommands = Pick<
 	| 'updatePolicy'
 	| 'setPolicyOverride'
 	| 'clearPolicyOverrideField'
-	| 'resetPolicyOverrideScope'
 	| 'setManagerDelegation'
 	| 'removeManagerDelegation'
 	| 'resolveDecision'

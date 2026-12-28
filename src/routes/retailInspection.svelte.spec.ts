@@ -135,54 +135,35 @@ it('re-derives the selected tile, store and latest report from live inputs', () 
 	expect(ui.selectedStore).toBeNull();
 });
 
-it('keeps the guarded focus contract: ordinary open clears, milestone preserves', () => {
-	const mounted = mountRetail();
-	const { ui } = mounted;
-	expect(ui.focus.isOpen).toBe(false);
-
-	// Ordinary opening clears any focused product.
-	ui.focus.openDirect('snacks');
-	expect(ui.focus.focusedProductId).toBe('snacks');
-	ui.open();
-	expect(ui.focus.isOpen).toBe(true);
-	expect(ui.focus.focusedProductId).toBeNull();
-
-	// Milestone handoff opening preserves its requested product focus.
-	ui.open('soft-drinks');
-	expect(ui.focus.isOpen).toBe(true);
-	expect(ui.focus.focusedProductId).toBe('soft-drinks');
-
-	// The guard still refuses to open without a selected store.
-	ui.close();
-	mounted.holder.selectedTileId = null;
-	ui.open('snacks');
-	expect(ui.focus.isOpen).toBe(false);
-
-	// A direct (stock-alert) open may precede the selection itself.
-	ui.openDirect('bottled-water');
-	expect(ui.focus.isOpen).toBe(true);
-	expect(ui.focus.focusedProductId).toBe('bottled-water');
-	expect(ui.selectedStore).toBeNull();
-
-	// Close clears both focus atoms.
-	mounted.holder.selectedTileId = mounted.holder.game!.stores[0]!.tileId;
-	ui.close();
-	expect(ui.focus.isOpen).toBe(false);
-	expect(ui.focus.focusedProductId).toBeNull();
-});
-
-it('keeps a vanished selection hidden without resetting the focus overlay', () => {
+it('opens the shelf only for products the selected store sells', () => {
 	const mounted = mountRetail();
 	const { ui, holder } = mounted;
-	ui.openDirect('snacks');
-	expect(ui.focus.isOpen).toBe(true);
-	expect(ui.selectedStore).not.toBeNull();
+	const store = holder.game!.stores[0]!;
+	expect(ui.openProduct).toBeNull();
 
-	holder.game = null;
-	expect(ui.selectedStore).toBeNull();
-	// The focus overlay survives the vanished selection — no reset effect.
-	expect(ui.focus.isOpen).toBe(true);
-	expect(ui.focus.focusedProductId).toBe('snacks');
+	ui.openShelf('snacks');
+	expect(ui.openProduct).toEqual(store.products.find((item) => item.productId === 'snacks'));
+
+	// Not unlocked yet, so there is no shelf to show.
+	ui.openShelf('soft-drinks');
+	expect(ui.openProduct).toBeNull();
+
+	ui.openShelf('snacks');
+	ui.closeShelf();
+	expect(ui.openProduct).toBeNull();
+});
+
+it('lets an alert open the shelf before its store is selected', () => {
+	const mounted = mountRetail();
+	const { ui, holder } = mounted;
+	const { tileId } = holder.game!.stores[0]!;
+	holder.selectedTileId = null;
+
+	ui.openShelf('bottled-water');
+	expect(ui.openProduct).toBeNull();
+
+	holder.selectedTileId = tileId;
+	expect(ui.openProduct?.productId).toBe('bottled-water');
 });
 
 it('applies price patches first, then inventory defaults from the current product', async () => {
@@ -271,34 +252,26 @@ it('forwards the original command results for price and upgrade edits', async ()
 	expect(await ui.upgradeStore(store.id)).toBeNull();
 });
 
-it('hands off supply and planner actions through the root callbacks after closing focus', () => {
-	const mounted = mountRetail();
-	const { ui, holder } = mounted;
-	ui.open('snacks');
-
-	ui.manageSupplySource('campus-junction');
-	expect(ui.focus.isOpen).toBe(false);
-	expect(mounted.managedSupply).toEqual(['campus-junction']);
-
-	// Unknown city ids never reach the management handoff.
-	ui.open('snacks');
-	ui.manageSupplySource('not-a-city');
-	expect(mounted.managedSupply).toEqual(['campus-junction']);
-	expect(ui.focus.isOpen).toBe(true);
-
-	ui.planSupplyProduct('snacks');
-	expect(ui.focus.isOpen).toBe(false);
-	expect(mounted.plannedProducts).toEqual(['snacks']);
-	expect(mounted.counters.clearedSelections).toBe(0);
-	void holder;
-});
-
-it('closes the inspector by clearing the selection and the focus overlay', () => {
+it('hands off supply and planner actions through the root callbacks', () => {
 	const mounted = mountRetail();
 	const { ui } = mounted;
-	ui.open('snacks');
+
+	ui.manageSupplySource('campus-junction');
+	// Unknown city ids never reach the management handoff.
+	ui.manageSupplySource('not-a-city');
+	ui.planSupplyProduct('snacks');
+
+	expect(mounted.managedSupply).toEqual(['campus-junction']);
+	expect(mounted.plannedProducts).toEqual(['snacks']);
+	expect(mounted.counters.clearedSelections).toBe(0);
+});
+
+it('closes the inspector by clearing the selection and the shelf', () => {
+	const mounted = mountRetail();
+	const { ui } = mounted;
+	ui.openShelf('snacks');
 	ui.closeInspector();
-	expect(ui.focus.isOpen).toBe(false);
+	expect(ui.openProduct).toBeNull();
 	expect(mounted.counters.clearedSelections).toBe(1);
 });
 

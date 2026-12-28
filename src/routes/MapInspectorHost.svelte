@@ -1,16 +1,16 @@
 <script module lang="ts">
 	import type { GameRouteController } from './gameRouteController';
 
-	/** Inspector command port: local industry/rail edits and staff writes. */
+	/** Inspector command port: local industry/rail edits and the store's rules. */
 	export type MapInspectorCommands = Pick<
 		GameRouteController,
 		| 'upgradeIndustrialBuilding'
 		| 'demolishIndustrialBuilding'
 		| 'upgradeRail'
 		| 'demolishRail'
-		| 'hireStaff'
-		| 'assignStaff'
-		| 'unassignStaff'
+		| 'updatePolicy'
+		| 'setPolicyOverride'
+		| 'clearPolicyOverrideField'
 	>;
 </script>
 
@@ -19,7 +19,8 @@
 	import IndustryTileInspector from '$lib/components/game/IndustryTileInspector.svelte';
 	import LogisticsRouteInspector from '$lib/components/game/LogisticsRouteInspector.svelte';
 	import RailSegmentInspector from '$lib/components/game/RailSegmentInspector.svelte';
-	import StoreDetailModal from '$lib/components/game/StoreDetailModal.svelte';
+	import ProductShelf from '$lib/components/game/ProductShelf.svelte';
+	import StoreDrawer from '$lib/components/game/StoreDrawer.svelte';
 	import TileInspector from '$lib/components/game/TileInspector.svelte';
 	import WorldCityDetails from '$lib/components/game/WorldCityDetails.svelte';
 	import type { RecurringRouteInput } from '$lib/game/interCityLogistics';
@@ -27,6 +28,7 @@
 	import { getStoreOrdinal } from '$lib/game/state';
 	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import { selectIndustryInspector, selectInspectorRailSegments } from './mapInspectorRoute';
+	import { createRuleSetter } from './policyRules';
 	import type { PlacementBlockReason } from '$lib/game/placementPreview';
 	import type { GameState, ProductId } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
@@ -54,9 +56,10 @@
 		onManageLogisticsRoute: (routeId: string) => void;
 		onBuildWarehouse?: () => void;
 		onBuildRailFromBuilding?: (buildingId: string) => void;
-		onPlayClickSfx: () => void;
-		/** Page open helper: closes competing surfaces then opens store detail. */
-		onOpenStoreDetails?: (productId: ProductId | null) => void;
+		/** Shows another store, also in another city. */
+		onSelectStore: (storeId: string) => void;
+		/** Opens the Staff drawer for the store's team. */
+		onManageStaff: () => void;
 	}
 
 	let {
@@ -78,8 +81,8 @@
 		onManageLogisticsRoute,
 		onBuildWarehouse,
 		onBuildRailFromBuilding,
-		onPlayClickSfx,
-		onOpenStoreDetails
+		onSelectStore,
+		onManageStaff
 	}: Props = $props();
 
 	const panelGame = $derived(game ?? fallback);
@@ -126,14 +129,14 @@
 	const canDemolishIndustryBuilding = $derived(mode === 'sandbox' && game !== null);
 
 	type DrawerSelection =
-		| { kind: 'retail-store-detail'; key: string; title: string; closeLabel: string }
+		| { kind: 'retail-store'; key: string; title: string; closeLabel: string }
 		| { kind: 'retail-tile'; key: string; title: string; closeLabel: string }
 		| { kind: 'rail-segment'; key: string; title: string; closeLabel: string }
 		| { kind: 'industry-tile'; key: string; title: string; closeLabel: string }
 		| { kind: 'logistics-route'; key: string; title: string; closeLabel: string }
 		| { kind: 'world-city'; key: string; title: string; closeLabel: string };
 
-	const storeDetailTitle = $derived.by(() => {
+	const storeTitle = $derived.by(() => {
 		const store = retail.selectedStore;
 		if (!store) return '';
 		return storeDisplayName(store, getStoreOrdinal(panelGame.stores, store.id), i18n);
@@ -141,12 +144,13 @@
 
 	const selection = $derived.by<DrawerSelection | null>(() => {
 		if (showRetailInspector && retail.selectedTile) {
-			if (retail.focus.isOpen && retail.selectedStore) {
+			if (retail.selectedStore) {
 				return {
-					kind: 'retail-store-detail',
-					key: `store-detail:${retail.selectedStore.id}:${retail.focus.focusedProductId ?? ''}:${retail.focus.openRevision}`,
-					title: storeDetailTitle,
-					closeLabel: i18n.t('storeDetail.closeLabel')
+					kind: 'retail-store',
+					// One key for every store: the arrows keep focus and an open details view.
+					key: 'retail-store',
+					title: storeTitle,
+					closeLabel: i18n.t('storeDrawer.close')
 				};
 			}
 			return {
@@ -191,14 +195,15 @@
 		return null;
 	});
 
-	// All moved selection cards are old content until their redesign ticket lands.
-	const drawerVariant = 'wide' as const;
+	// The other selection cards are old content until their redesign ticket lands.
+	const drawerVariant = $derived(selection?.kind === 'retail-store' ? 'normal' : 'wide');
+	const disallowedProduct = $derived(
+		retail.openProduct !== null && !allowedProductIds.includes(retail.openProduct.productId)
+	);
 
 	function closeSelection(): void {
 		switch (selection?.kind) {
-			case 'retail-store-detail':
-				retail.closeInspector();
-				break;
+			case 'retail-store':
 			case 'retail-tile':
 				retail.closeInspector();
 				break;
@@ -215,10 +220,11 @@
 		}
 	}
 
-	function openStoreDetails(productId: ProductId | null): void {
-		if (onOpenStoreDetails) onOpenStoreDetails(productId);
-		else retail.open(productId);
-	}
+	const setRule = createRuleSetter({
+		getHasGame: () => game !== null,
+		getAvailability: () => availability,
+		getCommands: () => commands
+	});
 
 	function upgradeRailSegment(segmentId: string): void {
 		if (game && availability.upgradeRail) {
@@ -233,6 +239,30 @@
 	}
 </script>
 
+{#snippet shelf()}
+	{#if retail.selectedStore && retail.openProduct}
+		{#key `${retail.selectedStore.id}:${retail.openProduct.productId}:${retail.shelfRevision}`}
+			<ProductShelf
+				{i18n}
+				game={panelGame}
+				store={retail.selectedStore}
+				product={retail.openProduct}
+				latestReport={retail.latestReport}
+				onClose={retail.closeShelf}
+				onUpdate={retail.changeStoreProduct}
+				onUpdateBrand={retail.changeStoreProductBrand}
+				onManageSupplySource={retail.manageSupplySource}
+				onPlanSupply={retail.planSupplyProduct}
+				canUpdateSellingPrice={retail.canUpdateSellingPrice && !disallowedProduct}
+				canUpdateInventoryTargets={retail.canUpdateInventoryTargets && !disallowedProduct}
+				canUpdateBrand={retail.canUpdateBrand && !disallowedProduct}
+				canPlanSupply={plannerProductIds.includes(retail.openProduct.productId)}
+				{disabledReason}
+			/>
+		{/key}
+	{/if}
+{/snippet}
+
 {#if selection}
 	{#key selection.key}
 		<GameDrawer
@@ -240,55 +270,27 @@
 			closeLabel={selection.closeLabel}
 			onClose={closeSelection}
 			variant={drawerVariant}
+			titleHidden={selection.kind === 'retail-store'}
+			pane={selection.kind === 'retail-store' && retail.openProduct ? shelf : undefined}
 		>
-			{#if selection.kind === 'retail-store-detail' && retail.selectedStore}
-				<StoreDetailModal
-					game={panelGame}
+			{#if selection.kind === 'retail-store' && retail.selectedStore}
+				<StoreDrawer
 					{i18n}
+					game={panelGame}
 					store={retail.selectedStore}
-					staff={game?.staff ?? []}
-					hiringCandidates={game?.hiringCandidates ?? []}
-					latestStoreReport={retail.latestReport}
-					focusedProductId={retail.focus.focusedProductId}
-					{plannerProductIds}
-					onManageSupplySource={retail.manageSupplySource}
-					onPlanSupply={retail.planSupplyProduct}
-					onUpdateStoreProduct={retail.changeStoreProduct}
-					onUpdateStoreProductBrand={retail.changeStoreProductBrand}
-					onHireStaff={(candidateId) => {
-						if (!game || !availability.hireStaff) return;
-						void commands.hireStaff(candidateId);
-					}}
-					onAssignStaff={(staffId, storeId) => {
-						if (!game || !availability.assignStaff) return;
-						void commands.assignStaff(staffId, storeId);
-					}}
-					onUnassignStaff={(staffId) => {
-						if (!game || !availability.unassignStaff) return;
-						void commands.unassignStaff(staffId);
-					}}
-					canUpdateSellingPrice={retail.canUpdateSellingPrice}
-					canUpdateInventoryTargets={retail.canUpdateInventoryTargets}
-					canUpdateBrand={retail.canUpdateBrand}
-					{allowedProductIds}
-					canHireStaff={availability.hireStaff}
-					canAssignStaff={availability.assignStaff}
-					canUnassignStaff={availability.unassignStaff}
+					latestReport={retail.latestReport}
+					openProductId={retail.openProduct?.productId ?? null}
+					onOpenProduct={retail.openShelf}
+					{onSelectStore}
+					{onManageStaff}
+					onUpgradeStore={retail.upgradeStore}
+					onSetRule={setRule}
+					canUpgradeStore={retail.canUpgradeStore}
+					canUpdateRules={availability.scopedPolicy}
 					{disabledReason}
-					onClickFeedback={onPlayClickSfx}
 				/>
 			{:else if selection.kind === 'retail-tile' && retail.selectedTile}
-				<TileInspector
-					game={panelGame}
-					tile={retail.selectedTile}
-					store={retail.selectedStore}
-					latestStoreReport={retail.latestReport}
-					{i18n}
-					onUpgradeStore={retail.upgradeStore}
-					canUpgradeStore={retail.canUpgradeStore}
-					{disabledReason}
-					onOpenDetails={openStoreDetails}
-				/>
+				<TileInspector tile={retail.selectedTile} {i18n} />
 			{:else if selection.kind === 'logistics-route' && session.selectedLogisticsRoute}
 				<LogisticsRouteInspector
 					route={session.selectedLogisticsRoute}

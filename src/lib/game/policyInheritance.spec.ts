@@ -5,7 +5,6 @@ import {
 	clearPolicyOverrideField,
 	isValidPolicyScope,
 	POLICY_FIELD_OPTIONS,
-	resetPolicyOverrideScope,
 	resolveEffectivePolicy,
 	setPolicyOverride,
 	stepPolicyValue
@@ -91,16 +90,6 @@ describe('policy inheritance', () => {
 		expect(cleared.policyOverrides).toEqual([{ scope, values: { service: 'highTouch' } }]);
 	});
 
-	test('resetting a scope removes its whole override record', () => {
-		const game = createNewGame('convenience', 105);
-		const scope = { kind: 'city', cityId: 'harbor-city' } as const;
-		const updated = setPolicyOverride(game, scope, { pricing: 'premium', service: 'highTouch' });
-		const reset = resetPolicyOverrideScope(updated, scope);
-
-		expect(reset.policyOverrides).toEqual([]);
-		expect(resolveEffectivePolicy(reset, scope).values).toEqual(game.policy);
-	});
-
 	test('keeps overrides in canonical city and store id order', () => {
 		const gameWithCampus = openCampusCity(createNewGame('convenience', 106));
 		const game = openStore(
@@ -149,7 +138,6 @@ describe('policy inheritance', () => {
 
 		expect(setPolicyOverride(game, invalidScope, { pricing: 'premium' })).toBe(game);
 		expect(clearPolicyOverrideField(game, invalidScope, 'pricing')).toBe(game);
-		expect(resetPolicyOverrideScope(game, invalidScope)).toBe(game);
 		expect(() => resolveEffectivePolicy(game, invalidScope)).toThrow(/invariant/i);
 	});
 
@@ -226,13 +214,6 @@ describe('policy inheritance edge cases', () => {
 		const cleared = clearPolicyOverrideField(withOverride, scope, 'pricing');
 
 		expect(cleared.policyOverrides).toEqual([]);
-	});
-
-	test('resetPolicyOverrideScope is a no-op when no override exists for the scope', () => {
-		const game = createNewGame('convenience', 207);
-		const scope = { kind: 'city', cityId: 'harbor-city' } as const;
-
-		expect(resetPolicyOverrideScope(game, scope)).toBe(game);
 	});
 
 	test('resolveStoreCityId returns null for a store in an unopened city', () => {
