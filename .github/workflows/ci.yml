@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push to main gets its own group, so a later push never cancels or replaces its heavy tests.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -122,7 +124,8 @@ jobs:
           retention-days: 7
 
   e2e-tests:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    # Heavy: runs on every push to main and on manual runs, not on pull requests.
+    if: ${{ github.event_name != 'pull_request' }}
     name: E2E Tests
     runs-on: ubuntu-24.04
     permissions:
