@@ -13,6 +13,7 @@
 	import type { I18nBundle } from '$lib/i18n';
 	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import DrawerBackButton from './DrawerBackButton.svelte';
+	import { keepDrawerFocus } from './drawerFocus.svelte';
 	import HudIcon from './HudIcon.svelte';
 	import RatingBar from './RatingBar.svelte';
 	import StaffFace from './StaffFace.svelte';
@@ -65,6 +66,7 @@
 
 	let view = $state<TeamView | null>(null);
 	let list = $state<HTMLElement>();
+	let panel = $state<HTMLElement>();
 
 	// The game keeps running beside the drawer, so the shown person or store can
 	// disappear; the lookups then fall back to the list.
@@ -105,7 +107,14 @@
 		})
 	);
 	const hireOrdinals = $derived(getDuplicateHireOrdinals(hiringCandidates));
-	const restricted = $derived(!canHire || !canAssign || !canUnassign || !canRelease || !canPromote);
+	// Challenges never allow releasing staff, so that alone needs no notice.
+	const restricted = $derived(!canHire || !canAssign || !canUnassign || !canPromote);
+
+	keepDrawerFocus(
+		() => panel,
+		() => [staff, hiringCandidates, cash],
+		() => panel?.querySelector<HTMLElement>('.drawer-back') ?? list
+	);
 
 	function firstName(name: string): string {
 		return name.split(' ')[0] || name;
@@ -200,7 +209,7 @@
 	</button>
 {/snippet}
 
-<div class="team-panel">
+<div class="team-panel" bind:this={panel}>
 	{#if disabledReason && restricted}
 		<p class="disabled-copy" role="status">{disabledReason}</p>
 	{/if}

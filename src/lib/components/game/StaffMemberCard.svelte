@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { getStoreArt } from '$lib/assets/gameArt';
 	import { getStoreOrdinal } from '$lib/game/state';
 	import {
@@ -46,6 +47,7 @@
 	}: Props = $props();
 
 	let confirmingRelease = $state(false);
+	let releaseButton = $state<HTMLButtonElement>();
 
 	const assigned = $derived(member.assignedStoreId !== null);
 	const atMaxLevel = $derived(member.level >= MAX_STAFF_LEVEL);
@@ -65,6 +67,12 @@
 			};
 		})
 	);
+
+	async function keepMember(): Promise<void> {
+		confirmingRelease = false;
+		await tick();
+		releaseButton?.focus();
+	}
 </script>
 
 <article class="member" aria-label={member.name} data-staff-member={member.id}>
@@ -153,11 +161,7 @@
 			<button type="button" class="release" onclick={() => onRelease(member.id)}>
 				{i18n.t('staffDrawer.release')}
 			</button>
-			<button
-				type="button"
-				{@attach (node) => node.focus()}
-				onclick={() => (confirmingRelease = false)}
-			>
+			<button type="button" {@attach (node) => node.focus()} onclick={keepMember}>
 				{i18n.t('staffDrawer.keep')}
 			</button>
 		</div>
@@ -171,16 +175,19 @@
 			>
 				{i18n.t('staffDrawer.unassign')}
 			</button>
-			<button
-				type="button"
-				class="release"
-				disabled={!releasable}
-				title={assigned ? i18n.t('staffDrawer.unassignFirst') : undefined}
-				aria-label={i18n.t('staffDrawer.releaseLabel', { name: member.name })}
-				onclick={() => (confirmingRelease = true)}
-			>
-				{i18n.t('staffDrawer.release')}
-			</button>
+			{#if canRelease}
+				<button
+					bind:this={releaseButton}
+					type="button"
+					class="release"
+					disabled={!releasable}
+					title={assigned ? i18n.t('staffDrawer.unassignFirst') : undefined}
+					aria-label={i18n.t('staffDrawer.releaseLabel', { name: member.name })}
+					onclick={() => (confirmingRelease = true)}
+				>
+					{i18n.t('staffDrawer.release')}
+				</button>
+			{/if}
 		</div>
 	{/if}
 </article>
@@ -285,6 +292,10 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 0.5rem;
+	}
+
+	.leave button:only-child {
+		grid-column: 1 / -1;
 	}
 
 	.confirm p {

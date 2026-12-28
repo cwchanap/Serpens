@@ -5,6 +5,7 @@
 	import type { GameState, ManagerDelegation, ManagerPlaybookId } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import DrawerBackButton from './DrawerBackButton.svelte';
+	import { keepDrawerFocus } from './drawerFocus.svelte';
 	import HudIcon from './HudIcon.svelte';
 	import {
 		getManagerDelegation,
@@ -43,6 +44,12 @@
 		})
 	);
 	const selected = $derived(managers.find(({ member }) => member.id === selectedManagerId));
+
+	keepDrawerFocus(
+		() => list,
+		() => game,
+		() => list?.querySelector<HTMLElement>('.drawer-back')
+	);
 
 	function choosePlaybook(delegation: ManagerDelegation, playbook: ManagerPlaybookId): void {
 		const next = withPlaybook(game, delegation, playbook);
