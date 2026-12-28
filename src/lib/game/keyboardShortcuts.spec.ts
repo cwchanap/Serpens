@@ -59,12 +59,12 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(context({ key: 'r' }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'reports'
+			tab: 'details'
 		});
 		expect(resolveShortcutAction(context({ key: 'f' }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'finance'
+			tab: 'ledger'
 		});
 		expect(resolveShortcutAction(context({ key: 'c' }))).toEqual({
 			type: 'toggle-destination',
@@ -78,21 +78,21 @@ describe('resolveShortcutAction', () => {
 		});
 	});
 
-	it('opens daily with O before founding and in a challenge', () => {
+	it('opens the daily result with O before founding and in a challenge', () => {
 		expect.assertions(2);
 		expect(resolveShortcutAction(context({ key: 'o', hasGame: false }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 		expect(resolveShortcutAction(context({ key: 'o', mode: 'scenario' }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 	});
 
-	it('maps every shortcut letter in a challenge as well (O opens daily)', () => {
+	it('maps every shortcut letter in a challenge as well (O opens the daily result)', () => {
 		expect.assertions(11);
 		const challenge = (key: string) => context({ key, mode: 'scenario' });
 		expect(resolveShortcutAction(challenge('b'))).toEqual({ type: 'toggle-build' });
@@ -124,17 +124,17 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(challenge('r'))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'reports'
+			tab: 'details'
 		});
 		expect(resolveShortcutAction(challenge('f'))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'finance'
+			tab: 'ledger'
 		});
 		expect(resolveShortcutAction(challenge('o'))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'daily'
+			tab: 'details'
 		});
 		expect(resolveShortcutAction(challenge('c'))).toEqual({
 			type: 'toggle-destination',
@@ -254,7 +254,7 @@ describe('resolveShortcutAction', () => {
 		expect(resolveShortcutAction(context({ key: 'f', isInteractiveTarget: true }))).toEqual({
 			type: 'toggle-destination',
 			destination: 'money',
-			tab: 'finance'
+			tab: 'ledger'
 		});
 	});
 

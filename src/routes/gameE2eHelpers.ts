@@ -8,12 +8,11 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 export type PanelMeaning =
 	| 'goals'
-	| 'daily'
 	| 'stores'
 	| 'staff'
 	| 'managers'
-	| 'reports'
-	| 'finance'
+	| 'money'
+	| 'moneyDetails'
 	| 'chains'
 	| 'routes'
 	| 'advisor'
@@ -35,9 +34,8 @@ interface PanelMapping {
 // HPA-778 frame mapping: destinations open from the bottom bar, tabs live in
 // the drawer/tray, and Goals/Events are modals.
 const PANEL_MAPPINGS: Record<TabbedPanelMeaning, PanelMapping> = {
-	daily: { destination: 'money', barLabel: 'Money', tab: 'daily' },
-	reports: { destination: 'money', barLabel: 'Money', tab: 'reports' },
-	finance: { destination: 'money', barLabel: 'Money', tab: 'finance' },
+	money: { destination: 'money', barLabel: 'Money', tab: 'ledger' },
+	moneyDetails: { destination: 'money', barLabel: 'Money', tab: 'details' },
 	stores: { destination: 'stores', barLabel: 'Stores', tab: null },
 	staff: { destination: 'staff', barLabel: 'Staff', tab: 'staff' },
 	managers: { destination: 'staff', barLabel: 'Staff', tab: 'managers' },
@@ -118,10 +116,10 @@ export function panel(page: Page, meaning: PanelMeaning): Locator {
 	});
 }
 
-/** Goals falls back to Money/Daily before founding and in a challenge. */
-async function resolveGoalsMeaning(page: Page): Promise<'goals' | 'daily'> {
+/** Goals falls back to the daily result in Money details before founding and in a challenge. */
+async function resolveGoalsMeaning(page: Page): Promise<'goals' | 'moneyDetails'> {
 	const goalsButton = statusBar(page).locator('.goals, .goals-trophy').first();
-	return (await goalsButton.count()) > 0 ? 'goals' : 'daily';
+	return (await goalsButton.count()) > 0 ? 'goals' : 'moneyDetails';
 }
 
 export async function openPanel(page: Page, meaning: PanelMeaning): Promise<Locator> {

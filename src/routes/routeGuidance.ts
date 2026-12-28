@@ -46,7 +46,7 @@ export function resolveGuidanceHandoff(action: RouteGuidanceAction): GuidanceHan
 		// First-result guidance opens the daily result.
 		case 'first-result':
 		case 'result-evidence':
-			return { kind: 'destination', destination: 'money', tab: 'daily' };
+			return { kind: 'destination', destination: 'money', tab: 'details' };
 		case 'assign-idle-staff':
 		case 'release-idle-staff':
 		case 'review-payroll':

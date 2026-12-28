@@ -46,7 +46,7 @@ export function resolveAlertNavigation(alert: GameAlert): AlertNavigation | null
 				destination: lead.destination,
 				tab: lead.tab,
 				focusedFinanceLoanId:
-					lead.destination === 'money' && lead.tab === 'finance' ? (alert.loanId ?? null) : null
+					lead.destination === 'money' && lead.tab === 'ledger' ? (alert.loanId ?? null) : null
 			};
 		case 'route':
 			return alert.routeId ? { kind: 'world-route', routeId: alert.routeId } : null;

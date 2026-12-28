@@ -23,9 +23,8 @@ export type GameTabId =
 	| 'chains'
 	| 'routes'
 	| 'advisor'
-	| 'daily'
-	| 'reports'
-	| 'finance';
+	| 'ledger'
+	| 'details';
 
 export type GameShortcutKey = 'b' | 't' | 'p' | 'h' | 'g' | 'l' | 'r' | 'f' | 'o' | 'c' | 'escape';
 
@@ -79,10 +78,10 @@ const DESTINATION_LIST: readonly GameDestination[] = [
 	{
 		id: 'money',
 		shell: 'drawer',
-		tabs: ['daily', 'reports', 'finance'],
+		tabs: ['ledger', 'details'],
 		shortcuts: [
-			{ key: 'r', tab: 'reports' },
-			{ key: 'f', tab: 'finance' }
+			{ key: 'r', tab: 'details' },
+			{ key: 'f', tab: 'ledger' }
 		]
 	},
 	{
@@ -148,7 +147,7 @@ export function resolveDestinationEntry(
 	// Company steps only exist in a founded sandbox game; elsewhere O opens
 	// the daily result, which already has empty-state content.
 	if (destination === 'goals' && (!context.hasGame || context.mode !== 'sandbox')) {
-		return { destination: 'money', tab: 'daily' };
+		return { destination: 'money', tab: 'details' };
 	}
 	return { destination, tab: getDefaultGameTab(destination) };
 }

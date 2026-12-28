@@ -1,3 +1,4 @@
+import './layout.css';
 import '$lib/styles/tokens.css';
 import '$lib/styles/frames.css';
 import { page, userEvent } from 'vitest/browser';
@@ -50,9 +51,8 @@ type OpenAt =
 	| 'events'
 	| 'stores'
 	| 'staff'
-	| 'daily'
-	| 'reports'
-	| 'finance'
+	| 'ledger'
+	| 'details'
 	| 'chains'
 	| 'routes'
 	| 'advisor';
@@ -199,14 +199,11 @@ function openAtEntry(ui: ManagementUi, openAt: OpenAt): void {
 		case 'staff':
 			ui.openDestination('staff', 'staff');
 			break;
-		case 'daily':
-			ui.openDestination('money', 'daily');
+		case 'ledger':
+			ui.openDestination('money', 'ledger');
 			break;
-		case 'reports':
-			ui.openDestination('money', 'reports');
-			break;
-		case 'finance':
-			ui.openDestination('money', 'finance');
+		case 'details':
+			ui.openDestination('money', 'details');
 			break;
 		case 'chains':
 			ui.openDestination('supply', 'chains');
@@ -260,7 +257,7 @@ function hostProps(overrides: HostPropsOverrides = {}): HostProps {
 		isAdvisorTabActive: () => ui.isAdvisorTabActive(),
 		onOpenAdvisor: () => ui.openDestination('supply', 'advisor')
 	});
-	const { openAt = 'daily', fallback, disabledReason, commands, onRouteRemoved } = overrides;
+	const { openAt = 'ledger', fallback, disabledReason, commands, onRouteRemoved } = overrides;
 	const props: HostProps = {
 		ui,
 		planner,
@@ -312,70 +309,55 @@ function deferredRemoval(): {
 }
 
 describe('ManagementPanelHost', () => {
-	it('changes the report chart window from the reports tab', async () => {
+	it('changes the bars and the store trends with one window choice', async () => {
 		let game = compositionGame();
 		for (let day = 0; day < 20; day++) game = simulateDay(game);
-		render(ManagementPanelHost, hostProps({ openAt: 'reports', game }));
-		const trend = page.getByTestId('revenue-trend');
-		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(14);
-		const week = page.getByRole('button', { name: '7d', exact: true });
-		expect(week.element().closest('.reports-tab')).not.toBeNull();
-		await week.click();
-		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(7);
-		await page.getByRole('button', { name: '30d', exact: true }).click();
-		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(20);
+		const props = hostProps({ openAt: 'ledger', game });
+		render(ManagementPanelHost, props);
+		const bars = page.getByTestId('cash-flow-bars');
+		expect(bars.element().children).toHaveLength(14);
+		await page.getByRole('button', { name: '7 days', exact: true }).click();
+		expect(bars.element().children).toHaveLength(7);
+		props.ui.openDestination('money', 'details');
+		const trend = page.getByRole('img', { name: 'Revenue · 7 days' }).first();
+		await expect.element(trend).toBeInTheDocument();
+		const points = trend.element().querySelector('polyline')!.getAttribute('points')!;
+		expect(points.split(' ')).toHaveLength(7);
 	});
 
-	it.each([
-		'chains',
-		'routes',
-		'advisor',
-		'daily',
-		'reports',
-		'finance',
-		'events',
-		'goals'
-	] as const)('puts the %s headings on paper, not on the wood shell', async (openAt) => {
-		render(ManagementPanelHost, hostProps({ openAt }));
-		const body = await vi.waitFor(() => {
-			const node = document.querySelector(
-				'[data-shell] > [class$="-body"], [data-shell] > [class*="-body "]'
-			);
-			expect(node).not.toBeNull();
-			return node!;
-		});
-		const onWood = Array.from(body.querySelectorAll('h2, h3, h4, label, p'))
-			.filter((node) => !node.closest('.paper'))
-			.map((node) => node.textContent);
-		expect(onWood).toEqual([]);
-	});
+	it.each(['chains', 'routes', 'advisor', 'ledger', 'details', 'events', 'goals'] as const)(
+		'puts the %s headings on paper, not on the wood shell',
+		async (openAt) => {
+			render(ManagementPanelHost, hostProps({ openAt }));
+			const body = await vi.waitFor(() => {
+				const node = document.querySelector(
+					'[data-shell] > [class$="-body"], [data-shell] > [class*="-body "]'
+				);
+				expect(node).not.toBeNull();
+				return node!;
+			});
+			const onWood = Array.from(body.querySelectorAll('h2, h3, h4, label, p'))
+				.filter((node) => !node.closest('.paper, .money-card'))
+				.map((node) => node.textContent)
+				.filter((text) => text !== '');
+			expect(onWood).toEqual([]);
+		}
+	);
 
-	it('lays the finance panel out for the drawer, not the window', async () => {
-		await page.viewport(1024, 800);
-		render(ManagementPanelHost, hostProps({ openAt: 'finance' }));
-		const panel = page.getByRole('region', { name: 'Finance', exact: true });
-		await expect.element(panel).toBeInTheDocument();
-		// The drawer is about 614px wide here, below the panel's breakpoint.
-		expect(getComputedStyle(panel.element()).gridTemplateColumns.split(' ')).toHaveLength(1);
-	});
-
-	it('keeps the report window within the host lifetime', async () => {
+	it('keeps the chosen window within the host lifetime', async () => {
 		let game = compositionGame();
 		for (let day = 0; day < 20; day++) game = simulateDay(game);
-		const props = hostProps({ openAt: 'reports', game });
+		const props = hostProps({ openAt: 'ledger', game });
 
 		renderHarness(props);
-		const sevenDay = page.getByRole('button', { name: '7d', exact: true });
+		const sevenDay = page.getByRole('button', { name: '7 days', exact: true });
 		await sevenDay.click();
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'true');
 
-		// A tab swap within the same Money drawer keeps the mounted host — and its reportDays.
-		props.ui.openDestination('money', 'daily');
-		await expect.element(page.getByTestId('daily-result')).toBeVisible();
-		props.ui.openDestination('money', 'reports');
-		await expect
-			.element(page.getByRole('region', { name: props.i18n.t('reportsPanel.title') }))
-			.toBeVisible();
+		// A tab swap within the same Money drawer keeps the mounted host, and its window.
+		props.ui.openDestination('money', 'details');
+		await expect.element(page.getByTestId('money-details')).toBeVisible();
+		props.ui.openDestination('money', 'ledger');
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'true');
 
 		// The user close unmounts the host through the conditional mount;
@@ -386,90 +368,67 @@ describe('ManagementPanelHost', () => {
 			})
 			.click();
 		await vi.waitFor(() => expect(rootOutput('host-mounted')).toBe('none'));
-		props.ui.openDestination('money', 'reports');
-		await expect
-			.element(page.getByRole('region', { name: props.i18n.t('reportsPanel.title') }))
-			.toBeVisible();
+		props.ui.openDestination('money', 'ledger');
 		await expect.element(sevenDay).toHaveAttribute('aria-pressed', 'false');
 		await expect
-			.element(page.getByRole('button', { name: '14d', exact: true }))
+			.element(page.getByRole('button', { name: '14 days', exact: true }))
 			.toHaveAttribute('aria-pressed', 'true');
 	});
 
 	it('switches drawer tabs without closing on the active tab', async () => {
 		expect.assertions(4);
-		const props = hostProps({ openAt: 'daily' });
+		const props = hostProps({ openAt: 'ledger' });
 		render(ManagementPanelHost, props);
 
 		const tabs = page.getByRole('navigation');
-		await tabs.getByRole('button', { name: 'Daily', exact: true }).click();
+		await tabs.getByRole('button', { name: 'Ledger', exact: true }).click();
 		expect(props.ui.activeDestination).toBe('money');
-		expect(props.ui.activeTab).toBe('daily');
-		await tabs.getByRole('button', { name: 'Reports', exact: true }).click();
-		expect(props.ui.activeTab).toBe('reports');
+		expect(props.ui.activeTab).toBe('ledger');
+		await tabs.getByRole('button', { name: 'Details', exact: true }).click();
+		expect(props.ui.activeTab).toBe('details');
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 	});
 
-	it('keeps focus inside the dialog when a card action swaps the keyed panel', async () => {
-		expect.assertions(3);
-		const props = hostProps({ openAt: 'daily' });
+	it('moves lost focus to the active tab when the keyed panel is swapped', async () => {
+		const props = hostProps({ openAt: 'ledger' });
 		render(ManagementPanelHost, props);
 
-		await page
-			.getByTestId('daily-result')
-			.getByRole('button', { name: 'Reports', exact: true })
-			.click();
-		expect(props.ui.activeTab).toBe('reports');
+		(page.getByRole('button', { name: '7 days' }).element() as HTMLElement).focus();
+		props.ui.openDestination('money', 'details');
 
 		const dialog = page.getByRole('dialog', { name: 'Money' });
 		await vi.waitFor(() => {
-			expect(document.activeElement?.getAttribute('data-tab-id')).toBe('reports');
+			expect(document.activeElement?.getAttribute('data-tab-id')).toBe('details');
 		});
 		expect(dialog.element().contains(document.activeElement)).toBe(true);
 	});
 
-	it('routes the daily result Reports and Finance actions through the owner', async () => {
-		expect.assertions(2);
-		const props = hostProps({ openAt: 'daily' });
-		render(ManagementPanelHost, props);
-		const card = page.getByTestId('daily-result');
-
-		await card.getByRole('button', { name: 'Reports', exact: true }).click();
-		expect(props.ui.activeTab).toBe('reports');
-		props.ui.openDestination('money', 'daily');
-		await page
-			.getByTestId('daily-result')
-			.getByRole('button', { name: 'Finance', exact: true })
-			.click();
-		expect(props.ui.activeTab).toBe('finance');
-	});
-
-	it('renders no fabricated cash in the dashboard card before a company exists', async () => {
+	it('renders no fabricated cash in the daily result before a company exists', async () => {
 		expect.assertions(1);
-		render(ManagementPanelHost, hostProps({ openAt: 'daily', game: null }));
+		render(ManagementPanelHost, hostProps({ openAt: 'details', game: null }));
 
 		expect(page.getByTestId('daily-result-current-cash').elements()).toHaveLength(0);
 	});
 
-	it('renders the money drawer shell with its title and tabs', async () => {
+	it('heads the money drawer with the cash held and its two tabs', async () => {
 		expect.assertions(5);
-		const props = hostProps({ openAt: 'daily' });
-		render(ManagementPanelHost, props);
+		const game = { ...compositionGame(), cash: 123_456 };
+		render(ManagementPanelHost, hostProps({ openAt: 'ledger', game }));
 
 		const moneyDialog = page.getByRole('dialog', { name: 'Money' });
 		await expect.element(moneyDialog).toBeVisible();
-		expect(moneyDialog.element().getAttribute('data-variant')).toBe('wide');
-		await expect.element(page.getByRole('heading', { level: 2, name: 'Money' })).toBeVisible();
+		expect(moneyDialog.element().getAttribute('data-variant')).toBe('normal');
+		await expect.element(moneyDialog.getByText('$123,456')).toBeVisible();
 		await expect
-			.element(page.getByRole('button', { name: 'Daily', exact: true }))
+			.element(page.getByRole('button', { name: 'Ledger', exact: true }))
 			.toHaveAttribute('aria-pressed', 'true');
-		await expect.element(page.getByTestId('daily-result')).toBeVisible();
+		await expect.element(page.getByTestId('money-ledger')).toBeVisible();
 	});
 
-	it('renders the daily result card above the scorecard from the host-derived view', async () => {
-		expect.assertions(5);
+	it('opens the details with the daily result from the host-derived view', async () => {
+		expect.assertions(4);
 		const game = simulateDay(compositionGame());
-		const props = hostProps({ openAt: 'daily', game });
+		const props = hostProps({ openAt: 'details', game });
 		render(ManagementPanelHost, props);
 
 		const view = buildDailyResultView(game.reports)!;
@@ -483,20 +442,14 @@ describe('ManagementPanelHost', () => {
 		await expect
 			.element(page.getByTestId('daily-result-revenue'))
 			.toHaveTextContent(props.i18n.format.currency(view.latest.revenue));
-		const scoreRegion = page.getByRole('region', { name: props.i18n.t('scorecard.title') });
-		await expect
-			.element(scoreRegion.getByRole('heading', { name: props.i18n.t('scorecard.title') }))
-			.toBeVisible();
-		expect(
-			card.element().compareDocumentPosition(scoreRegion.element()) &
-				Node.DOCUMENT_POSITION_FOLLOWING
-		).toBeTruthy();
+		const first = page.getByTestId('money-details').element().firstElementChild!;
+		expect(first.contains(card.element())).toBe(true);
 	});
 
 	it('shows the labeled current cash from game state, not the report cashAfter', async () => {
 		expect.assertions(3);
 		const game = { ...simulateDay(compositionGame()), cash: 999_987 };
-		const props = hostProps({ openAt: 'daily', game });
+		const props = hostProps({ openAt: 'details', game });
 		render(ManagementPanelHost, props);
 
 		const cashAfter = buildDailyResultView(game.reports)!.latest.cashAfter;
@@ -509,8 +462,40 @@ describe('ManagementPanelHost', () => {
 		);
 	});
 
-	it('treats the shell close as the user close, keeping the finance focus', async () => {
-		expect.assertions(5);
+	it.each([
+		['borrow', 'borrowWorkingCapital'],
+		['payOffLoan', 'payOffFinanceLoan']
+	] as const)('sends a confirmed %s to its command only when allowed', async (action, command) => {
+		expect.assertions(2);
+		const game = compositionGame();
+		const confirm = async (allowed: boolean) => {
+			const props = hostProps({
+				openAt: 'ledger',
+				game: { ...game, cash: 500_000 },
+				availability: mutationAvailability({ [action]: allowed })
+			});
+			const view = render(ManagementPanelHost, props);
+			if (action === 'borrow') {
+				await page
+					.getByRole('button', { name: /^Borrow .* for/ })
+					.first()
+					.click();
+				await page.getByRole('button', { name: 'Review borrowing' }).click();
+				await page.getByRole('button', { name: 'Confirm borrowing' }).click();
+			} else {
+				await page.getByRole('button', { name: 'Repay', exact: true }).first().click();
+				await page.getByRole('button', { name: /^Pay off/ }).click();
+				await page.getByRole('button', { name: /^Confirm/ }).click();
+			}
+			await view.unmount();
+			return props.commands[command];
+		};
+		expect(await confirm(true)).toHaveBeenCalledTimes(1);
+		expect(await confirm(false)).not.toHaveBeenCalled();
+	});
+
+	it('treats the shell close as the user close and clears the logistics handoff', async () => {
+		expect.assertions(4);
 		const preset: RecurringRouteInput = {
 			originCityId: 'industry-city',
 			destinationCityId: 'breadbasket-basin',
@@ -522,7 +507,6 @@ describe('ManagementPanelHost', () => {
 			priority: 0
 		};
 		const props = hostProps({ openAt: 'routes' });
-		props.ui.focusFinance('loan-1');
 		props.ui.openLogistics('route-1', preset);
 		render(ManagementPanelHost, props);
 
@@ -533,12 +517,9 @@ describe('ManagementPanelHost', () => {
 			.click();
 
 		expect(props.ui.activeDestination).toBeNull();
-		// Anchor: the user close clears the logistics handoff...
 		expect(props.ui.focusedLogisticsRouteId).toBeNull();
 		expect(props.ui.logisticsRoutePreset).toBeNull();
 		expect(props.ui.focusedRetailSupplyCityId).toBeNull();
-		// ...but does not change focusedFinanceLoanId.
-		expect(props.ui.focusedFinanceLoanId).toBe('loan-1');
 	});
 	it('opens a store, a missing product and the build tray from the stores list', async () => {
 		expect.assertions(4);
@@ -594,11 +575,11 @@ describe('ManagementPanelHost', () => {
 			.toBeVisible();
 	});
 
-	it('preserves the focused finance loan and renders finance when metrics exist', async () => {
-		expect.assertions(3);
+	it('marks the loan an alert asked for in the ledger', async () => {
+		expect.assertions(2);
 		const game = compositionGame();
 		const focusedFinanceLoanId = game.finance.loans[0]!.id;
-		const props = hostProps({ openAt: 'finance', game });
+		const props = hostProps({ openAt: 'ledger', game });
 		props.ui.focusFinance(focusedFinanceLoanId);
 		render(ManagementPanelHost, props);
 
@@ -608,13 +589,6 @@ describe('ManagementPanelHost', () => {
 				.querySelector('[data-focused-finance-loan]')
 				?.getAttribute('data-focused-finance-loan')
 		).toBe(focusedFinanceLoanId);
-		await expect
-			.element(
-				page
-					.getByRole('region', { name: props.i18n.t('financePanel.title') })
-					.getByRole('heading', { name: props.i18n.t('financePanel.title') })
-			)
-			.toBeVisible();
 	});
 
 	it('sends company rules from the stores list', async () => {
@@ -994,12 +968,10 @@ describe('ManagementPanelHost', () => {
 
 	it('renders the reports panel branch', async () => {
 		expect.assertions(1);
-		const props = hostProps({ openAt: 'reports' });
+		const props = hostProps({ openAt: 'details' });
 		render(ManagementPanelHost, props);
 
-		await expect
-			.element(page.getByRole('region', { name: props.i18n.t('reportsPanel.title') }))
-			.toBeVisible();
+		await expect.element(page.getByTestId('money-details')).toBeVisible();
 	});
 
 	it('renders the product chains panel branch', async () => {
@@ -1019,16 +991,14 @@ describe('ManagementPanelHost', () => {
 		vi.mocked(getFinanceMetrics).mockClear();
 		vi.mocked(buildLogisticsPanelView).mockClear();
 
-		const props = hostProps({ openAt: 'daily' });
+		const props = hostProps({ openAt: 'staff' });
 		render(ManagementPanelHost, props);
-		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
+		await expect.element(page.getByRole('dialog', { name: 'Staff' })).toBeVisible();
 		expect(getFinanceMetrics).not.toHaveBeenCalled();
 		expect(buildLogisticsPanelView).not.toHaveBeenCalled();
 
-		props.ui.openDestination('money', 'finance');
-		await expect
-			.element(page.getByRole('region', { name: props.i18n.t('financePanel.title') }))
-			.toBeVisible();
+		props.ui.openDestination('money', 'ledger');
+		await expect.element(page.getByTestId('money-ledger')).toBeVisible();
 		expect(getFinanceMetrics).toHaveBeenCalled();
 
 		props.ui.openDestination('supply', 'routes');
@@ -1071,27 +1041,18 @@ describe('ManagementPanelHost', () => {
 		body.scrollTop = body.scrollHeight;
 		expect(body.scrollTop).toBeGreaterThan(0);
 
-		props.ui.openDestination('money', 'finance');
+		props.ui.openDestination('money', 'ledger');
 		await expect.element(page.getByRole('dialog', { name: 'Money' })).toBeVisible();
 		expect(body.scrollTop).toBe(0);
 	});
 
 	it('keeps old panels wide and the redesigned drawers at their normal width', async () => {
-		for (const openAt of [
-			'goals',
-			'events',
-			'daily',
-			'reports',
-			'finance',
-			'chains',
-			'routes',
-			'advisor'
-		] as const) {
+		for (const openAt of ['goals', 'events', 'chains', 'routes', 'advisor'] as const) {
 			const view = render(ManagementPanelHost, hostProps({ openAt }));
 			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('wide');
 			await view.unmount();
 		}
-		for (const openAt of ['stores', 'staff'] as const) {
+		for (const openAt of ['stores', 'staff', 'ledger', 'details'] as const) {
 			const view = render(ManagementPanelHost, hostProps({ openAt }));
 			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('normal');
 			await view.unmount();

@@ -116,12 +116,12 @@ export interface AlertKindRow {
 export const ALERT_KIND_TABLE: Readonly<Record<GameAlertKind, AlertKindRow>> = Object.freeze({
 	missedLoanPayment: {
 		urgency: 1,
-		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		lead: { kind: 'destination', destination: 'money', tab: 'ledger' },
 		badge: 'money'
 	},
 	lowCashRunway: {
 		urgency: 2,
-		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		lead: { kind: 'destination', destination: 'money', tab: 'ledger' },
 		badge: 'money'
 	},
 	decision: {
@@ -156,12 +156,12 @@ export const ALERT_KIND_TABLE: Readonly<Record<GameAlertKind, AlertKindRow>> = O
 	},
 	upcomingLoanPayment: {
 		urgency: 7,
-		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		lead: { kind: 'destination', destination: 'money', tab: 'ledger' },
 		badge: 'money'
 	},
 	covenantRisk: {
 		urgency: 7,
-		lead: { kind: 'destination', destination: 'money', tab: 'finance' },
+		lead: { kind: 'destination', destination: 'money', tab: 'ledger' },
 		badge: 'money'
 	},
 	'logistics-origin-stock': {

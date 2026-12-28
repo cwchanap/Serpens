@@ -25,6 +25,14 @@ describe('createLocaleFormatters', () => {
 		expect(createLocaleFormatters('zh-Hant').signedCurrency(0)).toBe('$0');
 	});
 
+	it('formats a number of days with its unit', () => {
+		expect.assertions(4);
+		expect(createLocaleFormatters('en').days(1)).toBe('1 day');
+		expect(createLocaleFormatters('en').days(14)).toBe('14 days');
+		expect(createLocaleFormatters('ja').days(14).replace(/\s/g, '')).toBe('14日');
+		expect(createLocaleFormatters('zh-Hant').days(14).replace(/\s/g, '')).toBe('14天');
+	});
+
 	it('formats integers, percents, dates, and lists', () => {
 		expect.assertions(5);
 		const format = createLocaleFormatters('en');

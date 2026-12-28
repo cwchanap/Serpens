@@ -5,6 +5,8 @@
 
 	interface Props {
 		title: string;
+		/** Shown in the header in place of the visible title, with the tabs beside it. */
+		lead?: Snippet;
 		closeLabel: string;
 		onClose: () => void;
 		tabs?: readonly GameShellTab[];
@@ -22,6 +24,7 @@
 
 	let {
 		title,
+		lead,
 		closeLabel,
 		onClose,
 		tabs = [],
@@ -46,6 +49,10 @@
 	});
 </script>
 
+{#snippet shellTabs(iconOnly: boolean)}
+	<GameShellTabs {tabs} {activeTab} {iconOnly} label={tabsLabel ?? title} onSelect={onSelectTab} />
+{/snippet}
+
 <div
 	class={['game-drawer', { wide: variant === 'wide', 'has-pane': pane !== undefined }]}
 	role="dialog"
@@ -56,16 +63,18 @@
 	{@attach focusNonModalShell}
 >
 	<header class={['game-drawer-header', { 'title-hidden': titleHidden }]}>
-		<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden }}>{title}</h2>
+		<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden || lead }}>{title}</h2>
+		{#if lead}
+			{@render lead()}
+			{@render shellTabs(true)}
+		{/if}
 		<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
 			<svg aria-hidden="true" viewBox="0 0 24 24">
 				<path d="M5 5l14 14M19 5L5 19" />
 			</svg>
 		</button>
 	</header>
-	{#if tabs.length > 1}
-		<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
-	{/if}
+	{#if !lead}{@render shellTabs(false)}{/if}
 	<div class="game-drawer-body" bind:this={body}>
 		{@render children()}
 	</div>

@@ -1,5 +1,6 @@
 import {
 	assessCredit,
+	borrow,
 	calculateDailyInterestMicros,
 	estimateNextLoanPayment,
 	getInstallmentCount,
@@ -8,9 +9,13 @@ import {
 	hasLoanArrears,
 	isOutstandingLoan,
 	LOAN_PAYMENT_FREQUENCY_DAYS,
-	moveWholeMaturedInterestToArrears
+	moveWholeMaturedInterestToArrears,
+	payOffLoan,
+	projectLoanSchedule,
+	refinanceLoan,
+	repayLoan
 } from './finance';
-import type { CreditAssessment } from './finance';
+import type { CreditAssessment, CreditScheduleEstimate, FinanceFailureCode } from './finance';
 import type { GameState, LoanInstrument, LoanPaymentSnapshot, LoanTermDays } from './types';
 
 export type CashRunway = { kind: 'days'; days: number } | { kind: 'ninetyPlus' };
@@ -301,5 +306,86 @@ export function getFinanceMetrics(game: GameState): FinanceMetrics {
 			84: assessCredit(game, 84)
 		},
 		cashRunway: projectCashRunway(game)
+	};
+}
+
+export interface LoanCoins {
+	/** One coin per scheduled installment. */
+	total: number;
+	/** Installments' worth of principal already repaid; the last coin waits for the final dollar. */
+	repaid: number;
+}
+
+export function getLoanCoins(loan: LoanInstrument): LoanCoins {
+	const total = getInstallmentCount(loan.termDays);
+	if (loan.remainingPrincipal === 0) return { total, repaid: total };
+	// Installments are whole dollars, with what rounding leaves over in the last one.
+	const installment = Math.max(1, Math.floor(loan.originalPrincipal / total));
+	const repaidPrincipal = loan.originalPrincipal - loan.remainingPrincipal;
+	return { total, repaid: Math.min(total - 1, Math.floor(repaidPrincipal / installment)) };
+}
+
+/** A change to the company's loans that the player reviews before confirming. */
+export type LoanAction =
+	| { kind: 'borrow'; amount: number; termDays: LoanTermDays }
+	| { kind: 'repay'; loanId: string; amount: number }
+	| { kind: 'payoff'; loanId: string }
+	| { kind: 'refinance'; loanId: string; termDays: LoanTermDays };
+
+export type LoanActionQuote =
+	| {
+			ok: true;
+			amount: number;
+			termDays: LoanTermDays;
+			annualInterestRateBps: number;
+			/** Payments of the loan this action opens; null when it only repays one. */
+			schedule: CreditScheduleEstimate | null;
+			/** Principal left on the loan once the action is done. */
+			principalAfter: number;
+	  }
+	| { ok: false; code: FinanceFailureCode };
+
+function applyLoanAction(game: GameState, action: LoanAction) {
+	switch (action.kind) {
+		case 'borrow':
+			return borrow(game, {
+				purpose: 'workingCapital',
+				amount: action.amount,
+				termDays: action.termDays
+			});
+		case 'repay':
+			return repayLoan(game, action);
+		case 'payoff':
+			return payOffLoan(game, action.loanId);
+		case 'refinance':
+			return refinanceLoan(game, action);
+	}
+}
+
+/**
+ * Terms of a loan action as the game would apply it right now. Runs the real
+ * transition and reads the resulting loan, so a review can never disagree with
+ * what confirming it does.
+ */
+export function quoteLoanAction(game: GameState, action: LoanAction): LoanActionQuote {
+	const result = applyLoanAction(game, action);
+	if (!result.ok) return { ok: false, code: result.code };
+
+	const opensLoan = action.kind === 'borrow' || action.kind === 'refinance';
+	const { loans } = result.game.finance;
+	const loan = opensLoan ? loans.at(-1)! : loans.find(({ id }) => id === action.loanId)!;
+	return {
+		ok: true,
+		amount: opensLoan ? loan.originalPrincipal : game.cash - result.game.cash,
+		termDays: loan.termDays,
+		annualInterestRateBps: loan.annualInterestRateBps,
+		schedule: opensLoan
+			? projectLoanSchedule({
+					principal: loan.originalPrincipal,
+					annualInterestRateBps: loan.annualInterestRateBps,
+					termDays: loan.termDays
+				})
+			: null,
+		principalAfter: loan.remainingPrincipal
 	};
 }

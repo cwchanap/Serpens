@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createEmptyFinanceState, createFoundingFinanceState } from './finance';
+import {
+	borrow,
+	createEmptyFinanceState,
+	createFoundingFinanceState,
+	payOffLoan,
+	refinanceLoan,
+	repayLoan
+} from './finance';
 import {
 	getFinanceMetrics,
+	getLoanCoins,
 	projectCashRunway,
-	projectScheduledDebtService
+	projectScheduledDebtService,
+	quoteLoanAction,
+	type LoanAction
 } from './financeMetrics';
 import { createNewGame } from './state';
 import type { FinanceState, GameState, LoanInstrument } from './types';
@@ -294,5 +304,86 @@ describe('finance metrics', () => {
 		const game = createGame({ day: 10 });
 		expect(projectScheduledDebtService(game, 11, 10)).toEqual([]);
 		expect(projectScheduledDebtService(game, 15, 12)).toEqual([]);
+	});
+});
+
+describe('loan coins', () => {
+	it.each([
+		[8_000, 0],
+		[7_335, 0],
+		[7_334, 1],
+		// Four scheduled installments of $666.
+		[5_336, 4],
+		[1, 11],
+		[0, 12]
+	])('shows an $8,000 loan over 84 days with $%i left as %i of 12 coins repaid', (left, repaid) => {
+		const loan = createLoan({ originalPrincipal: 8_000, remainingPrincipal: left, termDays: 84 });
+		expect(getLoanCoins(loan)).toEqual({ total: 12, repaid });
+	});
+});
+
+describe('loan action quotes', () => {
+	const game: GameState = { ...createNewGame('grocery', 44), cash: 50_000 };
+	const opened = borrow(game, { purpose: 'workingCapital', amount: 2_000, termDays: 56 });
+	if (!opened.ok) throw new Error('fixture loan was refused');
+	const withLoan = opened.game;
+	const loan = withLoan.finance.loans.at(-1)!;
+
+	it('quotes the exact loan that borrowing would open', () => {
+		const quote = quoteLoanAction(game, { kind: 'borrow', amount: 2_000, termDays: 56 });
+		expect(quote).toMatchObject({
+			ok: true,
+			amount: 2_000,
+			termDays: 56,
+			annualInterestRateBps: loan.annualInterestRateBps,
+			principalAfter: 2_000
+		});
+		expect(quote.ok && quote.schedule?.firstPayment).toBeGreaterThan(0);
+	});
+
+	it('quotes repayments by the cash they take and the principal they leave', () => {
+		const repaid = repayLoan(withLoan, { loanId: loan.id, amount: 500 });
+		const paidOff = payOffLoan(withLoan, loan.id);
+		if (!repaid.ok || !paidOff.ok) throw new Error('fixture repayment was refused');
+		expect(
+			quoteLoanAction(withLoan, { kind: 'repay', loanId: loan.id, amount: 500 })
+		).toMatchObject({
+			ok: true,
+			amount: withLoan.cash - repaid.game.cash,
+			schedule: null,
+			principalAfter: repaid.game.finance.loans.find(({ id }) => id === loan.id)!.remainingPrincipal
+		});
+		expect(quoteLoanAction(withLoan, { kind: 'payoff', loanId: loan.id })).toMatchObject({
+			ok: true,
+			amount: withLoan.cash - paidOff.game.cash,
+			schedule: null,
+			principalAfter: 0
+		});
+	});
+
+	it('quotes a refinance with the terms of the replacement loan', () => {
+		const refinanced = refinanceLoan(withLoan, { loanId: loan.id, termDays: 84 });
+		if (!refinanced.ok) throw new Error('fixture refinance was refused');
+		const replacement = refinanced.game.finance.loans.at(-1)!;
+		expect(
+			quoteLoanAction(withLoan, { kind: 'refinance', loanId: loan.id, termDays: 84 })
+		).toMatchObject({
+			ok: true,
+			amount: replacement.originalPrincipal,
+			termDays: 84,
+			annualInterestRateBps: replacement.annualInterestRateBps
+		});
+	});
+
+	it('reports why an action is refused and never changes the game', () => {
+		const before = structuredClone(withLoan);
+		const refused: LoanAction[] = [
+			{ kind: 'borrow', amount: 10_000_000, termDays: 28 },
+			{ kind: 'repay', loanId: 'missing', amount: 100 }
+		];
+		for (const action of refused) {
+			expect(quoteLoanAction(withLoan, action)).toEqual({ ok: false, code: expect.any(String) });
+		}
+		expect(withLoan).toEqual(before);
 	});
 });

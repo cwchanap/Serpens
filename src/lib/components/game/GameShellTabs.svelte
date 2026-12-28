@@ -6,10 +6,12 @@
 		tabs: readonly GameShellTab[];
 		activeTab?: string;
 		label: string;
+		/** Show icons alone; each label becomes the tab's tooltip and accessible name. */
+		iconOnly?: boolean;
 		onSelect: (tabId: string) => void;
 	}
 
-	let { tabs, activeTab, label, onSelect }: Props = $props();
+	let { tabs, activeTab, label, iconOnly = false, onSelect }: Props = $props();
 </script>
 
 {#if tabs.length > 1}
@@ -20,10 +22,11 @@
 				class="game-shell-tab"
 				aria-pressed={tab.id === activeTab}
 				data-tab-id={tab.id}
+				title={iconOnly ? tab.label : undefined}
 				onclick={() => onSelect(tab.id)}
 			>
 				{#if tab.icon}<HudIcon name={tab.icon} />{/if}
-				<span>{tab.label}</span>
+				<span class={{ 'sr-only': iconOnly }}>{tab.label}</span>
 			</button>
 		{/each}
 	</nav>

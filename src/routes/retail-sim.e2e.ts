@@ -2466,8 +2466,7 @@ test('living market sandbox persists a brand edit and reports market evidence', 
 		brandId: 'budget-bay'
 	});
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	await expect(reports.getByRole('region', { name: 'Brand performance' })).toContainText(
 		'Budget Bay'
 	);
@@ -2545,12 +2544,11 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 			saved = await waitForSavedReportDay(page, day - 1);
 			if (day === 4) {
 				expiryReport = getLatestReport(saved);
-				const reports = await openPanel(page, 'reports');
-				await reports.getByTestId('report-details-toggle').click();
+				const reports = await openPanel(page, 'moneyDetails');
 				await expect(
 					reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
 				).toContainText('Status: Expired');
-				await closePanel(page, 'reports');
+				await closePanel(page, 'moneyDetails');
 			}
 		}
 	});
@@ -2567,12 +2565,11 @@ test('rival promotion applies 1.18 attraction, lowers share, and expires cleanly
 	expect(stableRival).toMatchObject({ eventMultiplier: 1 });
 	expect(stableMarket.playerShare).toBeCloseTo(baselineMarket.playerShare, 12);
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	await expect(reports.getByRole('region', { name: 'Market snapshot' })).toContainText(
 		'event multiplier: ×1'
 	);
-	await closePanel(page, 'reports');
+	await closePanel(page, 'moneyDetails');
 });
 
 test('scenario remains rival-free and brand read-only', async ({ page }) => {
@@ -2705,15 +2702,14 @@ test('production supplier bulk discount stays active through its final import an
 		})
 	]);
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	await expect(reports.getByRole('region', { name: 'Latest-day modifier impacts' })).toContainText(
 		'Multiplier: ×0.9'
 	);
 	await expect(
 		reports.getByRole('region', { name: 'Latest-day modifier lifecycle' })
 	).toContainText('Status: Expired');
-	await closePanel(page, 'reports');
+	await closePanel(page, 'moneyDetails');
 
 	decisions = await openPanel(page, 'events');
 	await expect(decisions.getByRole('region', { name: 'Active modifiers' })).toContainText(
@@ -2939,9 +2935,9 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 
 	// The day-1 action opens the existing Dashboard, which has no completed
 	// result yet, so it shows its empty state instead of a dated summary.
-	const dayOneDashboard = panel(page, 'daily');
+	const dayOneDashboard = panel(page, 'moneyDetails');
 	await expect(dayOneDashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await closePanel(page, 'daily');
+	await closePanel(page, 'moneyDetails');
 
 	await advanceChallengeDay(page);
 
@@ -2954,14 +2950,14 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	);
 	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
 
-	await expect(guidance).toContainText('Inspect the latest completed result in Money → Daily.');
+	await expect(guidance).toContainText('Inspect the latest completed result in Money → Details.');
 	// Keyboard reachable again on the evidence card; the action opens via a
 	// plain mouse click with the objective panel still expanded (the panel can
 	// only cover the card's copy area — the action row stays below it).
 	const evidenceAction = guidance.getByTestId('opening-guidance-action');
 	await tabWalkToFocused(page, evidenceAction, 'forward');
 	await evidenceAction.click();
-	const evidenceDashboard = panel(page, 'daily');
+	const evidenceDashboard = panel(page, 'moneyDetails');
 	await expect(evidenceDashboard.getByTestId('daily-result-day')).toHaveText(
 		'Day 1 completed result'
 	);
@@ -3096,7 +3092,7 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	expect(stripBox.y + stripBox.height).toBeLessThan(actionBox.y);
 	await expectGuidanceControlOwned(guidance, 'opening-guidance-action');
 	await action.click();
-	const dashboard = panel(page, 'daily');
+	const dashboard = panel(page, 'moneyDetails');
 	await expect(dashboard.getByTestId('daily-result-empty')).toBeVisible();
 
 	// Short phone, challenge leg: the collapsed strip stays clear of the
@@ -3139,9 +3135,9 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	expect(expandedStripBox.y + expandedStripBox.height).toBeLessThan(expandedActionBox.y);
 	await expectGuidanceControlOwned(shortChallengeGuidance, 'opening-guidance-action');
 	await shortChallengeGuidance.getByTestId('opening-guidance-action').click();
-	const shortDashboard = panel(page, 'daily');
+	const shortDashboard = panel(page, 'moneyDetails');
 	await expect(shortDashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await closePanel(page, 'daily');
+	await closePanel(page, 'moneyDetails');
 
 	// Same expanded-objective guarantee at 320×568. Drop the persisted run so
 	// the catalog offers a fresh First Profit start on the smaller phone.
@@ -3197,9 +3193,9 @@ test('opening guidance stays clear of the time cluster on narrow desktop windows
 	expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(clusterBox.y);
 	// The reproduced bug: the click opened the Dashboard, not pause/resume.
 	await guidance.getByTestId('opening-guidance-action').click();
-	const dashboard = panel(page, 'daily');
+	const dashboard = panel(page, 'moneyDetails');
 	await expect(dashboard.getByTestId('daily-result-empty')).toBeVisible();
-	await closePanel(page, 'daily');
+	await closePanel(page, 'moneyDetails');
 
 	// Tauri's 640px minimum window: the canvas keeps its 520px floor (nothing
 	// clipped) and the card stacks above the canvas while staying clickable.
@@ -3227,7 +3223,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 2);
-	await expect(guidance).toContainText('Inspect the latest completed result in Money → Daily.');
+	await expect(guidance).toContainText('Inspect the latest completed result in Money → Details.');
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 3);
@@ -3261,9 +3257,9 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 	for (let index = 0; index < dockButtonCount; index++) {
 		await expectOwnsHitTarget(dockButtons.nth(index));
 	}
-	await openPanel(page, 'daily');
-	await closePanel(page, 'daily');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await openPanel(page, 'moneyDetails');
+	await closePanel(page, 'moneyDetails');
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 
 	// Placement regression: arming a build while the card is visible moves the
 	// status plaque into the slot above the measured card instead of painting
@@ -3767,20 +3763,19 @@ test('player can found a store from the city map and advance a day', async ({ pa
 	await expect(mapCanvas).toHaveAttribute('data-store-sprite-count', '1');
 
 	await expect(page.getByRole('heading', { name: /scorecard/i })).toHaveCount(0);
-	const dashboard = await openPanel(page, 'daily');
+	const dashboard = await openPanel(page, 'moneyDetails');
 
 	await expect(dashboard.getByRole('heading', { name: /scorecard/i })).toBeVisible();
 	await expect(dayReadout(page)).toHaveText('Day 1');
 
-	await closePanel(page, 'daily');
+	await closePanel(page, 'moneyDetails');
 	const stores = await openPanel(page, 'stores');
 	await setRule(stores, 'Company rules', 'pricing', 'Premium');
 	await closePanel(page, 'stores');
 	await advanceSimulationDay(page);
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 
-	await expect(reports.getByText('Operating cash flow', { exact: true })).toBeVisible();
+	await expect(reports.getByTestId('key-figure-operatingCashFlow')).toBeVisible();
 });
 
 test('city map renders terrain assets and blocks road and river placement', async ({ page }) => {
@@ -3979,16 +3974,16 @@ test('management panels open from the map menu and close as overlays', async ({ 
 		expectedStoreCount: 1
 	});
 
-	await openPanel(page, 'daily');
-	await closePanel(page, 'daily');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await openPanel(page, 'moneyDetails');
+	await closePanel(page, 'moneyDetails');
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 
-	await openPanel(page, 'reports');
+	await openPanel(page, 'moneyDetails');
 	await page.keyboard.press('Escape');
-	await expect(panel(page, 'reports')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 });
 
-test('daily result journey separates profit from cash across dashboard, reports, finance, and inspector', async ({
+test('daily result journey separates profit from cash across money details, ledger, and inspector', async ({
 	page
 }) => {
 	const game = dailyResultsJourneyGame();
@@ -4010,7 +4005,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 
 	// Dashboard: the completed result card is dated and carries the three
 	// headline metrics with absolute deltas against the preceding day.
-	const dashboard = await openPanel(page, 'daily');
+	const dashboard = await openPanel(page, 'moneyDetails');
 	const card = dashboard.getByTestId('daily-result');
 	await expect(card.getByTestId('daily-result-day')).toHaveText(
 		`Day ${fmt.integer(latest.day)} completed result`
@@ -4041,32 +4036,24 @@ test('daily result journey separates profit from cash across dashboard, reports,
 		fmt.currency(latest.cashAfter)
 	);
 
-	// The card's Reports action lands on the existing reports detail grid, where
-	// net cash change sits with the recorded cash-flow evidence.
-	await card.getByRole('button', { name: /reports/i }).click();
-	const reports = panel(page, 'reports');
-	await expect(reports).toBeVisible();
-	await reports.getByTestId('report-details-toggle').click();
-	await expect(reports.getByTestId('reports-net-cash-change')).toHaveText(
-		`Net cash change ${fmt.currency(latest.netCashChange)}`
+	// The same page carries net cash change with the recorded cash-flow evidence.
+	await expect(dashboard.getByTestId('key-figure-netCashChange')).toContainText(
+		fmt.currency(latest.netCashChange)
 	);
 
-	// Back to the dashboard and into the existing finance panel via its action.
-	await reports.getByRole('button', { name: 'Daily', exact: true }).click();
-	const reopenedDashboard = panel(page, 'daily');
-	await expect(reopenedDashboard.getByTestId('daily-result-day')).toHaveText(
-		`Day ${fmt.integer(latest.day)} completed result`
-	);
-	await reopenedDashboard
-		.getByTestId('daily-result')
-		.getByRole('button', { name: /finance/i })
-		.click();
-	const finance = panel(page, 'finance');
+	// The ledger sums the day up as income, spending and the profit between
+	// them, and never as the cash that moved.
+	await dashboard.getByRole('button', { name: 'Ledger', exact: true }).click();
+	const finance = panel(page, 'money');
 	await expect(finance).toBeVisible();
+	await expect(finance.getByTestId('cash-flow-income')).toHaveText(fmt.currency(latest.revenue));
+	await expect(finance.getByTestId('cash-flow-result')).toHaveText(
+		fmt.signedCurrency(latest.operatingIncome)
+	);
 	await expect(
-		finance.getByRole('button', { name: 'Founding loan · Active', exact: true })
+		finance.getByRole('group', { name: 'Founding loan · Active', exact: true })
 	).toBeVisible();
-	await closePanel(page, 'finance');
+	await closePanel(page, 'money');
 
 	// Back on the retail map, the selected store shows its profit, with the
 	// fuller result and its scope still collapsed. The anchor tile sits under
@@ -4088,8 +4075,7 @@ test('daily result journey separates profit from cash across dashboard, reports,
 test('daily result dashboard stacks and stays keyboard reachable at 600px', async ({ page }) => {
 	// Narrow-layout smoke for the HPA-282 dashboard card: the metric blocks
 	// stack in order without horizontal clipping, negative values stay
-	// text-visible, and the card's supporting-detail action is reachable and
-	// activatable with the keyboard alone.
+	// text-visible, and the ledger is reachable with the keyboard alone.
 	await page.setViewportSize({ width: 600, height: 800 });
 	const game = dailyResultsJourneyGame();
 	const netCashChange = game.reports.at(-1)?.netCashChange;
@@ -4099,10 +4085,9 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 	const fmt = createI18n('en').format;
 	await installSandboxAutoSave(page, game);
 
-	// Open Daily through the shared helper: before founding the 'o' shortcut
-	// belongs to Goals. The card's supporting-detail action is still checked
-	// for keyboard reachability below.
-	const dashboard = await openPanel(page, 'daily');
+	// Open the daily result through the shared helper: before founding the 'o'
+	// shortcut belongs to Goals.
+	const dashboard = await openPanel(page, 'moneyDetails');
 	const card = dashboard.getByTestId('daily-result');
 
 	const cardBox = await card.boundingBox();
@@ -4128,18 +4113,14 @@ test('daily result dashboard stacks and stays keyboard reachable at 600px', asyn
 		fmt.currency(netCashChange)
 	);
 
-	// Walk the tab order into the card's supporting-detail action and activate
-	// it with Enter alone.
-	const reportsAction = card.getByRole('button', { name: /reports/i });
-	await tabWalkToFocused(page, reportsAction);
-	await page.keyboard.press('Enter');
-
-	const reports = panel(page, 'reports');
-	await expect(reports).toBeVisible();
-	await reports.getByTestId('report-details-toggle').click();
-	await expect(reports.getByTestId('reports-net-cash-change')).toHaveText(
-		`Net cash change ${fmt.currency(netCashChange)}`
+	await expect(dashboard.getByTestId('key-figure-netCashChange')).toContainText(
+		fmt.currency(netCashChange)
 	);
+
+	// Walk the tab order to the ledger tab and activate it with Enter alone.
+	await tabWalkToFocused(page, dashboard.getByRole('button', { name: 'Ledger', exact: true }));
+	await page.keyboard.press('Enter');
+	await expect(panel(page, 'money')).toBeVisible();
 });
 
 test('keyboard shortcuts toggle build, switch views, and Esc closes the hamburger', async ({
@@ -4221,19 +4202,21 @@ test('management panels open before founding a store', async ({ page }) => {
 
 	// No store founded yet — the Dashboard still opens on its empty starter state.
 	await page.keyboard.press('o');
-	await expect(panel(page, 'daily')).toBeVisible();
+	await expect(panel(page, 'moneyDetails')).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 });
 
-test('openPanel resolves Goals to Daily before founding and closes it', async ({ page }) => {
+test('openPanel resolves Goals to the daily result before founding and closes it', async ({
+	page
+}) => {
 	await page.goto('/');
 	await expectRetailMapReady(page);
 
 	const daily = await openPanel(page, 'goals');
 	await expect(daily).toBeVisible();
 	await closePanel(page, 'goals');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 	await expect(panel(page, 'goals')).toHaveCount(0);
 });
 
@@ -4243,13 +4226,13 @@ test('modifier + shortcut key is left to the browser', async ({ page }) => {
 
 	// Ctrl/Cmd + O must NOT open the Dashboard — the browser keeps its own shortcut.
 	await page.keyboard.press('Control+o');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 	await page.keyboard.press('Meta+o');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 
 	// A plain "o" still opens it — proving the modifier is the only thing guarding it.
 	await page.keyboard.press('o');
-	await expect(panel(page, 'daily')).toBeVisible();
+	await expect(panel(page, 'moneyDetails')).toBeVisible();
 });
 
 test('management panel shortcuts toggle their panels', async ({ page }) => {
@@ -4269,9 +4252,9 @@ test('management panel shortcuts toggle their panels', async ({ page }) => {
 
 	// A different mnemonic switches straight to another panel; Esc closes it.
 	await page.keyboard.press('r');
-	await expect(panel(page, 'reports')).toBeVisible();
+	await expect(panel(page, 'moneyDetails')).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(panel(page, 'reports')).toHaveCount(0);
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 });
 
 test('audio controls persist as local app preferences', async ({ page }) => {
@@ -4668,14 +4651,14 @@ test('player builds convenience production and refills from city inventory', asy
 		)
 	).toBe(bottledWaterReport.importedUnits);
 
-	const reports = await openPanel(page, 'reports');
+	const reports = await openPanel(page, 'moneyDetails');
 	const railShipmentUnits = latestReport.productionReport.railShipments.reduce(
 		(total, shipment) => total + shipment.quantity,
 		0
 	);
 	const railShipmentsMetric = reports.getByText('Rail shipments', { exact: true }).locator('..');
-	await expect(railShipmentsMetric.locator('strong')).toHaveText(String(railShipmentUnits));
-	await closePanel(page, 'reports');
+	await expect(railShipmentsMetric.locator('dd')).toHaveText(String(railShipmentUnits));
+	await closePanel(page, 'moneyDetails');
 	await expect(reports).toHaveCount(0);
 	const drawer = await openStoreFromList(page, 'Store #1');
 	// HPA-502 5a founding breadth-2 stocks Snacks alongside Bottled Water, so
@@ -4837,12 +4820,16 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 
 	const beforeBorrow = await readAutoSaveGame(page);
 	await page.keyboard.press('f');
-	const finance = panel(page, 'finance');
+	const finance = panel(page, 'money');
 	await expect(finance).toBeVisible();
-	await finance.getByRole('button', { name: '28 days', exact: true }).click();
+	await finance.getByRole('button', { name: /^Borrow \$[\d,]+ for 28 days at / }).click();
 	await finance.getByLabel('Borrow amount').fill('1000');
 	await finance.getByRole('button', { name: 'Review borrowing', exact: true }).click();
-	await expect(finance.getByRole('heading', { name: 'Review borrowing' })).toBeVisible();
+	// A loan always shows its amount, term and rate before it is confirmed.
+	const borrowReview = finance.getByRole('group', { name: 'Review borrowing', exact: true });
+	await expect(borrowReview).toContainText('$1,000');
+	await expect(borrowReview).toContainText('28 days');
+	await expect(borrowReview).toContainText(/\d%/);
 	await finance.getByRole('button', { name: 'Confirm borrowing', exact: true }).click();
 
 	await expect
@@ -4863,23 +4850,27 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 		workingCapitalLoan,
 		workingCapitalLoan.installmentsProcessed
 	);
-	await closePanel(page, 'finance');
+	await closePanel(page, 'money');
 	await page.keyboard.press('f');
 	await page.setViewportSize({ width: 1280, height: 606 });
 	await page.evaluate(() => document.fonts.ready);
-	await finance.getByRole('button', { name: 'Working capital · Active', exact: true }).click();
+	const loanCard = finance.getByRole('group', { name: 'Working capital · Active', exact: true });
+	await loanCard.getByRole('button', { name: 'Repay', exact: true }).click();
 	await expect(finance.locator(`#loan-controls-${workingCapitalLoan.id}`)).toBeVisible();
-	await finance.getByRole('button', { name: 'Founding loan · Active', exact: true }).click();
-	const ledgerStrip = finance.locator('.ledger-strip');
-	await ledgerStrip.scrollIntoViewIfNeeded();
-	await expect(ledgerStrip).toBeInViewport({ ratio: 1 });
+	await loanCard.scrollIntoViewIfNeeded();
+	await expect(loanCard).toBeInViewport({ ratio: 0.99 });
 	await page.screenshot({
 		path: testInfo.outputPath('finance-populated.png'),
 		animations: 'disabled'
 	});
-	await finance.locator('.ledger-history summary').click();
-	await expect(finance.getByText('Loan disbursement', { exact: true })).toBeVisible();
-	await closePanel(page, 'finance');
+	await finance.getByRole('button', { name: 'Details', exact: true }).click();
+	await expect(
+		panel(page, 'moneyDetails')
+			.getByTestId('ledger-transactions')
+			.getByText('Loan disbursement')
+			.first()
+	).toBeVisible();
+	await closePanel(page, 'moneyDetails');
 	await expect(finance).toHaveCount(0);
 
 	// Close days 1 through 8 so the day-8 scheduled payment is recorded.
@@ -4917,18 +4908,16 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 		scheduledReport.operatingCashFlow + scheduledReport.financingCashFlow
 	);
 
-	const reports = await openPanel(page, 'reports');
-	await expect(
-		reports.getByText('Operating cash flow', { exact: true }).locator('..')
-	).toContainText(`$${scheduledReport.operatingCashFlow.toLocaleString('en-US')}`);
-	await expect(
-		reports.getByText('Financing cash flow', { exact: true }).locator('..')
-	).toContainText(
+	const reports = await openPanel(page, 'moneyDetails');
+	await expect(reports.getByTestId('key-figure-operatingCashFlow')).toContainText(
+		`$${scheduledReport.operatingCashFlow.toLocaleString('en-US')}`
+	);
+	await expect(reports.getByTestId('key-figure-financingCashFlow')).toContainText(
 		scheduledReport.financingCashFlow < 0
 			? `-$${Math.abs(scheduledReport.financingCashFlow).toLocaleString('en-US')}`
 			: `$${scheduledReport.financingCashFlow.toLocaleString('en-US')}`
 	);
-	await closePanel(page, 'reports');
+	await closePanel(page, 'moneyDetails');
 
 	// Closing days 9–11 leaves the next day-15 payment inside the three-day
 	// alert window while retaining the already-verified payment report above.
@@ -4959,10 +4948,9 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	const transactionIdsBeforeRepayment = new Set(
 		beforeRepayment.finance.transactions.map((transaction) => transaction.id)
 	);
-	await focusedLoan.locator('.loan-controls summary').first().click();
 	await focusedLoan.getByLabel('Repay amount').fill('100');
 	await focusedLoan.getByRole('button', { name: 'Review repayment', exact: true }).click();
-	await expect(finance.getByRole('heading', { name: 'Review repayment' })).toBeVisible();
+	await expect(finance.getByRole('group', { name: 'Review repayment', exact: true })).toBeVisible();
 	await finance.getByRole('button', { name: 'Confirm repayment', exact: true }).click();
 
 	await expect
@@ -5038,9 +5026,10 @@ test('grouped loan alert expands and follows the second loan in the group', asyn
 
 	await followAlert(page, loanMessage(workingLoan));
 
-	const finance = panel(page, 'finance');
+	const finance = panel(page, 'money');
 	await expect(finance).toBeVisible();
 	await expect(page.locator(`#finance-loan-${workingLoan.id}`)).toBeFocused();
+	await expect(page.locator(`#finance-loan-${workingLoan.id}`)).toBeInViewport();
 });
 
 test('followAlert follows an alert inside an already-open nested +N group', async ({ page }) => {
@@ -5374,13 +5363,10 @@ test('manage a product on its shelf and see weekly imports', async ({ page }) =>
 		}
 	});
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
-	const importsMetric = reports
-		.getByLabel('Reports')
-		.locator('.metrics > div')
-		.filter({ hasText: /^External imports\s+\$[1-9][\d,]*$/ });
-	await expect(importsMetric).toBeVisible();
+	const reports = await openPanel(page, 'moneyDetails');
+	await expect(reports.getByTestId('key-figure-imports')).toHaveText(
+		/^External imports\s*\$[1-9][\d,]*$/
+	);
 
 	// Reopen the store after the week: the historical receipt evidence must
 	// name the completed report day and quote exactly the warehouse/import
@@ -5661,7 +5647,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	});
 
 	// ---- Sales/report: the dashboard card quotes the persisted day-7 report.
-	const dashboard = await openPanel(page, 'daily');
+	const dashboard = await openPanel(page, 'moneyDetails');
 	const resultCard = dashboard.getByTestId('daily-result');
 	await expect(resultCard.getByTestId('daily-result-day')).toHaveText('Day 7 completed result');
 	await expect(resultCard.getByTestId('daily-result-net-cash-change')).toHaveText(
@@ -5670,8 +5656,8 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	await expect(resultCard.getByTestId('daily-result-current-cash')).toContainText(
 		fmt.currency(afterWeek.cash)
 	);
-	await closePanel(page, 'daily');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await closePanel(page, 'moneyDetails');
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 
 	// ---- Staff (brief order: staff → upgrade → warning): the fixture-trimmed
 	// roster is short preHireShortage general staff at the founding
@@ -6073,10 +6059,10 @@ test('management panels open from the main bar on a narrow viewport without a me
 	).toHaveCount(0);
 	await closeMenu(page);
 
-	const daily = await openPanel(page, 'daily');
+	const daily = await openPanel(page, 'moneyDetails');
 	await expect(daily).toBeVisible();
-	await closePanel(page, 'daily');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await closePanel(page, 'moneyDetails');
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 });
 
 test('player upgrades an industrial building from the tile inspector', async ({
@@ -6676,8 +6662,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 		{ retailCityId: 'campus-junction', supplyCityId: 'breadbasket-basin' }
 	]);
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	const productionCloseInventory = reports.getByRole('region', {
 		name: 'Production-close inventory (before retail replenishment)'
 	});
@@ -6717,7 +6702,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 	await expect(
 		cityAttributedMovements.getByText('External imports — Harbor City: 14 units', { exact: true })
 	).toBeVisible();
-	await closePanel(page, 'reports');
+	await closePanel(page, 'moneyDetails');
 
 	const savePanel = await openSaves(page);
 	await savePanel.getByRole('textbox', { name: /slot name/i }).fill('City local lifecycle');
@@ -6781,8 +6766,7 @@ test('city-local inventory keeps multi-city supply, replenishment, reporting, an
 	await expect(reloadedCampusSource).toHaveAccessibleDescription(/37 \/ 200 city inventory used\./);
 	await closePanel(page, 'stores');
 
-	const reloadedReports = await openPanel(page, 'reports');
-	await reloadedReports.getByTestId('report-details-toggle').click();
+	const reloadedReports = await openPanel(page, 'moneyDetails');
 	const reloadedCurrentInventory = reloadedReports.getByRole('region', {
 		name: 'Current city inventory (after the latest replenishment)'
 	});
@@ -6891,8 +6875,7 @@ test('logistics manual inter-city transfer completes with inline validation and 
 	).toHaveAttribute('title', '39 / 200 inventory used.');
 	await closePanel(page, 'routes');
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	const latestLogistics = reports.getByRole('region', { name: 'Latest-day logistics' });
 	await expect(latestLogistics).toBeVisible();
 	await expect(latestLogistics.getByText('Delivered units: 2', { exact: true })).toBeVisible();
@@ -7365,8 +7348,7 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 		transportCost: 6
 	});
 
-	const reports = await openPanel(page, 'reports');
-	await reports.getByTestId('report-details-toggle').click();
+	const reports = await openPanel(page, 'moneyDetails');
 	await expect(reports.getByText('Modifier recoveries', { exact: true })).toBeVisible();
 	await expect(
 		reports.getByText('Route route-1 lead time recovered: 3 days → 2 days', { exact: true })
@@ -7374,7 +7356,7 @@ test('freight disruption lifecycle closes through dispatch, pause/edit/resume, a
 	await expect(
 		reports.getByText('Route route-1 capacity recovered: 3 → 4', { exact: true })
 	).toBeVisible();
-	await closePanel(page, 'reports');
+	await closePanel(page, 'moneyDetails');
 
 	// The disrupted marker clears once no route modifier contributes.
 	await switchMap(page, 'world');
@@ -7517,7 +7499,7 @@ for (const definition of SCENARIO_CATALOG) {
 		const authoredCap = definition.start.overrides.storeCap;
 		expect(authoredCap).toBeDefined();
 
-		const openDashboard = () => openPanel(page, 'daily');
+		const openDashboard = () => openPanel(page, 'moneyDetails');
 
 		await page.goto('/');
 		await openChallengeCatalog(page);
@@ -7537,8 +7519,8 @@ for (const definition of SCENARIO_CATALOG) {
 			});
 			const dashboard = await openDashboard();
 			await expect(dashboard.locator('#sandbox-progression')).toHaveCount(0);
-			await closePanel(page, 'daily');
-			await expect(panel(page, 'daily')).toHaveCount(0);
+			await closePanel(page, 'moneyDetails');
+			await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 		};
 		await assertScenarioRoundTripState();
 
@@ -7652,10 +7634,10 @@ test('scenario world map selects opened cities but never opens revealed ones, pr
 	expect(savedWorld?.claimedMilestoneIds).not.toContain('positive-income-store-cap');
 
 	// The sandbox progression ladder stays hidden from the scenario Dashboard.
-	const dashboard = await openPanel(page, 'daily');
+	const dashboard = await openPanel(page, 'moneyDetails');
 	await expect(dashboard.locator('#sandbox-progression')).toHaveCount(0);
-	await closePanel(page, 'daily');
-	await expect(panel(page, 'daily')).toHaveCount(0);
+	await closePanel(page, 'moneyDetails');
+	await expect(panel(page, 'moneyDetails')).toHaveCount(0);
 
 	// Resume round trip: return the active city to harbor-city so the reload
 	// lands on the retail map, then assert the authored cap survives with no

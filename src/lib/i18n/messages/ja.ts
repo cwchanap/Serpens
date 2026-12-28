@@ -370,13 +370,9 @@ export const ja = {
 		restoreCity: '{rule}: 都市のルールを使う'
 	},
 	reportsPanel: {
-		dayRange: '{start}〜{end}日目',
 		perDay: '/日',
-		shortDays: '{days}日',
 		byStore: '店舗別',
 		byProduct: '商品別',
-		chart: { title: '売上と費用', cost: '費用', window: 'レポート期間' },
-		title: 'レポート',
 		modifierImpacts: {
 			title: '直近日の修正効果',
 			source: '発生元: {source}',
@@ -462,10 +458,8 @@ export const ja = {
 		inventory: {
 			productionCloseTitle: '生産終了時の在庫（小売補充前）',
 			reportDay: 'レポート日 {day}',
-			productionCloseUnavailable: '生産終了時の都市在庫は利用できません。',
 			productionCloseEmpty: '生産終了時の都市在庫記録はありません。',
 			currentTitle: '現在の都市在庫（直近の補充後）',
-			currentUnavailable: '現在の都市在庫は利用できません。',
 			currentEmpty: '現在の都市在庫記録はありません。',
 			citySummary: '{cityName}: 都市在庫を {used} / {capacity} 使用中。',
 			cityOverflow: '都市在庫の超過: {units} 単位（{cost}）。'
@@ -504,8 +498,7 @@ export const ja = {
 			destinationFull: '到着先が満杯',
 			recoveriesTitle: '修正効果の回復'
 		},
-		dailyWarnings: '日次警告',
-		empty: 'まだレポートがありません。最初の日を進めると結果が生成されます。'
+		dailyWarnings: '日次警告'
 	},
 	scorecard: {
 		title: 'スコアカード',
@@ -984,14 +977,14 @@ export const ja = {
 			build: '建設メニューを切り替え',
 			cameraPan: 'カメラを移動',
 			mapViews: '小売 / 工業 / 世界ビュー',
-			goals: '目標を切り替え（創業前・シナリオでは資金 → 日次）',
+			goals: '目標を切り替え（創業前・シナリオでは資金 → 明細）',
 			stores: '店舗を切り替え',
 			rules: '店舗と会社のルールを切り替え',
 			staff: 'スタッフを切り替え',
 			chains: 'チェーンを切り替え',
 			routes: 'ルートを切り替え',
-			reports: 'レポートを切り替え',
-			finance: '財務を切り替え',
+			moneyDetails: '資金の明細を切り替え',
+			money: '資金を切り替え',
 			events: 'イベントを切り替え',
 			pauseResume: '時間を一時停止・再開',
 			escape: 'メニューを開く、または閉じる / キャンセル',
@@ -1187,15 +1180,12 @@ export const ja = {
 		}
 	},
 	financePanel: {
-		title: '財務',
 		metrics: {
 			outstandingPrincipal: '未返済元本',
 			amountDue: '支払総額',
 			nextPayment: '次回支払',
 			debtServiceCoverage: '債務返済カバレッジ',
-			cashRunway: '資金余力',
-			availableCredit: '84日間の利用可能枠',
-			noDebtServiceDue: '予定されている債務返済はありません'
+			cashRunway: '資金余力'
 		},
 		credit: {
 			baseApr: '基本APR',
@@ -1243,13 +1233,8 @@ export const ja = {
 			financingCashFlow: '財務キャッシュフロー'
 		},
 		ui: {
-			outstanding: '借入残高',
-			runwayCoverage: '資金余力・返済余力',
-			borrow: '借入',
-			loans: '借入一覧',
 			daysShort: '{days}日',
 			compactReview: '確認',
-			ledger: '元帳',
 			cash: '現金',
 			creditOffer: '信用オファー',
 			creditExplanation:
@@ -1266,7 +1251,6 @@ export const ja = {
 			regularPayment: '通常支払',
 			peakPayment: '最大支払',
 			reviewBorrowing: '借入を確認',
-			loansAndHistory: '借入と履歴',
 			originalPrincipal: '当初元本',
 			remainingPrincipal: '残元本',
 			term: '期間',
@@ -1275,7 +1259,6 @@ export const ja = {
 			payoffQuote: '完済見積',
 			repayAmount: '返済額',
 			reviewRepayment: '返済を確認',
-			reviewPayoff: '完済を確認',
 			refinance: '借換え',
 			transactionActivity: '取引履歴',
 			noActivity: '財務取引はまだありません。',
@@ -1303,10 +1286,7 @@ export const ja = {
 			actionRepayment: '返済',
 			actionPayoff: '完済',
 			actionRefinancing: '借換え',
-			reviewSubmission: '{amount} は確定後に実行されます。',
-			refinanceReview: '{amount} を {term} で借換えます。現金受取は含まれません。',
-			replacementComparison:
-				'借換後APR {apr} · 初回支払 {firstPayment} · 最大支払 {peakPayment} · 現金受取は含まれません。'
+			refinanceReview: '{amount} を {term} で借換えます。現金受取は含まれません。'
 		}
 	},
 	game: {
@@ -1561,9 +1541,8 @@ export const ja = {
 			chains: 'チェーン',
 			routes: 'ルート',
 			advisor: 'アドバイザー',
-			daily: '日次',
-			reports: 'レポート',
-			finance: '財務'
+			ledger: '帳簿',
+			details: '明細'
 		},
 		loanPurposes: {
 			founding: '創業ローン',
@@ -2238,17 +2217,38 @@ export const ja = {
 			loanProceeds: '借入金受取'
 		}
 	},
+	moneyLedger: {
+		cashFlow: {
+			title: '収入と支出',
+			window: '表示する日数',
+			income: '収入',
+			spending: '支出',
+			day: '{day}日目：収入 {income}、支出 {spending}'
+		},
+		loan: {
+			coins: 'コイン{total}枚のうち{repaid}枚を返済済み',
+			repay: '返済',
+			payOff: '{amount} を完済',
+			amount: '金額'
+		},
+		offers: {
+			title: '融資プラン',
+			offer: '{amount} を {term}・年利 {apr} で借りる'
+		},
+		health: { title: '会社の健康度' },
+		details: { keyFigures: '主要な数値', loanTerms: 'ローン条件' }
+	},
 	openingGuidance: {
 		heading: '開店ガイダンス',
 		reason: {
 			cashRisk: '支払いの遅延か現金の余力不足が発生しています。',
 			stockRecovery: '棚が欠品しています。補充して販売を続けましょう。',
 			firstResult: '1日を完了して、最初の証拠を作りましょう。',
-			resultEvidence: '資金 → 日次で最新の完了結果を確認しましょう。'
+			resultEvidence: '資金 → 明細で最新の完了結果を確認しましょう。'
 		},
-		financeAction: '財務を開く',
+		financeAction: '資金を開く',
 		stockAction: '店舗を開く',
-		dailyResultAction: '資金 → 日次を開く',
+		dailyResultAction: '資金 → 明細を開く',
 		// Session-hide semantics (the card re-arms on reload), not a dialog close.
 		dismiss: '非表示'
 	},
@@ -2261,7 +2261,7 @@ export const ja = {
 				one: '待機中のスタッフ {count} 人を人手不足の店舗に配置する',
 				other: '待機中のスタッフ {count} 人を人手不足の店舗に配置する'
 			},
-			finance: '財務で借入・借り換えを行う',
+			finance: '資金で借入・借り換えを行う',
 			releaseIdleStaff: {
 				one: '待機中のスタッフ {count} 人を解雇する',
 				other: '待機中のスタッフ {count} 人を解雇する'

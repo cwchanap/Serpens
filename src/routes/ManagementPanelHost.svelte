@@ -1,30 +1,33 @@
 <script lang="ts">
 	import ActiveModifiers from '$lib/components/game/ActiveModifiers.svelte';
-	import DailyResultSummary from '$lib/components/game/DailyResultSummary.svelte';
 	import DecisionQueue from '$lib/components/game/DecisionQueue.svelte';
-	import FinancePanel from '$lib/components/game/FinancePanel.svelte';
 	import GameDrawer from '$lib/components/game/GameDrawer.svelte';
 	import GameModal from '$lib/components/game/GameModal.svelte';
 	import GameTray from '$lib/components/game/GameTray.svelte';
+	import HudIcon from '$lib/components/game/HudIcon.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
 	import ManagersPanel from '$lib/components/game/ManagersPanel.svelte';
+	import MoneyDetails from '$lib/components/game/money/MoneyDetails.svelte';
+	import MoneyLedger from '$lib/components/game/money/MoneyLedger.svelte';
+	import type { CashFlowWindow } from '$lib/components/game/money/moneyLedger';
 	import ProductChainsPanel from '$lib/components/game/ProductChainsPanel.svelte';
-	import ReportsPanel from '$lib/components/game/ReportsPanel.svelte';
 	import SandboxProgression from '$lib/components/game/SandboxProgression.svelte';
-	import Scorecard from '$lib/components/game/Scorecard.svelte';
 	import StaffTeamPanel from '$lib/components/game/StaffTeamPanel.svelte';
 	import StoresList from '$lib/components/game/StoresList.svelte';
 	import SupplyAdvisor from '$lib/components/game/SupplyAdvisor.svelte';
 	import { buildLogisticsPanelView } from '$lib/components/game/logisticsPanel';
 	import type { GameShellTab, GameShellVariant } from '$lib/components/game/gameShell';
-	import { getFinanceMetrics } from '$lib/game/financeMetrics';
+	import {
+		getFinanceMetrics,
+		type FinanceMetrics,
+		type LoanAction
+	} from '$lib/game/financeMetrics';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
 	import { GAME_DESTINATION_TABLE, type GameTabId } from '$lib/game/navigation';
-	import { summarizeReports, buildDailyResultView } from '$lib/game/reports';
+	import { summarizeReports } from '$lib/game/reports';
 	import type { ManualTransferInput } from '$lib/game/interCityLogistics';
-	import type { FinanceMetrics } from '$lib/game/financeMetrics';
 	import type { LogisticsPanelView } from '$lib/components/game/logisticsPanel';
-	import type { GameState, LoanTermDays, ManagerDelegation, ProductId } from '$lib/game/types';
+	import type { GameState, ManagerDelegation, ProductId } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import type { MutationAvailability } from './gameRouteController';
 	import type { ManagementUi, ManagementUiCommands } from './managementUi.svelte';
@@ -79,18 +82,16 @@
 	// for the game and the command handlers below no-op until a game exists.
 	const panelGame = $derived(game ?? fallback);
 	const summary = $derived(summarizeReports(panelGame.reports));
-	const dailyResultView = $derived(buildDailyResultView(panelGame.reports));
 	const currentCash = $derived(game !== null ? game.cash : null);
 	const sandboxProgressionGame = $derived(mode === 'sandbox' ? game : null);
 	// Expensive panel projections are gated on their own tab being active.
-	const financeMetrics = $derived(
-		destination === 'money' && tab === 'finance' ? getFinanceMetrics(panelGame) : null
-	);
+	const financeMetrics = $derived(destination === 'money' ? getFinanceMetrics(panelGame) : null);
 	const logisticsView = $derived(
 		destination === 'supply' && tab === 'routes' ? buildLogisticsPanelView(panelGame, i18n) : null
 	);
 
-	let reportDays = $state(14);
+	/** Days shown by the Money bars and store trends; kept while moving between its tabs. */
+	let moneyWindowDays = $state<CashFlowWindow>(14);
 
 	const shelfTabs = $derived.by<GameShellTab[]>(() => {
 		const tabEntry = (id: GameTabId, icon: GameShellTab['icon']): GameShellTab => ({
@@ -110,19 +111,13 @@
 					tabEntry('advisor', 'globe')
 				];
 			case 'money':
-				return [
-					tabEntry('daily', 'sun'),
-					tabEntry('reports', 'chart'),
-					tabEntry('finance', 'bank')
-				];
+				return [tabEntry('ledger', 'bank'), tabEntry('details', 'chart')];
 			default:
 				return [];
 		}
 	});
-	// The other panel bodies are old, wide content until their redesign tickets land.
-	const variant = $derived<GameShellVariant>(
-		destination === 'stores' || destination === 'staff' ? 'normal' : 'wide'
-	);
+	// Supply, Goals and Events hold old, wide content until their redesign tickets land.
+	const variant = $derived<GameShellVariant>(shell === 'drawer' ? 'normal' : 'wide');
 
 	// Removing the keyed tab body can drop focus on <body>; move it to the
 	// active tab button (or the shell itself) when that happens.
@@ -149,7 +144,7 @@
 
 	function requireFinanceMetrics(): FinanceMetrics {
 		if (financeMetrics === null) {
-			throw new Error('ManagementPanelHost invariant: financeMetrics required for finance tab');
+			throw new Error('ManagementPanelHost invariant: financeMetrics required for Money');
 		}
 		return financeMetrics;
 	}
@@ -212,26 +207,25 @@
 		void commands.resolveDecision(decisionId, optionId);
 	}
 
-	function borrow(amount: number, termDays: LoanTermDays): Promise<GameRouteCommitResult> {
-		if (game === null || !availability.borrow) return Promise.resolve({ status: 'unavailable' });
-		return commands.borrowWorkingCapital(amount, termDays);
-	}
-
-	function repay(loanId: string, amount: number): Promise<GameRouteCommitResult> {
-		if (game === null || !availability.repayLoan) return Promise.resolve({ status: 'unavailable' });
-		return commands.repayFinanceLoan(loanId, amount);
-	}
-
-	function payoff(loanId: string): Promise<GameRouteCommitResult> {
-		if (game === null || !availability.payOffLoan)
-			return Promise.resolve({ status: 'unavailable' });
-		return commands.payOffFinanceLoan(loanId);
-	}
-
-	function refinance(loanId: string, termDays: LoanTermDays): Promise<GameRouteCommitResult> {
-		if (game === null || !availability.refinanceLoan)
-			return Promise.resolve({ status: 'unavailable' });
-		return commands.refinanceFinanceLoan(loanId, termDays);
+	function applyLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
+		const unavailable = Promise.resolve<GameRouteCommitResult>({ status: 'unavailable' });
+		if (game === null) return unavailable;
+		switch (action.kind) {
+			case 'borrow':
+				return availability.borrow
+					? commands.borrowWorkingCapital(action.amount, action.termDays)
+					: unavailable;
+			case 'repay':
+				return availability.repayLoan
+					? commands.repayFinanceLoan(action.loanId, action.amount)
+					: unavailable;
+			case 'payoff':
+				return availability.payOffLoan ? commands.payOffFinanceLoan(action.loanId) : unavailable;
+			case 'refinance':
+				return availability.refinanceLoan
+					? commands.refinanceFinanceLoan(action.loanId, action.termDays)
+					: unavailable;
+		}
 	}
 
 	function dispatchManualTransfer(input: ManualTransferInput): Promise<GameRouteCommitResult> {
@@ -393,56 +387,26 @@
 				</div>
 			{/if}
 		{:else if destination === 'money'}
-			{#if tab === 'reports'}
-				<div class="reports-tab sheet paper">
-					<div class="report-windows" role="group" aria-label={i18n.t('reportsPanel.chart.window')}>
-						{#each [7, 14, 30] as days (days)}
-							<button
-								type="button"
-								aria-pressed={reportDays === days}
-								aria-label={i18n.t('reportsPanel.shortDays', { days })}
-								onclick={() => (reportDays = days)}
-								>{i18n.t('reportsPanel.shortDays', { days })}</button
-							>
-						{/each}
-					</div>
-					<ReportsPanel
-						{i18n}
-						{summary}
-						game={panelGame}
-						stores={panelGame.stores}
-						chartDays={reportDays}
-					/>
-				</div>
-			{:else if tab === 'finance'}
-				<div class="sheet paper" data-focused-finance-loan={ui.focusedFinanceLoanId ?? undefined}>
-					<FinancePanel
-						game={panelGame}
-						metrics={requireFinanceMetrics()}
-						{i18n}
-						focusedLoanId={ui.focusedFinanceLoanId}
-						mutationPending={availability.pending}
-						onBorrow={borrow}
-						onRepay={repay}
-						onPayoff={payoff}
-						onRefinance={refinance}
-					/>
-				</div>
+			{#if tab === 'details'}
+				<MoneyDetails
+					game={panelGame}
+					{i18n}
+					{summary}
+					metrics={requireFinanceMetrics()}
+					windowDays={moneyWindowDays}
+					{currentCash}
+				/>
 			{:else}
-				<div class="dashboard-surfaces">
-					<DailyResultSummary
-						{i18n}
-						view={dailyResultView}
-						{currentCash}
-						onOpenReports={() => ui.openEntry({ destination: 'money', tab: 'reports' })}
-						onOpenFinance={() => ui.openEntry({ destination: 'money', tab: 'finance' })}
-					/>
-					<Scorecard
-						{i18n}
-						scorecard={panelGame.scorecard}
-						lastReport={panelGame.reports.at(-1) ?? null}
-					/>
-				</div>
+				<MoneyLedger
+					game={panelGame}
+					{i18n}
+					metrics={requireFinanceMetrics()}
+					windowDays={moneyWindowDays}
+					focusedLoanId={ui.focusedFinanceLoanId}
+					mutationPending={availability.pending}
+					onSelectWindow={(days) => (moneyWindowDays = days)}
+					onLoanAction={applyLoanAction}
+				/>
 			{/if}
 		{:else if destination === 'events'}
 			<div class="decisions-surfaces">
@@ -470,10 +434,19 @@
 	{/key}
 {/snippet}
 
+{#snippet cashLead()}
+	<span class="cash-lead" title={i18n.t('dailyResult.currentCash')}>
+		<HudIcon name="coin" />
+		<span class="sr-only">{i18n.t('dailyResult.currentCash')}</span>
+		{i18n.format.currency(panelGame.cash)}
+	</span>
+{/snippet}
+
 {#if destination && shell}
 	{#if shell === 'drawer'}
 		<GameDrawer
 			{title}
+			lead={destination === 'money' ? cashLead : undefined}
 			{closeLabel}
 			onClose={() => ui.close()}
 			tabs={shelfTabs}
@@ -517,34 +490,23 @@
 	.sheet {
 		padding: 0.75rem;
 	}
-	.reports-tab {
-		display: grid;
-		gap: 0.75rem;
-	}
-	.report-windows {
+	.cash-lead {
 		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-right: auto;
+		font-family: var(--font-display);
+		font-size: 1.9rem;
+		line-height: 1;
 	}
-	.report-windows button {
-		padding: 9px 12px;
-		border: 1px solid var(--brass-500);
-		background: var(--paper-50);
-		color: var(--ink-700);
-		font: 700 12.5px var(--font-mono);
-	}
-	.report-windows button + button {
-		border-left: 0;
-	}
-	.report-windows button[aria-pressed='true'] {
-		background: var(--paper-300);
+	.cash-lead :global(:is(img, svg)) {
+		width: 30px;
+		height: 30px;
 	}
 	.decisions-surfaces {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		align-items: start;
-		gap: 1rem;
-	}
-	.dashboard-surfaces {
-		display: grid;
 		gap: 1rem;
 	}
 	@container shell (max-width: 980px) {

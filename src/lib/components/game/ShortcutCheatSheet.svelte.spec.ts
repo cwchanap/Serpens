@@ -11,10 +11,10 @@ describe('ShortcutCheatSheet', () => {
 		await expect.element(page.getByText(/toggle build menu/i)).toBeVisible();
 		await expect.element(page.getByText(/toggle goals/i)).toBeVisible();
 		await expect
-			.element(page.getByText(/money → daily before founding or in scenarios/i))
+			.element(page.getByText(/money → details before founding or in scenarios/i))
 			.toBeVisible();
 		await expect.element(page.getByText(/toggle routes/i)).toBeVisible();
-		await expect.element(page.getByText(/toggle finance/i)).toBeVisible();
+		await expect.element(page.getByText(/toggle money$/i)).toBeVisible();
 		await expect.element(page.getByText(/toggle events/i)).toBeVisible();
 	});
 });

@@ -9,17 +9,19 @@ import {
 import { emptyProductionReport } from '$lib/game/productionReport.testUtils';
 import type {
 	DailyProductReport,
-	DailyProductionReport,
 	DailyStoreReport,
 	DailyTransferArrival,
 	EventModifierSnapshot,
 	GameState,
 	IndustrialBuilding,
+	LoanInstrument,
 	Store
 } from '$lib/game/types';
-import { createI18n } from '$lib/i18n';
+import { borrow } from '$lib/game/finance';
+import { getFinanceMetrics } from '$lib/game/financeMetrics';
+import { createI18n, type I18nBundle } from '$lib/i18n';
 import { createNewGame } from '$lib/game/state';
-import ReportsPanel from './ReportsPanel.svelte';
+import MoneyDetails from './MoneyDetails.svelte';
 
 const store: Store = {
 	id: 'store-1',
@@ -304,36 +306,30 @@ function currentInventoryGame(): GameState {
 	};
 }
 
-describe('ReportsPanel', () => {
-	it('charts actual report history, changes windows, and handles a flat zero series', async () => {
-		const game = createNewGame('convenience', 42);
-		game.reports = Array.from({ length: 20 }, (_, index) => ({
-			...summary.latest!,
-			day: index + 1,
-			revenue: 0,
-			operatingIncome: 0
-		}));
-		const props = $state({
-			i18n: createI18n('en'),
-			game,
-			stores: game.stores,
-			summary,
-			chartDays: 14
-		});
-		render(ReportsPanel, props);
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-		const trend = page.getByTestId('revenue-trend');
-		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(14);
-		props.chartDays = 7;
-		await expect.poll(() => trend.element().getAttribute('points')!.split(' ').length).toBe(7);
-		const points = trend.element().getAttribute('points')!.split(' ');
-		expect(points).toHaveLength(7);
-		expect(points.every((point) => point.endsWith(',190'))).toBe(true);
-		props.chartDays = 30;
-		await expect.poll(() => trend.element().getAttribute('points')!.split(' ').length).toBe(20);
-		expect(document.querySelector('.headline-metrics')!.textContent).toContain('64%');
+/** Mounts the details page on a game whose latest report is the summary's. */
+function renderDetails({
+	i18n,
+	stores,
+	summary: { latest, ...windows },
+	game = createNewGame('convenience', 42)
+}: {
+	i18n: I18nBundle;
+	stores: Store[];
+	summary: ReportSummary;
+	game?: GameState;
+}): void {
+	const detailsGame = { ...game, stores, reports: latest ? [latest] : [] };
+	render(MoneyDetails, {
+		i18n,
+		game: detailsGame,
+		summary: { latest, ...windows },
+		metrics: getFinanceMetrics(detailsGame),
+		windowDays: 14,
+		currentCash: detailsGame.cash
 	});
+}
+
+describe('MoneyDetails', () => {
 	it('shows latest brand performance and current market rival evidence', async () => {
 		expect.assertions(11);
 		const game = createNewGame('convenience', 20260821);
@@ -347,7 +343,7 @@ describe('ReportsPanel', () => {
 			grossMargin: 14
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -390,9 +386,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const brands = page.getByRole('region', { name: 'Brand performance' });
 		await expect.element(brands.getByText('Budget Bay')).toBeVisible();
 		await expect.element(brands.getByText('Units sold: 7')).toBeVisible();
@@ -434,7 +427,7 @@ describe('ReportsPanel', () => {
 			grossMargin: 6
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -451,9 +444,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const brands = page.getByRole('region', { name: 'Brand performance' });
 		await expect.element(brands.getByText('Units sold: 8')).toBeVisible();
 		await expect.element(brands.getByText('Revenue: $37')).toBeVisible();
@@ -475,7 +465,7 @@ describe('ReportsPanel', () => {
 			productReports: [{ ...snacksReport, productId: 'snacks', revenue: 60 }]
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -488,17 +478,16 @@ describe('ReportsPanel', () => {
 			}
 		});
 
-		const productResults = document.querySelector('.product-results')!;
-		const cards = productResults.querySelectorAll(':scope > div');
-		expect(cards).toHaveLength(1);
-		expect(productResults.textContent).toContain('$100');
+		const byProduct = page.getByRole('region', { name: 'By product' });
+		expect(byProduct.getByRole('listitem').elements()).toHaveLength(1);
+		await expect.element(byProduct.getByText('$100')).toBeVisible();
 	});
 
 	it('shows the empty brand performance message when only reputation rows exist', async () => {
 		expect.assertions(1);
 		const game = createNewGame('convenience', 20260821);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -516,9 +505,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const brands = page.getByRole('region', { name: 'Brand performance' });
 		await expect.element(brands.getByText('No brand performance evidence recorded.')).toBeVisible();
 	});
@@ -527,7 +513,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(1);
 		const game = createNewGame('convenience', 20260821);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -550,16 +536,13 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const market = page.getByRole('region', { name: 'Market snapshot' });
 		await expect.element(market.getByText('No rival evidence recorded.')).toBeVisible();
 	});
 
 	it('shows latest-day modifier impact provenance without adding rolling modifier totals', async () => {
 		expect.assertions(9);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -585,9 +568,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const impacts = page.getByRole('region', { name: 'Latest-day modifier impacts' });
 		await expect.element(impacts.getByText('Source: Supplier terms')).toBeVisible();
 		await expect
@@ -608,7 +588,7 @@ describe('ReportsPanel', () => {
 	] as const)(
 		'localizes resolved multiplier and actual rounded cost in %s',
 		async (locale, resolvedCopy, actualCostCopy) => {
-			render(ReportsPanel, {
+			renderDetails({
 				i18n: createI18n(locale),
 				stores: [],
 				summary: {
@@ -634,8 +614,6 @@ describe('ReportsPanel', () => {
 					}
 				}
 			});
-			if (document.querySelector('[data-testid="report-details-toggle"]'))
-				await page.getByTestId('report-details-toggle').click();
 
 			const impacts = page.getByRole('region', {
 				name: locale === 'ja' ? '直近日の修正効果' : '最近一天的修正效果影響'
@@ -647,7 +625,7 @@ describe('ReportsPanel', () => {
 
 	it('shows latest-day replacement and exclusive-expiry lifecycle evidence', async () => {
 		expect.assertions(5);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -664,9 +642,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const lifecycle = page.getByRole('region', { name: 'Latest-day modifier lifecycle' });
 		await expect.element(lifecycle.getByText('Source: Supplier terms')).toBeVisible();
 		await expect.element(lifecycle.getByText('Status: Replaced')).toBeVisible();
@@ -678,7 +653,7 @@ describe('ReportsPanel', () => {
 	it('renders empty latest-day logistics evidence as read-only sections', async () => {
 		expect.assertions(8);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -686,9 +661,6 @@ describe('ReportsPanel', () => {
 				latest: { ...summary.latest!, logistics: emptyLogisticsReport() }
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const logistics = page.getByRole('region', { name: 'Latest-day logistics' });
 		await expect.element(logistics.getByRole('heading', { name: 'Arrivals' })).toBeVisible();
 		await expect.element(logistics.getByText('No arrivals recorded for this day.')).toBeVisible();
@@ -738,7 +710,7 @@ describe('ReportsPanel', () => {
 			baselineCapacity: 40
 		});
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -755,9 +727,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const logistics = page.getByRole('region', { name: 'Latest-day logistics' });
 		await expect
 			.element(
@@ -787,7 +756,7 @@ describe('ReportsPanel', () => {
 
 	it('shows activated lifecycle status without a replaced-by line', async () => {
 		expect.assertions(3);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -803,9 +772,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const lifecycle = page.getByRole('region', { name: 'Latest-day modifier lifecycle' });
 		await expect.element(lifecycle.getByText('Status: Activated')).toBeVisible();
 		await expect.element(lifecycle.getByText('Expires after day 7')).toBeVisible();
@@ -814,7 +780,7 @@ describe('ReportsPanel', () => {
 
 	it('shows expired lifecycle status without a replaced-by line', async () => {
 		expect.assertions(3);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -830,9 +796,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const lifecycle = page.getByRole('region', { name: 'Latest-day modifier lifecycle' });
 		await expect.element(lifecycle.getByText('Status: Expired')).toBeVisible();
 		await expect.element(lifecycle.getByText('Expires after day 7')).toBeVisible();
@@ -842,7 +805,7 @@ describe('ReportsPanel', () => {
 	it('shows production external imports and city inventory overflow metrics with daily imports', async () => {
 		expect.assertions(6);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -859,10 +822,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reportsRegion = page.getByRole('region', { name: 'Reports' });
+		const reportsRegion = page.getByRole('region', { name: 'Key figures' });
 
 		await expect
 			.element(reportsRegion.getByText('External imports', { exact: true }))
@@ -880,11 +840,8 @@ describe('ReportsPanel', () => {
 	it('shows latest import spend with the daily metrics', async () => {
 		expect.assertions(2);
 
-		render(ReportsPanel, { i18n: createI18n('en'), stores: [], summary });
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reportsRegion = page.getByRole('region', { name: 'Reports' });
+		renderDetails({ i18n: createI18n('en'), stores: [], summary });
+		const reportsRegion = page.getByRole('region', { name: 'Key figures' });
 
 		await expect
 			.element(reportsRegion.getByText('External imports', { exact: true }))
@@ -894,7 +851,7 @@ describe('ReportsPanel', () => {
 
 	it('surfaces product waste, shrink, markdown, stockout, and inventory-loss evidence', async () => {
 		expect.assertions(7);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [store],
 			summary: {
@@ -906,9 +863,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const pressure = page.getByRole('region', { name: 'Product pressure evidence' });
 		await expect.element(pressure.getByText('Waste: 2 units ($4)')).toBeVisible();
 		await expect.element(pressure.getByText('Shrink: 1 unit ($2)')).toBeVisible();
@@ -922,11 +876,8 @@ describe('ReportsPanel', () => {
 	it('labels reconciled operating and financing movements without calling principal amount due', async () => {
 		expect.assertions(9);
 
-		render(ReportsPanel, { i18n: createI18n('en'), stores: [], summary });
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reportsRegion = page.getByRole('region', { name: 'Reports' });
+		renderDetails({ i18n: createI18n('en'), stores: [], summary });
+		const reportsRegion = page.getByRole('region', { name: 'Key figures' });
 
 		await expect.element(reportsRegion.getByText('Operating income')).toBeVisible();
 		await expect
@@ -944,18 +895,15 @@ describe('ReportsPanel', () => {
 	it('adds the net cash change row beside the operating and financing cash-flow rows', async () => {
 		expect.assertions(6);
 		const i18n = createI18n('en');
-		render(ReportsPanel, { i18n, stores: [], summary });
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const row = page.getByTestId('reports-net-cash-change');
+		renderDetails({ i18n, stores: [], summary });
+		const row = page.getByTestId('key-figure-netCashChange');
 		await expect.element(row).toBeVisible();
 		await expect.element(row).toHaveTextContent('Net cash change');
 		await expect
 			.element(row)
 			.toHaveTextContent(i18n.format.currency(summary.latest!.netCashChange));
 
-		const gridText = row.element().closest('.metrics')!.textContent ?? '';
+		const gridText = row.element().closest('dl')!.textContent ?? '';
 		const operatingAt = gridText.indexOf('Operating cash flow');
 		const financingAt = gridText.indexOf('Financing cash flow');
 		const netAt = gridText.indexOf('Net cash change');
@@ -964,30 +912,10 @@ describe('ReportsPanel', () => {
 		expect(netAt).toBeGreaterThan(financingAt);
 	});
 
-	it('keeps the daily result card off the reports panel', async () => {
-		expect.assertions(3);
-		const game = createNewGame('convenience', 42);
-		game.reports = [summary.latest!];
-		render(ReportsPanel, {
-			i18n: createI18n('en'),
-			game,
-			stores: game.stores,
-			summary,
-			chartDays: 14
-		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const trend = page.getByTestId('revenue-trend');
-		expect(trend.element().getAttribute('points')!.split(' ')).toHaveLength(1);
-		expect(document.querySelector('[data-testid="daily-result"]')).toBeNull();
-		expect(document.querySelector('[data-testid="daily-result-empty"]')).toBeNull();
-	});
-
 	it('lists the latest daily warnings when present', async () => {
 		expect.assertions(1);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -995,9 +923,6 @@ describe('ReportsPanel', () => {
 				latest: { ...summary.latest!, warnings: [{ code: 'cashReservesLow' }] }
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const warningsList = page.getByRole('list', { name: 'Daily warnings' });
 
 		await expect.element(warningsList.getByText('cash reserves are low')).toBeVisible();
@@ -1007,7 +932,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(3);
 		const i18n = createI18n('ja');
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n,
 			stores: [store],
 			summary: {
@@ -1021,9 +946,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const warningsList = page.getByRole('list', { name: '日次警告' });
 
 		await expect
@@ -1044,7 +966,7 @@ describe('ReportsPanel', () => {
 
 		const store2: Store = { ...store, id: 'store-2', name: 'Second Store' };
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [store, store2],
 			summary: {
@@ -1058,9 +980,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const warningsList = page.getByRole('list', { name: 'Daily warnings' });
 
 		await expect.element(warningsList.getByText('Founding Store')).toBeVisible();
@@ -1070,7 +989,7 @@ describe('ReportsPanel', () => {
 	it('renders the rail shipment total when the latest report has rail shipments', async () => {
 		expect.assertions(2);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -1103,36 +1022,29 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reportsRegion = page.getByRole('region', { name: 'Reports' });
+		const reportsRegion = page.getByRole('region', { name: 'Key figures' });
 
 		await expect.element(reportsRegion.getByText('Rail shipments')).toBeVisible();
 		await expect.element(reportsRegion.getByText('20', { exact: true })).toBeVisible();
 	});
 
 	it('shows the empty state when there is no latest report', async () => {
-		expect.assertions(1);
+		expect.assertions(2);
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: { ...summary, latest: undefined }
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		await expect
-			.element(page.getByText('No reports yet. Advance the first day to generate results.'))
-			.toBeVisible();
+		await expect.element(page.getByText('No completed-day results yet')).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Key figures' })).not.toBeInTheDocument();
 	});
 
 	it('keeps production-close and current city inventory timing separate with city-attributed movements', async () => {
 		expect.assertions(8);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1174,10 +1086,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(
 				reports.getByRole('heading', {
@@ -1212,7 +1121,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(2);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1251,10 +1160,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect.element(reports.getByText('Production — Industry City: 20 units')).toBeVisible();
 		await expect
 			.element(reports.getByText(/City inventory overflow: \d+ units/))
@@ -1273,16 +1179,13 @@ describe('ReportsPanel', () => {
 			]
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
 			summary
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(reports.getByText('Industry City: 205 / 200 city inventory used.'))
 			.toBeVisible();
@@ -1298,41 +1201,23 @@ describe('ReportsPanel', () => {
 			cityInventories: [{ cityId: 'industry-city', materials: {} }]
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
 			summary
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(reports.getByText('Industry City: 0 / 200 city inventory used.'))
 			.toBeVisible();
-	});
-
-	it('shows the current city inventory unavailable state when game is not provided', async () => {
-		expect.assertions(1);
-
-		render(ReportsPanel, {
-			i18n: createI18n('en'),
-			stores: [store],
-			summary
-		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
-		await expect.element(reports.getByText('Current city inventory is unavailable.')).toBeVisible();
 	});
 
 	it('attributes local-only replenishment without external imports', async () => {
 		expect.assertions(2);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1357,10 +1242,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(reports.getByText('Local supply — Industry City → Harbor City: 7 units'))
 			.toBeVisible();
@@ -1373,7 +1255,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(2);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1397,10 +1279,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(reports.getByText('External imports — Harbor City: 9 units'))
 			.toBeVisible();
@@ -1411,7 +1290,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(1);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1432,56 +1311,9 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect
 			.element(reports.getByText('Local supply attribution unavailable — Harbor City: 4 units'))
-			.toBeVisible();
-	});
-
-	it('renders the top-level empty state when summary.latest is null', async () => {
-		expect.assertions(1);
-		render(ReportsPanel, {
-			i18n: createI18n('en'),
-			stores: [],
-			summary: {
-				...summary,
-				latest: null as unknown as ReportSummary['latest']
-			}
-		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
-		await expect
-			.element(reports.getByText('No reports yet. Advance the first day to generate results.'))
-			.toBeVisible();
-	});
-
-	it('renders the production-close inventory unavailable state when cityInventories is missing', async () => {
-		expect.assertions(1);
-		render(ReportsPanel, {
-			i18n: createI18n('en'),
-			stores: [],
-			summary: {
-				...summary,
-				latest: {
-					...summary.latest!,
-					productionReport: {
-						...emptyProductionReport(),
-						cityInventories: undefined as unknown as DailyProductionReport['cityInventories']
-					}
-				}
-			}
-		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
-		await expect
-			.element(reports.getByText('Production-close city inventory is unavailable.'))
 			.toBeVisible();
 	});
 
@@ -1489,7 +1321,7 @@ describe('ReportsPanel', () => {
 		expect.assertions(1);
 		const game = currentInventoryGame();
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			game,
 			stores: [store],
@@ -1506,10 +1338,7 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
-		const reports = page.getByRole('region', { name: 'Reports' });
+		const reports = page.getByTestId('money-details');
 		await expect.element(reports.getByText(/Local supply —/)).not.toBeInTheDocument();
 	});
 
@@ -1562,7 +1391,7 @@ describe('ReportsPanel', () => {
 			instanceId: 'event-instance-1',
 			optionId: 'bulk-discount'
 		};
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -1596,9 +1425,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const logistics = page.getByRole('region', { name: 'Latest-day logistics' });
 		await expect
 			.element(logistics.getByText('Capacity: 20 → 15; dispatched: 20 → 15', { exact: true }))
@@ -1618,7 +1444,7 @@ describe('ReportsPanel', () => {
 		// One row per expired contributor, identical combined values — not summed.
 		expect(
 			Array.from(
-				document.querySelectorAll('.logistics-list li'),
+				document.querySelectorAll('[data-testid="money-details"] li'),
 				(item) => item.textContent ?? ''
 			).filter((text) => text.includes('Route route-1 lead time recovered: 3 days → 2 days'))
 		).toHaveLength(2);
@@ -1642,7 +1468,7 @@ describe('ReportsPanel', () => {
 			baselineCapacity: 0
 		});
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -1659,9 +1485,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const logistics = page.getByRole('region', { name: 'Latest-day logistics' });
 		await expect.element(logistics.getByText('Utilization: 0%')).toBeVisible();
 	});
@@ -1689,7 +1512,7 @@ describe('ReportsPanel', () => {
 			inventoryLossExpense: 0
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [store],
 			summary: {
@@ -1701,9 +1524,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const pressure = page.getByRole('region', { name: 'Product pressure evidence' });
 		await expect.element(pressure.getByText('Obsolescence: 70% demand')).toBeVisible();
 		await expect.element(pressure.getByText('Inventory loss expense: $6')).not.toBeInTheDocument();
@@ -1711,7 +1531,7 @@ describe('ReportsPanel', () => {
 
 	it('renders the empty pressure copy when only inventory loss expense is present', async () => {
 		expect.assertions(2);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -1723,9 +1543,6 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const pressure = page.getByRole('region', { name: 'Product pressure evidence' });
 		await expect
 			.element(pressure.getByText('No product pressure evidence recorded.'))
@@ -1735,14 +1552,11 @@ describe('ReportsPanel', () => {
 
 	it('hides the product pressure section when there is no latest report', async () => {
 		expect.assertions(1);
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: { ...summary, latest: undefined }
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		expect(document.querySelector('.product-pressure-evidence')).toBeNull();
 	});
 
@@ -1753,7 +1567,7 @@ describe('ReportsPanel', () => {
 			storeId: 'unknown-store'
 		};
 
-		render(ReportsPanel, {
+		renderDetails({
 			i18n: createI18n('en'),
 			stores: [],
 			summary: {
@@ -1765,10 +1579,86 @@ describe('ReportsPanel', () => {
 				}
 			}
 		});
-		if (document.querySelector('[data-testid="report-details-toggle"]'))
-			await page.getByTestId('report-details-toggle').click();
-
 		const pressure = page.getByRole('region', { name: 'Product pressure evidence' });
 		await expect.element(pressure.getByText(/unknown-store/)).toBeVisible();
+	});
+
+	function gameWithLoan(changes: Partial<LoanInstrument> = {}): GameState {
+		const result = borrow(
+			{ ...createNewGame('grocery', 44), cash: 50_000 },
+			{ purpose: 'workingCapital', amount: 2_000, termDays: 56 }
+		);
+		if (!result.ok) throw new Error('expected fixture loan');
+		const { game } = result;
+		const loans = game.finance.loans.map((loan, index, all) =>
+			index === all.length - 1 ? { ...loan, ...changes } : loan
+		);
+		return { ...game, finance: { ...game.finance, loans } };
+	}
+
+	function renderFinanceDetails(game: GameState, i18n = createI18n('en')): void {
+		renderDetails({ i18n, stores: [], summary, game });
+	}
+
+	it('keeps the terms of paid loans', async () => {
+		expect.assertions(3);
+		renderFinanceDetails(gameWithLoan({ status: 'paid', remainingPrincipal: 0 }));
+		const terms = page.getByRole('region', { name: 'Loan terms' });
+		await expect
+			.element(terms.getByRole('heading', { name: 'Working capital · Paid' }))
+			.toBeVisible();
+		await expect.element(terms.getByText('56 days')).toBeVisible();
+		await expect.element(terms.getByText('$2,000')).toBeVisible();
+	});
+
+	it('does not double-count delinquent principal in the payoff quote', async () => {
+		expect.assertions(1);
+		const game = gameWithLoan({
+			status: 'delinquent',
+			remainingPrincipal: 700,
+			overduePrincipal: 200,
+			overdueInterest: 25
+		});
+		renderFinanceDetails(game);
+		await expect
+			.element(page.getByTestId(`loan-terms-${game.finance.loans.at(-1)!.id}`))
+			.toHaveTextContent(/Payoff quote\s*\$725/);
+	});
+
+	it('explains the credit terms of every loan length', async () => {
+		expect.assertions(3);
+		renderFinanceDetails(gameWithLoan());
+		for (const term of [28, 56, 84]) {
+			await expect
+				.element(page.getByTestId(`credit-terms-${term}`))
+				.toHaveTextContent(
+					/Available credit.*Base APR.*APR adjustments.*Final APR.*Operating cash flow.*Principal headroom.*Service headroom/
+				);
+		}
+	});
+
+	it('lists loan transactions, or says there are none', async () => {
+		expect.assertions(2);
+		renderFinanceDetails(gameWithLoan());
+		await expect
+			.element(page.getByTestId('ledger-transactions'))
+			.toHaveTextContent('Loan disbursement · Day 1 · Cash +$2,000');
+		renderFinanceDetails(createNewGame('grocery', 44));
+		await expect.element(page.getByText('No finance activity yet.')).toBeVisible();
+	});
+
+	it('explains the profit score beside the latest operating cash flow', async () => {
+		expect.assertions(3);
+		renderFinanceDetails(gameWithLoan());
+		const scorecard = page.getByRole('region', { name: 'Scorecard' });
+		await expect.element(scorecard.getByText('Profit score')).toBeVisible();
+		await expect
+			.element(
+				scorecard.getByText(
+					'Rolling 0–100 score of daily operating cash flow, including import spend.'
+				)
+			)
+			.toBeVisible();
+		await expect.element(scorecard.getByText('Day 4 operating cash flow: $69')).toBeVisible();
 	});
 });

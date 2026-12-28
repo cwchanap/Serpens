@@ -21,7 +21,7 @@ interface ExpectedRow {
 const moneyFinance: AlertLead = {
 	kind: 'destination',
 	destination: 'money',
-	tab: 'finance'
+	tab: 'ledger'
 };
 const staffTab: AlertLead = { kind: 'destination', destination: 'staff', tab: 'staff' };
 const managersTab: AlertLead = { kind: 'destination', destination: 'staff', tab: 'managers' };

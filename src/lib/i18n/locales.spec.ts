@@ -57,9 +57,7 @@ describe('locale resolution', () => {
 			'reportsPanel.inventory.productionCloseTitle',
 			'reportsPanel.inventory.reportDay',
 			'reportsPanel.inventory.currentTitle',
-			'reportsPanel.inventory.productionCloseUnavailable',
 			'reportsPanel.inventory.productionCloseEmpty',
-			'reportsPanel.inventory.currentUnavailable',
 			'reportsPanel.inventory.currentEmpty',
 			'reportsPanel.inventory.citySummary',
 			'reportsPanel.inventory.cityOverflow',
@@ -160,12 +158,11 @@ describe('locale resolution', () => {
 
 	it('provides every finance localization surface in every supported locale', () => {
 		const keys: TranslationKey[] = [
-			'game.tabs.finance',
+			'game.tabs.ledger',
 			'game.loanPurposes.founding',
 			'game.loanStatuses.delinquent',
 			'game.loanTerms.84',
 			'financePanel.metrics.outstandingPrincipal',
-			'financePanel.metrics.noDebtServiceDue',
 			'financePanel.credit.baseApr',
 			'financePanel.credit.reasons.debtServiceCapacityLimited',
 			'financePanel.failures.insufficientCredit',
@@ -174,7 +171,7 @@ describe('locale resolution', () => {
 			'financePanel.financedPurchase.financeOpening',
 			'financePanel.transactions.disbursement',
 			'financePanel.activity.principalBorrowed',
-			'shortcutCheatSheet.actions.finance'
+			'shortcutCheatSheet.actions.money'
 		];
 
 		for (const locale of Object.keys(messagesByLocale) as (keyof typeof messagesByLocale)[]) {

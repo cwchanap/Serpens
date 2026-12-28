@@ -21,7 +21,7 @@ const hints: Record<OpeningGuidance['kind'], OpeningGuidance> = {
 const expectedCopy: Record<OpeningGuidance['kind'], { reason: string; action: string }> = {
 	'cash-risk': {
 		reason: 'A payment was missed or cash runway is short.',
-		action: 'Open Finance'
+		action: 'Open Money'
 	},
 	'stock-recovery': {
 		reason: 'A shelf is short on stock — restock it to keep selling.',
@@ -29,11 +29,11 @@ const expectedCopy: Record<OpeningGuidance['kind'], { reason: string; action: st
 	},
 	'first-result': {
 		reason: 'Complete a day to create your first evidence.',
-		action: 'Open Money → Daily'
+		action: 'Open Money → Details'
 	},
 	'result-evidence': {
-		reason: 'Inspect the latest completed result in Money → Daily.',
-		action: 'Open Money → Daily'
+		reason: 'Inspect the latest completed result in Money → Details.',
+		action: 'Open Money → Details'
 	}
 };
 

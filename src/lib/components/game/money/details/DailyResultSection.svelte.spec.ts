@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type {
 	DailyCashContributor,
@@ -10,7 +10,7 @@ import type { DailyReport } from '$lib/game/types';
 import { emptyLogisticsReport } from '$lib/game/logisticsReport.testUtils';
 import { emptyProductionReport } from '$lib/game/productionReport.testUtils';
 import { createI18n } from '$lib/i18n';
-import DailyResultSummary from './DailyResultSummary.svelte';
+import DailyResultSection from './DailyResultSection.svelte';
 
 function makeDailyReport(overrides: Partial<DailyReport> = {}): DailyReport {
 	return {
@@ -65,10 +65,10 @@ function makeView(
 
 const i18n = createI18n('en');
 
-describe('DailyResultSummary', () => {
+describe('DailyResultSection', () => {
 	it('renders the empty state without fabricated values', async () => {
 		expect.assertions(5);
-		render(DailyResultSummary, { view: null, currentCash: null, i18n });
+		render(DailyResultSection, { view: null, currentCash: null, i18n });
 
 		await expect.element(page.getByText('No completed-day results yet')).toBeVisible();
 		expect(page.getByTestId('daily-result-day').elements()).toHaveLength(0);
@@ -79,7 +79,7 @@ describe('DailyResultSummary', () => {
 
 	it('keeps current cash separate from the report cash values', async () => {
 		expect.assertions(3);
-		render(DailyResultSummary, { view: makeView({ cashAfter: 800 }), currentCash: 1_000, i18n });
+		render(DailyResultSection, { view: makeView({ cashAfter: 800 }), currentCash: 1_000, i18n });
 
 		const block = page.getByTestId('daily-result-current-cash');
 		await expect.element(block).toHaveTextContent('$1,000');
@@ -89,7 +89,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders the exact three headline metrics', async () => {
 		expect.assertions(3);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
+		render(DailyResultSection, { view: makeView(), currentCash: null, i18n });
 
 		await expect.element(page.getByTestId('daily-result-revenue')).toHaveTextContent('$1,200');
 		await expect
@@ -102,7 +102,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders one report without any comparison subline', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
+		render(DailyResultSection, { view: makeView(), currentCash: null, i18n });
 
 		const revenue = page.getByTestId('daily-result-revenue');
 		await expect.element(revenue).toBeVisible();
@@ -111,7 +111,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders signed deltas with the explicit previous day', async () => {
 		expect.assertions(4);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView(
 				{},
 				{
@@ -135,7 +135,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders a flat day as an explicit $0 delta instead of hiding it', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView(
 				{},
 				{
@@ -158,7 +158,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders negative metric values with the currency formatter', async () => {
 		expect.assertions(1);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({ operatingIncome: -45, netCashChange: -50 }),
 			currentCash: null,
 			i18n
@@ -171,7 +171,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders the exact operating/financing/net cash bridge', async () => {
 		expect.assertions(6);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
+		render(DailyResultSection, { view: makeView(), currentCash: null, i18n });
 
 		// Each amount is pinned to its own row so swapped values cannot pass.
 		const operating = page.getByTestId('daily-result-bridge-operating');
@@ -187,7 +187,7 @@ describe('DailyResultSummary', () => {
 
 	it('explains positive operating income against a falling cash balance', async () => {
 		expect.assertions(1);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({ operatingIncome: 300, netCashChange: -50 }),
 			currentCash: null,
 			i18n
@@ -200,7 +200,7 @@ describe('DailyResultSummary', () => {
 
 	it('uses the neutral copy when operating income is exactly zero', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({ operatingIncome: 0, netCashChange: -50 }),
 			currentCash: null,
 			i18n
@@ -214,7 +214,7 @@ describe('DailyResultSummary', () => {
 
 	it('uses the neutral copy when net cash change is exactly zero', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({ operatingIncome: 300, netCashChange: 0 }),
 			currentCash: null,
 			i18n
@@ -228,7 +228,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders the neutral distinction when operating income and cash move together', async () => {
 		expect.assertions(1);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
+		render(DailyResultSection, { view: makeView(), currentCash: null, i18n });
 
 		await expect
 			.element(page.getByText(/Operating income measures the day's performance/))
@@ -237,7 +237,7 @@ describe('DailyResultSummary', () => {
 
 	it('uses the neutral copy on a losing day where income and cash fell together', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({ operatingIncome: -45, netCashChange: -50 }),
 			currentCash: null,
 			i18n
@@ -251,7 +251,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders the given contributors in order', async () => {
 		expect.assertions(5);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({}, null, [
 				{ kind: 'import-spend', amount: -400 },
 				{ kind: 'principal-borrowed', amount: 100 }
@@ -270,7 +270,7 @@ describe('DailyResultSummary', () => {
 
 	it('labels principal repayment and interest payment contributors', async () => {
 		expect.assertions(4);
-		render(DailyResultSummary, {
+		render(DailyResultSection, {
 			view: makeView({}, null, [
 				{ kind: 'principal-repaid', amount: -250 },
 				{ kind: 'interest-paid', amount: -5 }
@@ -288,40 +288,15 @@ describe('DailyResultSummary', () => {
 
 	it('omits the contributor list when contributors are empty', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
+		render(DailyResultSection, { view: makeView(), currentCash: null, i18n });
 
 		await expect.element(page.getByTestId('daily-result')).toBeVisible();
 		expect(page.getByTestId('daily-result-contributor').elements()).toHaveLength(0);
 	});
 
-	it('invokes the optional Reports callback', async () => {
-		expect.assertions(1);
-		const onOpenReports = vi.fn();
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n, onOpenReports });
-
-		await page.getByRole('button', { name: 'Reports' }).click();
-		expect(onOpenReports).toHaveBeenCalledTimes(1);
-	});
-
-	it('invokes the optional Finance callback', async () => {
-		expect.assertions(1);
-		const onOpenFinance = vi.fn();
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n, onOpenFinance });
-
-		await page.getByRole('button', { name: 'Finance' }).click();
-		expect(onOpenFinance).toHaveBeenCalledTimes(1);
-	});
-
-	it('renders no action buttons when callbacks are omitted', async () => {
-		expect.assertions(1);
-		render(DailyResultSummary, { view: makeView(), currentCash: null, i18n });
-
-		expect(page.getByRole('button').elements()).toHaveLength(0);
-	});
-
 	it('resolves the pinned current-cash testid without colliding with a ticker rendering', async () => {
 		expect.assertions(4);
-		render(DailyResultSummary, { view: makeView({ cashAfter: 800 }), currentCash: 1_000, i18n });
+		render(DailyResultSection, { view: makeView({ cashAfter: 800 }), currentCash: 1_000, i18n });
 
 		expect(page.getByTestId('daily-result-current-cash').elements()).toHaveLength(1);
 		await expect
@@ -333,7 +308,7 @@ describe('DailyResultSummary', () => {
 
 	it('renders live cash without a day heading in the empty state', async () => {
 		expect.assertions(2);
-		render(DailyResultSummary, { view: null, currentCash: 500, i18n });
+		render(DailyResultSection, { view: null, currentCash: 500, i18n });
 
 		await expect.element(page.getByTestId('daily-result-current-cash')).toHaveTextContent('$500');
 		expect(page.getByTestId('daily-result-day').elements()).toHaveLength(0);
