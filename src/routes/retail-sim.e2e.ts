@@ -3272,6 +3272,25 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	expect(await worldList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
 	await worldCityCard.scrollIntoViewIfNeeded();
 	await expectOwnsHitTarget(worldCityCard);
+
+	// The same combined state at the narrowest desktop width keeps the list
+	// between the strip and guidance instead of slipping under either one.
+	await page.setViewportSize({ width: 683, height: 720 });
+	const narrowStripBox = await page.locator('.scenario-progress').boundingBox();
+	const narrowWorldListBox = await worldList.boundingBox();
+	const narrowGuidanceBox = await smallestChallengeGuidance.boundingBox();
+	if (!narrowStripBox || !narrowWorldListBox || !narrowGuidanceBox)
+		throw new Error('Narrow desktop strip, world list or guidance has no box');
+	expect(narrowWorldListBox.height).toBeGreaterThanOrEqual(104);
+	expect(narrowStripBox.y + narrowStripBox.height).toBeLessThanOrEqual(narrowWorldListBox.y + 1);
+	expect(narrowWorldListBox.y + narrowWorldListBox.height).toBeLessThanOrEqual(
+		narrowGuidanceBox.y + 1
+	);
+	await worldList.evaluate((list) => {
+		list.scrollTop = list.scrollHeight;
+	});
+	await worldCityCard.scrollIntoViewIfNeeded();
+	await expectOwnsHitTarget(worldCityCard);
 	await worldCityCard.click();
 	await expect(page.getByRole('heading', { name: /harbor city/i })).toBeVisible();
 });
