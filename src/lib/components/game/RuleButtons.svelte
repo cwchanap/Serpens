@@ -43,18 +43,17 @@
 	const effective = $derived(scope ? resolveEffectivePolicy(game, scope) : null);
 	const values = $derived(effective?.values ?? game.policy);
 	/** What this level falls back to: the city for a store, the company for a city. */
-	const parentValues = $derived.by<CompanyPolicy | null>(() => {
-		if (!scope) return null;
-		if (scope.kind === 'city') return game.policy;
+	const cityPolicy = $derived.by(() => {
+		if (scope?.kind !== 'store') return null;
 		const store = game.stores.find((candidate) => candidate.id === scope.storeId);
-		if (!store) return game.policy;
-		return resolveEffectivePolicy(game, { kind: 'city', cityId: store.cityId as WorldCityId })
-			.values;
+		return store
+			? resolveEffectivePolicy(game, { kind: 'city', cityId: store.cityId as WorldCityId })
+			: null;
 	});
+	const parentValues = $derived(cityPolicy?.values ?? game.policy);
 	// A store falls back to its city's rule only where that city has its own.
 	function parentKind(field: keyof CompanyPolicy): 'City' | 'Company' {
-		if (scope?.kind !== 'store') return 'Company';
-		return parentValues && parentValues[field] !== game.policy[field] ? 'City' : 'Company';
+		return cityPolicy?.provenance[field].kind === 'city' ? 'City' : 'Company';
 	}
 
 	const rules = $derived(
@@ -81,7 +80,7 @@
 	function advance(field: keyof CompanyPolicy, options: readonly string[], step: number): void {
 		const next = options[step % options.length] as CompanyPolicy[typeof field];
 		touched = field;
-		onSetRule(scope, field, scope && parentValues?.[field] === next ? null : next);
+		onSetRule(scope, field, scope && parentValues[field] === next ? null : next);
 	}
 
 	function restore(field: keyof CompanyPolicy, button: HTMLElement): void {

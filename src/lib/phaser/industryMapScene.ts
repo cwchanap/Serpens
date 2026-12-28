@@ -188,7 +188,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	// do not also fire buildCancelled behind the overlay and silently pop a
 	// rail waypoint or exit rail mode.
 	private keyboardEnabled = true;
-	private lastEscapeTime = -1;
+	private handledEscapes = new WeakSet<KeyboardEvent>();
 	private activityPulses = new Map<string, ActivityPulse>();
 	private lastFrameTime: number | null = null;
 	private reducedMotion = false;
@@ -1132,8 +1132,8 @@ export class IndustryMapScene extends Phaser.Scene {
 	private handleBuildCancelKey(event: KeyboardEvent): void {
 		// Phaser empties its key queue once per frame but replays it on every key
 		// event, so a second press within a slow frame delivers the first one again.
-		if (event.timeStamp <= this.lastEscapeTime) return;
-		this.lastEscapeTime = event.timeStamp;
+		if (this.handledEscapes.has(event)) return;
+		this.handledEscapes.add(event);
 		if (!this.keyboardEnabled) return;
 		this.eventHandler?.({ type: 'buildCancelled' });
 	}
