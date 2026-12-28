@@ -30,7 +30,7 @@
 	import HudIcon from './HudIcon.svelte';
 	import RuleButtons from './RuleButtons.svelte';
 	import type { SetRule } from './ruleButtons';
-	import StaffPortrait from './StaffPortrait.svelte';
+	import StaffFace from './StaffFace.svelte';
 
 	interface Props {
 		i18n: I18nBundle;
@@ -332,27 +332,27 @@
 
 	<div class="card team" role="group" aria-label={i18n.t('storeDrawer.team')}>
 		{#each team as person (person.id)}
-			<span
-				class="person"
-				title={i18n.t('staffPanel.levelProgress.inline', {
-					role: i18n.t(`staffPanel.role.${person.role}`),
-					level: i18n.format.integer(person.level),
-					skill: i18n.format.integer(person.skill),
-					morale: i18n.format.integer(person.morale)
-				})}
-				data-role={person.role}
-			>
-				<span class="sr-only">{person.name}, {i18n.t(`staffPanel.role.${person.role}`)}</span>
-				<span class="portrait"><StaffPortrait personId={person.id} /></span>
-				{#if person.role === 'manager'}<span class="crown"><HudIcon name="crown" /></span>{/if}
-				<span class="mood"><HudIcon name={person.morale < 40 ? 'alert' : 'smile'} /></span>
+			{@const summary = i18n.t('staffDrawer.memberSummary', {
+				name: person.name,
+				role: i18n.t(`staffPanel.role.${person.role}`),
+				level: i18n.format.integer(person.level),
+				skill: i18n.format.integer(person.skill),
+				morale: i18n.format.integer(person.morale)
+			})}
+			<span role="img" aria-label={summary} title={summary}>
+				<StaffFace
+					personId={person.id}
+					crown={person.role === 'manager'}
+					badge={person.morale < 40 ? 'alert' : 'smile'}
+					size="46px"
+				/>
 			</span>
 		{/each}
 		{#each missingRoles as role, index (index)}
 			{@const label = i18n.t(
 				role === 'manager' ? 'storeDrawer.missingManager' : 'storeDrawer.missingGeneral'
 			)}
-			<span class="person missing" role="img" aria-label={label} title={label}>
+			<span class="missing" role="img" aria-label={label} title={label}>
 				<HudIcon name={role === 'manager' ? 'crown' : 'people'} />
 			</span>
 		{/each}
@@ -480,12 +480,15 @@
 		</div>
 	</details>
 
+	<!-- Only a challenge disables the button: pressing it can make it unavailable, and
+	a disabled button drops the focus, so the next Space would pause the game. -->
 	<footer>
 		{#if upgradeHint}<p class="hint">{upgradeHint}</p>{/if}
 		<button
 			type="button"
 			class="upgrade"
-			disabled={!canUpgradeStore || !upgrade || !canAffordUpgrade || upgradePending}
+			disabled={!canUpgradeStore}
+			aria-disabled={!canAffordUpgrade || upgradePending || undefined}
 			aria-label={upgrade
 				? i18n.t('storeDrawer.upgrade', { cost: i18n.format.currency(upgrade.cost) })
 				: i18n.t('storeDrawer.maxLevel')}
@@ -763,45 +766,10 @@
 		padding: 5px 12px;
 	}
 
-	.person {
-		position: relative;
-		width: 46px;
-		height: 46px;
-	}
-
-	.portrait {
-		display: block;
-		width: 100%;
-		height: 100%;
-		overflow: hidden;
-		border-radius: 50%;
-		box-shadow: 0 0 0 2px var(--frame-brass);
-	}
-
-	.crown,
-	.mood {
-		position: absolute;
-	}
-
-	.crown {
-		top: -11px;
-		left: 50%;
-		transform: translateX(-50%);
-	}
-
-	.mood {
-		right: -7px;
-		bottom: -5px;
-	}
-
-	.crown :global(img),
-	.mood :global(img) {
-		width: 20px;
-		height: 20px;
-	}
-
 	.missing {
 		display: grid;
+		width: 46px;
+		height: 46px;
 		place-items: center;
 		border: 2px dashed var(--action-red);
 		border-radius: 50%;
@@ -934,7 +902,7 @@
 		font: 700 18px var(--font-ui);
 	}
 
-	.upgrade:disabled {
+	.upgrade:is(:disabled, [aria-disabled='true']) {
 		opacity: 0.6;
 	}
 

@@ -149,7 +149,9 @@ describe('StoreDrawer', () => {
 			gameWith([makeStore()], { staff: [person('a', 'general'), person('b', 'general')] })
 		);
 
-		await expect.element(page.getByText('Person a, General')).toBeInTheDocument();
+		await expect
+			.element(page.getByRole('img', { name: 'Person a, General, level 1' }))
+			.toBeInTheDocument();
 		await expect.element(page.getByRole('img', { name: 'Manager missing' })).toBeVisible();
 		await expect.element(page.getByRole('img', { name: 'Staff missing' })).not.toBeInTheDocument();
 		await page.getByRole('button', { name: 'Manage staff' }).click();
@@ -260,6 +262,18 @@ describe('StoreDrawer upgrade', () => {
 		settle({ status: 'committed' });
 		await expect.element(status()).toHaveTextContent('Upgrade complete.');
 		await expect.element(upgradeButton()).toBeEnabled();
+	});
+
+	it('keeps the focus on the upgrade button while it works', async () => {
+		expect.assertions(3);
+		const { command, settle } = pendingCommand();
+		renderDrawer(gameWith([makeStore({ level: 2 })]), { onUpgradeStore: command });
+
+		await upgradeButton().click();
+		await expect.element(upgradeButton()).toHaveAttribute('aria-disabled', 'true');
+		settle({ status: 'committed' });
+		await expect.element(status()).toBeVisible();
+		await expect.element(upgradeButton()).toHaveFocus();
 	});
 
 	it('leads to the shelf of a newly unlocked product', async () => {

@@ -599,8 +599,6 @@ export const en = {
 	staffPanel: {
 		candidates: 'Candidates',
 		unassigned: 'Unassigned',
-		storeStaffing: 'Store staffing',
-		assigned: 'Assigned',
 		coverage:
 			'{storeName}: {managerAssigned}/{managerRequired} managers, {generalAssigned}/{generalRequired} general',
 		coverageShort:
@@ -614,20 +612,10 @@ export const en = {
 			morale: 'Morale'
 		},
 		salaryPerMonth: '{salary}/mo',
-		hireButton: 'Hire {name}',
-		assignButton: 'Assign',
-		unassignButton: 'Unassign',
 		emptyCandidates: 'No candidates available',
-		emptyUnassigned: 'No unassigned staff',
-		emptyAssigned: 'No assigned staff',
 		actionLabels: {
 			hire: 'Hire {name}, {role} candidate',
-			hireDuplicate: ' (#{ordinal})',
-			assignToStore: 'Assign {name}, {role} staff {id} to {storeName}',
-			unassign: 'Unassign {name}, {role} staff {id} from {storeName}'
-		},
-		levelProgress: {
-			storeInline: '{role} · Skill {skill} · Morale {morale}'
+			hireDuplicate: ' (#{ordinal})'
 		}
 	},
 	store: {

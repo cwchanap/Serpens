@@ -591,8 +591,6 @@ export const zhHant = {
 	staffPanel: {
 		candidates: '候選人',
 		unassigned: '未分派',
-		storeStaffing: '店鋪人力配置',
-		assigned: '已分派',
 		coverage:
 			'{storeName}：經理 {managerAssigned}/{managerRequired}，一般 {generalAssigned}/{generalRequired}',
 		coverageShort:
@@ -606,20 +604,10 @@ export const zhHant = {
 			morale: '士氣'
 		},
 		salaryPerMonth: '{salary}/月',
-		hireButton: '雇用 {name}',
-		assignButton: '分派',
-		unassignButton: '解除分派',
 		emptyCandidates: '沒有可用候選人',
-		emptyUnassigned: '沒有未分派員工',
-		emptyAssigned: '沒有已分派員工',
 		actionLabels: {
 			hire: '雇用 {name}，{role}候選人',
-			hireDuplicate: '（第 {ordinal} 位）',
-			assignToStore: '分派 {name}，{role}員工 {id} 至 {storeName}',
-			unassign: '將 {name}，{role}員工 {id} 從 {storeName} 解除分派'
-		},
-		levelProgress: {
-			storeInline: '{role} · 技能 {skill} · 士氣 {morale}'
+			hireDuplicate: '（第 {ordinal} 位）'
 		}
 	},
 	store: {

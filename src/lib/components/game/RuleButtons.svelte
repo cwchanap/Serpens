@@ -84,8 +84,11 @@
 		onSetRule(scope, field, scope && parentValues?.[field] === next ? null : next);
 	}
 
-	function restore(field: keyof CompanyPolicy): void {
+	function restore(field: keyof CompanyPolicy, button: HTMLElement): void {
 		touched = field;
+		// This button goes away with the difference. Without a focused button, the
+		// next Space would pause the game.
+		button.parentElement?.querySelector<HTMLElement>('.rule-card')?.focus();
 		onSetRule(scope, field, null);
 	}
 </script>
@@ -124,7 +127,7 @@
 					{disabled}
 					aria-label={i18n.t(`rules.restore${parentKind(rule.field)}`, { rule: rule.name })}
 					title={i18n.t(`rules.differs${parentKind(rule.field)}`)}
-					onclick={() => restore(rule.field)}
+					onclick={(event) => restore(rule.field, event.currentTarget)}
 				>
 					<svg aria-hidden="true" viewBox="0 0 24 24"
 						><path d="M9 5 4 10l5 5 M4 10h10a5 5 0 0 1 0 10h-3" /></svg
