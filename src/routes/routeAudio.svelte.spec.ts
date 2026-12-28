@@ -10,16 +10,7 @@ import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFac
 import RetailSimulationPage from './+page.svelte';
 import type { AudioPreferences } from '$lib/audio/audioPreferences';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 interface AudioControllerMock {
 	unlock: ReturnType<typeof vi.fn>;

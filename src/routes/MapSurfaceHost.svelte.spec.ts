@@ -12,16 +12,7 @@ import { createRoutePreviewGame } from './routePreviewGame';
 import { createMapSession, type MapSessionCommands } from './mapSession.svelte';
 import MapSurfaceHost from './MapSurfaceHost.svelte';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 vi.mock('$lib/game/mapRender', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/game/mapRender')>();
 	return { ...actual, createCityMapSnapshot: vi.fn(actual.createCityMapSnapshot) };

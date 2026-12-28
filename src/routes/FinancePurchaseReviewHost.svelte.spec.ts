@@ -50,7 +50,7 @@ describe('FinancePurchaseReviewHost route Escape boundary', () => {
 	});
 
 	it('keeps the review and outer state intact while confirmation is pending', async () => {
-		expect.assertions(7);
+		expect.assertions(8);
 		const initialReview = {
 			...openFinancePurchaseReview(createFinancePurchaseReviewState(), purchase),
 			confirmationPending: true
@@ -65,6 +65,7 @@ describe('FinancePurchaseReviewHost route Escape boundary', () => {
 		await expect.element(page.getByTestId('selected-tile')).toHaveTextContent('tile-12');
 		await expect.element(page.getByTestId('selected-world-city')).toHaveTextContent('harbor-city');
 		await expect.element(page.getByRole('dialog', { name: /review financing/i })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: /dismiss review/i })).toBeDisabled();
 		await expect.element(page.getByRole('button', { name: /confirm financing/i })).toBeDisabled();
 	});
 

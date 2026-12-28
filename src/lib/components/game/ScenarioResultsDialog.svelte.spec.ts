@@ -51,8 +51,7 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog,
 			onSandbox,
 			onRetry: vi.fn(),
-			onDismissError: vi.fn(),
-			onClose: vi.fn()
+			onDismissError: vi.fn()
 		});
 
 		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
@@ -71,9 +70,8 @@ describe('ScenarioResultsDialog', () => {
 		expect(onSandbox).toHaveBeenCalledOnce();
 	});
 
-	it('shows failed evidence and closes on Escape', async () => {
-		expect.assertions(4);
-		const onClose = vi.fn();
+	it('shows failed evidence', async () => {
+		expect.assertions(3);
 		const { unmount } = render(ScenarioResultsDialog, {
 			view: {
 				...view,
@@ -99,17 +97,12 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog: vi.fn(),
 			onSandbox: vi.fn(),
 			onRetry: vi.fn(),
-			onDismissError: vi.fn(),
-			onClose
+			onDismissError: vi.fn()
 		});
 
 		await expect.element(page.getByText('Challenge failed', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('Triggered', { exact: true })).toBeVisible();
 		await expect.element(page.getByText('Deadline triggered on day 14')).toBeVisible();
-		(document.activeElement as HTMLElement).dispatchEvent(
-			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-		);
-		expect(onClose).toHaveBeenCalledOnce();
 		await unmount();
 	});
 
@@ -127,8 +120,7 @@ describe('ScenarioResultsDialog', () => {
 				onCatalog: vi.fn(),
 				onSandbox: vi.fn(),
 				onRetry,
-				onDismissError,
-				onClose: vi.fn()
+				onDismissError
 			});
 		});
 		rendered.current = render(ScenarioResultsDialog, {
@@ -140,8 +132,7 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog: vi.fn(),
 			onSandbox: vi.fn(),
 			onRetry,
-			onDismissError,
-			onClose: vi.fn()
+			onDismissError
 		});
 
 		await expect.element(page.getByText('Challenge completed', { exact: true })).toBeVisible();
@@ -177,8 +168,7 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog: vi.fn(),
 			onSandbox: vi.fn(),
 			onRetry,
-			onDismissError: vi.fn(),
-			onClose: vi.fn()
+			onDismissError: vi.fn()
 		});
 
 		await page.getByRole('button', { name: 'Retry' }).click();
@@ -192,8 +182,7 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog: vi.fn(),
 			onSandbox: vi.fn(),
 			onRetry,
-			onDismissError: vi.fn(),
-			onClose: vi.fn()
+			onDismissError: vi.fn()
 		});
 		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
 		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();
@@ -211,8 +200,7 @@ describe('ScenarioResultsDialog', () => {
 			onCatalog: vi.fn(),
 			onSandbox: vi.fn(),
 			onRetry: vi.fn(),
-			onDismissError: vi.fn(),
-			onClose: vi.fn()
+			onDismissError: vi.fn()
 		});
 
 		await expect.element(page.getByRole('region', { name: 'Challenge results' })).toBeVisible();

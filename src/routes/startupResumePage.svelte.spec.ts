@@ -18,16 +18,7 @@ import RetailSimulationPage from './+page.svelte';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { createScenarioRepository } from '$lib/persistence/scenarioRepositoryFactory';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('$lib/persistence/scenarioRepositoryFactory', () => ({
