@@ -1,3 +1,4 @@
+import { createRawSnippet } from 'svelte';
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -55,7 +56,8 @@ describe('GameMenu', () => {
 
 	it('renders the composed scenario and audio menu content', async () => {
 		expect.assertions(1);
-		render(GameMenu, baseProps());
-		await expect.element(page.getByRole('button', { name: 'Events', exact: true })).toBeVisible();
+		const menuContent = createRawSnippet(() => ({ render: () => '<p>Composed menu probe</p>' }));
+		render(GameMenu, { ...baseProps(), menuContent });
+		await expect.element(page.getByText('Composed menu probe', { exact: true })).toBeVisible();
 	});
 });

@@ -29,11 +29,11 @@ const expectedCopy: Record<OpeningGuidance['kind'], { reason: string; action: st
 	},
 	'first-result': {
 		reason: 'Complete a day to create your first evidence.',
-		action: 'Open Dashboard'
+		action: 'Open Money → Daily'
 	},
 	'result-evidence': {
-		reason: 'Inspect the latest completed result on the Dashboard.',
-		action: 'Open Dashboard'
+		reason: 'Inspect the latest completed result in Money → Daily.',
+		action: 'Open Money → Daily'
 	}
 };
 

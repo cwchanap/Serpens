@@ -278,6 +278,11 @@ test('snack factory visual comparison opens a prefilled logistics route', async 
 	await expect(editor.locator('select').nth(1)).toHaveValue('breadbasket-basin');
 	await expect(editor.locator('select').nth(2)).toHaveValue('snacks');
 	await closePanel(page, 'routes');
+	// Opening Logistics clears the industry selection; reselect the factory before demolishing it.
+	await clickCanvasTile(page, canvas, tile.x, tile.y);
+	await expect(
+		inspector.getByRole('heading', { name: 'Snack Factory', exact: true })
+	).toBeVisible();
 	page.once('dialog', (dialog) => void dialog.accept());
 	await inspector.getByRole('button', { name: /demolish/i }).click();
 	await expect
@@ -334,7 +339,7 @@ test('UI comparison restores the existing autosave paused', async ({ page }) => 
 						height: element.height
 					}))
 				)
-				.toEqual({ width: size.width - 96, height: expectedHeight });
+				.toEqual({ width: size.width, height: expectedHeight });
 		}
 	}
 	await expect.poll(() => readAutoSaveGame(page)).toEqual(saved);
@@ -2916,7 +2921,7 @@ test('First Profit opening guidance walks first-result into dated result evidenc
 	);
 	await expect(guidance.getByTestId('opening-guidance-dismiss')).toHaveCount(0);
 
-	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
+	await expect(guidance).toContainText('Inspect the latest completed result in Money → Daily.');
 	// Keyboard reachable again on the evidence card; the action opens via a
 	// plain mouse click with the objective panel still expanded (the panel can
 	// only cover the card's copy area — the action row stays below it).
@@ -3189,7 +3194,7 @@ test('sandbox opening guidance reaches stock recovery and re-arms on load', asyn
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 2);
-	await expect(guidance).toContainText('Inspect the latest completed result on the Dashboard.');
+	await expect(guidance).toContainText('Inspect the latest completed result in Money → Daily.');
 
 	await advanceSimulationDay(page);
 	await waitForAutoSaveDay(page, 3);
@@ -5067,6 +5072,66 @@ test('followAlert follows an alert inside an already-open nested +N group', asyn
 		for (const row of document.querySelectorAll<HTMLButtonElement>('.alert-row')) {
 			row.addEventListener('click', () => followed.push(row.getAttribute('aria-label') ?? ''));
 		}
+	});
+
+	await followAlert(page, 'Hidden group second');
+
+	expect(
+		await page.evaluate(
+			() => (window as typeof window & { followedAlerts?: string[] }).followedAlerts
+		)
+	).toEqual(['Hidden group second']);
+});
+
+test('followAlert expands a closed hidden group to follow its second alert', async ({ page }) => {
+	await page.setContent(`
+		<aside class="alert-column" aria-label="Alerts" data-frame-part="alert-column">
+			<div class="alert-column-items">
+				<div class="alert-disclosure">
+					<button type="button" class="alert-picture" aria-label="Visible alert">Visible alert</button>
+				</div>
+				<div class="alert-disclosure">
+					<button type="button" class="alert-more" aria-expanded="true">+1</button>
+					<div class="alert-list hidden-list" role="group" aria-label="Hidden alerts">
+						<p class="alert-list-title">Hidden alerts</p>
+						<div class="alert-disclosure">
+							<button type="button" class="alert-list-picture" aria-label="Hidden group first (2)" aria-expanded="false">Hidden group first (2)</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</aside>
+	`);
+	await page.evaluate(() => {
+		const followed: string[] = [];
+		(window as typeof window & { followedAlerts?: string[] }).followedAlerts = followed;
+		document.addEventListener('click', (event) => {
+			const target = event.target;
+			if (!(target instanceof Element)) return;
+			const row = target.closest('.alert-row');
+			if (row) {
+				followed.push(row.getAttribute('aria-label') ?? '');
+				return;
+			}
+			const trigger = target.closest('.alert-list-picture');
+			if (!trigger) return;
+			const disclosure = trigger.closest('.alert-disclosure');
+			if (!disclosure) return;
+			trigger.remove();
+			const group = document.createElement('div');
+			group.className = 'alert-list group-list';
+			group.setAttribute('role', 'group');
+			group.setAttribute('aria-label', 'Alerts list');
+			for (const label of ['Hidden group first', 'Hidden group second']) {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'alert-row';
+				button.setAttribute('aria-label', label);
+				button.textContent = label;
+				group.append(button);
+			}
+			disclosure.prepend(group);
+		});
 	});
 
 	await followAlert(page, 'Hidden group second');

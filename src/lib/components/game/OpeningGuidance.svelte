@@ -21,8 +21,8 @@
 	const ACTION_LABEL_KEYS: Record<OpeningGuidance['kind'], TranslationKey> = {
 		'cash-risk': 'openingGuidance.financeAction',
 		'stock-recovery': 'openingGuidance.stockAction',
-		'first-result': 'openingGuidance.dashboardAction',
-		'result-evidence': 'openingGuidance.dashboardAction'
+		'first-result': 'openingGuidance.dailyResultAction',
+		'result-evidence': 'openingGuidance.dailyResultAction'
 	};
 </script>
 

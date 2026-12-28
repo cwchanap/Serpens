@@ -402,6 +402,7 @@
 											class="alert-list-picture"
 											aria-label={pictureLabel(picture)}
 											title={pictureLabel(picture)}
+											aria-expanded={picture.alerts.length > 1 ? rowDisclosure.open : undefined}
 											onclick={() =>
 												selectHiddenPicture(picture, rowDisclosure, () =>
 													disclosure.closeToTrigger()
