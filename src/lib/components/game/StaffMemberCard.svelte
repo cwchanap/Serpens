@@ -139,7 +139,10 @@
 			<PlacePicker
 				label={i18n.t('staffDrawer.storeFor', { name: member.name })}
 				{places}
-				onSelect={(storeId) => onAssign(member.id, storeId)}
+				onSelect={(storeId) => {
+					confirmingRelease = false;
+					onAssign(member.id, storeId);
+				}}
 			/>
 		</section>
 	{/if}

@@ -368,6 +368,30 @@ describe('StaffTeamPanel', () => {
 		await expect.element(page.getByRole('button', { name: 'Release Alex Chen' })).toBeDisabled();
 	});
 
+	it('forgets a release question once the person gets a store', async () => {
+		expect.assertions(2);
+		const { result } = renderTeam();
+		await page.getByRole('button', { name: /^Blair Kim/ }).click();
+		await page.getByRole('button', { name: 'Release Blair Kim' }).click();
+		const question = page.getByText(/^Release Blair Kim\?/);
+		await expect.element(question).toBeVisible();
+		await page.getByRole('button', { name: 'Founding Store', exact: true }).click();
+		await result.rerender({ staff: [staff[0]!, { ...staff[1]!, assignedStoreId: 'store-1' }] });
+		await result.rerender({ staff });
+		await expect.element(question).not.toBeInTheDocument();
+	});
+
+	it('keeps focus in the list after a release removes the face', async () => {
+		expect.assertions(2);
+		const { result } = renderTeam();
+		await page.getByRole('button', { name: /^Blair Kim/ }).click();
+		await page.getByRole('button', { name: 'Release Blair Kim' }).click();
+		await page.getByRole('button', { name: 'Release', exact: true }).click();
+		await expect.element(page.getByRole('region', { name: 'Candidates' })).toBeVisible();
+		await result.rerender({ staff: [staff[0]!] });
+		await expect.element(page.getByTestId('team-list')).toHaveFocus();
+	});
+
 	it('returns to the list when the shown person leaves', async () => {
 		expect.assertions(1);
 		const { result } = renderTeam();
