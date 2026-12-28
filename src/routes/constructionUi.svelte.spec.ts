@@ -164,6 +164,7 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		i18n: createI18n('en'),
 		view: live.view,
 		guidanceVisible: false,
+		drawerOpen: false,
 		onOpenAdvisor: () => {}
 	});
 	return { ui, commands, selections, counters, sfx, holder: live };

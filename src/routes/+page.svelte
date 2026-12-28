@@ -955,6 +955,7 @@
 			{i18n}
 			view={session.activeMapView}
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
+			drawerOpen={sideDrawerOpen}
 			onOpenAdvisor={(productId) => planner.open(productId)}
 		/>
 		<MapInspectorHost

@@ -12,10 +12,12 @@
 		view: MapViewId;
 		/** True while the guidance card owns the bottom strip: the plaque slots above it. */
 		guidanceVisible: boolean;
+		/** True while a side drawer owns the right edge: the plaque stays clear of it. */
+		drawerOpen: boolean;
 		onOpenAdvisor(productId?: ProductId): void;
 	}
 
-	let { ui, i18n, view, guidanceVisible, onOpenAdvisor }: Props = $props();
+	let { ui, i18n, view, guidanceVisible, drawerOpen, onOpenAdvisor }: Props = $props();
 
 	let statusElement = $state<HTMLElement | null>(null);
 	let statusHeight = $state(0);
@@ -38,6 +40,7 @@
 		bind:clientHeight={statusHeight}
 		class="placement-status plaque z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
+		class:drawer-open={drawerOpen}
 		role="status"
 		aria-label={i18n.t('route.placement.status')}
 	>
@@ -53,6 +56,7 @@
 		closeLabel={i18n.t('buildMenu.close')}
 		onClose={ui.closeMenu}
 		variant="wide"
+		scrollResetKey={view}
 	>
 		{#key view}
 			<BuildMenu
@@ -96,6 +100,18 @@
 	   the measured card height is inherited through --og-card-h from the root layout. */
 	.placement-status.opening-guidance-visible {
 		bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px) + 0.5rem);
+	}
+
+	/* Above the phone breakpoint a side drawer owns the right edge of the map:
+	   cap the plaque to the free band beside the wide drawer and let Cancel
+	   wrap under the message instead of disappearing beneath it. */
+	@media (min-width: 601px) {
+		.placement-status.drawer-open {
+			max-width: calc(
+				100vw - 6rem - var(--frame-edge-right) - var(--frame-drawer-wide-width) - 0.5rem
+			);
+			flex-wrap: wrap;
+		}
 	}
 
 	.placement-status span {
