@@ -1167,13 +1167,14 @@
 		}
 	}
 
-	/* While the guidance card is rendered, the expanded panel caps above it:
-	   the band is the card's bottom clearance plus the measured card height
-	   (--og-card-h, bound to the card's clientHeight), so the strip's bottom
-	   edge holds a gutter above the card top instead of covering its action row. */
+	/* While the guidance card is rendered, the expanded panel caps above it
+	   with enough room left for the world list's minimum height and frame
+	   gutter. The card band is its bottom clearance plus the measured card
+	   height (--og-card-h, bound to the card's clientHeight). */
 	.map-layout.opening-guidance-visible .scenario-progress {
 		max-height: calc(
-			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem
+			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem -
+				var(--world-list-reserve) - var(--frame-gap)
 		);
 	}
 
@@ -1202,16 +1203,6 @@
 
 		.map-layout.opening-guidance-visible .map-surface-area {
 			bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px));
-		}
-
-		/* Keep a 7rem map band in the cramped phone state; the expanded
-		   challenge strip scrolls instead of consuming the world city list's
-		   last usable height. */
-		.map-layout.opening-guidance-visible .scenario-progress {
-			max-height: calc(
-				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--og-card-h, 0px) -
-					0.5rem - 7rem
-			);
 		}
 
 		.opening-guidance {
