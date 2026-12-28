@@ -48,10 +48,11 @@
 	keepDrawerFocus(
 		() => list,
 		() => game,
-		() => list?.querySelector<HTMLElement>('.drawer-back')
+		() => list?.querySelector<HTMLElement>('.drawer-back') ?? list
 	);
 
 	function choosePlaybook(delegation: ManagerDelegation, playbook: ManagerPlaybookId): void {
+		if (delegation.playbook === playbook) return;
 		const next = withPlaybook(game, delegation, playbook);
 		if (next) onChange(next);
 	}
@@ -67,7 +68,7 @@
 	}
 </script>
 
-<div class="managers-panel" bind:this={list}>
+<div class="managers-panel" data-testid="managers-panel" bind:this={list} tabindex="-1">
 	{#if disabledReason && !canUpdate}
 		<p role="status">{disabledReason}</p>
 	{/if}
@@ -147,6 +148,7 @@
 	.managers-panel {
 		display: grid;
 		gap: 0.6rem;
+		outline: none;
 	}
 
 	p {

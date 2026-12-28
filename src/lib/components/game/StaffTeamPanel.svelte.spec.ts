@@ -271,17 +271,18 @@ describe('StaffTeamPanel', () => {
 			staff: [
 				{ ...staff[0]!, morale: 20 },
 				{ ...staff[1]!, xp: getStaffXpForLevel(1) },
+				{ ...staff[1]!, id: 'staff-both', morale: 20, xp: getStaffXpForLevel(1) },
 				{ ...staff[1]!, id: 'staff-happy' }
 			]
 		});
 		await vi.waitFor(() =>
 			expect(
-				['staff-alex', 'staff-blair', 'staff-happy'].map((id) =>
+				['staff-alex', 'staff-blair', 'staff-both', 'staff-happy'].map((id) =>
 					document
 						.querySelector(`[data-team-member="${id}"] [data-face-badge]`)
 						?.getAttribute('data-face-badge')
 				)
-			).toEqual(['alert', 'up', 'smile'])
+			).toEqual(['alert', 'up', 'alert', 'smile'])
 		);
 	});
 
@@ -422,6 +423,14 @@ describe('StaffTeamPanel', () => {
 		await back.click();
 		await page.getByRole('button', { name: /^Hire Casey/ }).click();
 		await result.rerender({ hiringCandidates: [] });
+		await expect.element(page.getByTestId('team-list')).toHaveFocus();
+	});
+
+	it('keeps focus in the drawer when the shown store goes away', async () => {
+		expect.assertions(1);
+		const { result } = renderTeam({ stores: [store, secondStore] });
+		await page.getByRole('button', { name: /^Fill the open Manager spot at Mall/ }).click();
+		await result.rerender({ stores: [store] });
 		await expect.element(page.getByTestId('team-list')).toHaveFocus();
 	});
 

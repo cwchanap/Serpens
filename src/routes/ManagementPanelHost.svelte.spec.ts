@@ -666,7 +666,7 @@ describe('ManagementPanelHost', () => {
 	it.each(['staff', 'managers'] as const)(
 		'shows the whole %s list when an alert reopens the tab on a detail view',
 		async (tab) => {
-			expect.assertions(2);
+			expect.assertions(3);
 			const props = hostProps({ openAt: 'staff' });
 			props.ui.openDestination('staff', tab);
 			render(ManagementPanelHost, props);
@@ -679,6 +679,11 @@ describe('ManagementPanelHost', () => {
 
 			props.ui.openEntry({ destination: 'staff', tab });
 			await expect.element(back).not.toBeInTheDocument();
+			await expect
+				.element(
+					page.getByRole('button', { name: tab === 'staff' ? 'Team' : 'Managers', exact: true })
+				)
+				.toHaveFocus();
 		}
 	);
 

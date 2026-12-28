@@ -112,7 +112,7 @@
 
 	keepDrawerFocus(
 		() => panel,
-		() => [staff, hiringCandidates, cash],
+		() => [stores, staff, hiringCandidates, cash],
 		() => panel?.querySelector<HTMLElement>('.drawer-back') ?? list
 	);
 
@@ -166,8 +166,8 @@
 	}
 
 	function memberBadge(member: StaffMember): 'up' | 'smile' | 'alert' {
-		if (canPromoteStaff(member)) return 'up';
-		return member.morale < LOW_MORALE ? 'alert' : 'smile';
+		if (member.morale < LOW_MORALE) return 'alert';
+		return canPromoteStaff(member) ? 'up' : 'smile';
 	}
 
 	/** Focuses the given person's face, or the list when they have none left. */

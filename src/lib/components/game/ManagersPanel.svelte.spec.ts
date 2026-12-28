@@ -130,6 +130,13 @@ describe('ManagersPanel', () => {
 		});
 	});
 
+	it('ignores a press on the focus a manager already has', async () => {
+		expect.assertions(1);
+		const { onChange } = renderManagers({ game: managerGame({}, null) });
+		await page.getByRole('button', { name: 'Protect margin' }).click();
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
 	it('widens a store manager to the city for local supply', async () => {
 		expect.assertions(1);
 		const { onChange } = renderManagers();
@@ -239,6 +246,14 @@ describe('ManagersPanel', () => {
 		await page.getByRole('button', { name: 'Reset Alex Chen to the default setup' }).click();
 		await result.rerender({ game: managerGame({}, null) });
 		await expect.element(page.getByRole('button', { name: 'Back' })).toHaveFocus();
+	});
+
+	it('keeps focus in the drawer when the shown manager leaves', async () => {
+		expect.assertions(1);
+		const { result } = renderManagers();
+		await page.getByRole('button', { name: /^Alex Chen, runs/ }).click();
+		await result.rerender({ game: managerGame({ staff: [general] }) });
+		await expect.element(page.getByTestId('managers-panel')).toHaveFocus();
 	});
 
 	it('flags a manager to look at and explains each action, newest first', async () => {
