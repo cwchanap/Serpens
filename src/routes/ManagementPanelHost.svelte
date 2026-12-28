@@ -7,14 +7,14 @@
 	import GameModal from '$lib/components/game/GameModal.svelte';
 	import GameTray from '$lib/components/game/GameTray.svelte';
 	import LogisticsPanel from '$lib/components/game/LogisticsPanel.svelte';
-	import ManagerDelegationPanel from '$lib/components/game/ManagerDelegationPanel.svelte';
+	import ManagersPanel from '$lib/components/game/ManagersPanel.svelte';
 	import PolicyPanel from '$lib/components/game/PolicyPanel.svelte';
 	import ProductChainsPanel from '$lib/components/game/ProductChainsPanel.svelte';
 	import ReportsPanel from '$lib/components/game/ReportsPanel.svelte';
 	import RetailSupplySources from '$lib/components/game/RetailSupplySources.svelte';
 	import SandboxProgression from '$lib/components/game/SandboxProgression.svelte';
 	import Scorecard from '$lib/components/game/Scorecard.svelte';
-	import StaffPanel from '$lib/components/game/StaffPanel.svelte';
+	import StaffTeamPanel from '$lib/components/game/StaffTeamPanel.svelte';
 	import StoreOverview from '$lib/components/game/StoreOverview.svelte';
 	import SupplyAdvisor from '$lib/components/game/SupplyAdvisor.svelte';
 	import { buildRetailCitySupplyViews } from '$lib/components/game/retailSupplySources';
@@ -107,7 +107,7 @@
 			case 'stores':
 				return [tabEntry('stores', 'stores'), tabEntry('rules', 'rule-pricing')];
 			case 'staff':
-				return [tabEntry('staff', 'people')];
+				return [tabEntry('staff', 'people'), tabEntry('managers', 'crown')];
 			case 'supply':
 				return [
 					tabEntry('chains', 'box'),
@@ -124,8 +124,8 @@
 				return [];
 		}
 	});
-	// Every moved panel body is old content until its redesign ticket lands.
-	const variant: GameShellVariant = 'wide';
+	// Moved panel bodies are old, wide content until their redesign ticket lands.
+	const variant = $derived<GameShellVariant>(destination === 'staff' ? 'normal' : 'wide');
 
 	// Removing the keyed tab body can drop focus on <body>; move it to the
 	// active tab button (or the shell itself) when that happens.
@@ -341,9 +341,17 @@
 				</div>
 			{/if}
 		{:else if destination === 'staff'}
-			<div class="staff-surfaces sheet paper">
-				<StaffPanel
-					compact
+			{#if tab === 'managers'}
+				<ManagersPanel
+					{i18n}
+					game={panelGame}
+					onChange={setManagerDelegation}
+					onRemove={removeManagerDelegation}
+					canUpdate={availability.delegation}
+					{disabledReason}
+				/>
+			{:else}
+				<StaffTeamPanel
 					{i18n}
 					stores={panelGame.stores}
 					staff={panelGame.staff}
@@ -361,30 +369,7 @@
 					canPromote={availability.promoteStaff}
 					{disabledReason}
 				/>
-				<PolicyPanel
-					compact
-					{i18n}
-					game={panelGame}
-					onChange={changePolicy}
-					onSetPolicyOverride={setPolicyOverride}
-					onClearPolicyOverrideField={clearPolicyOverrideField}
-					onResetPolicyOverrideScope={resetPolicyOverrideScope}
-					canUpdate={availability.updatePolicy}
-					canUpdateScoped={availability.scopedPolicy}
-					{disabledReason}
-				/>
-				<details>
-					<summary>{i18n.t('managerDelegationPanel.title')}</summary>
-					<ManagerDelegationPanel
-						{i18n}
-						game={panelGame}
-						onChange={setManagerDelegation}
-						onRemove={removeManagerDelegation}
-						canUpdate={availability.delegation}
-						{disabledReason}
-					/>
-				</details>
-			</div>
+			{/if}
 		{:else if destination === 'supply'}
 			{#if tab === 'routes'}
 				<div class="sheet paper">
@@ -584,7 +569,6 @@
 		align-items: start;
 		gap: 1rem;
 	}
-	.staff-surfaces,
 	.dashboard-surfaces {
 		display: grid;
 		gap: 1rem;

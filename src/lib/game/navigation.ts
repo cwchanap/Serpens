@@ -20,6 +20,7 @@ export type GameTabId =
 	| 'stores'
 	| 'rules'
 	| 'staff'
+	| 'managers'
 	| 'chains'
 	| 'routes'
 	| 'advisor'
@@ -63,7 +64,7 @@ const DESTINATION_LIST: readonly GameDestination[] = [
 	{
 		id: 'staff',
 		shell: 'drawer',
-		tabs: ['staff'],
+		tabs: ['staff', 'managers'],
 		shortcuts: [{ key: 'h', tab: 'staff' }]
 	},
 	{

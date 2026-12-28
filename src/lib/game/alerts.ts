@@ -181,7 +181,7 @@ export const ALERT_KIND_TABLE: Readonly<Record<GameAlertKind, AlertKindRow>> = O
 	},
 	'manager-exception': {
 		urgency: 10,
-		lead: { kind: 'destination', destination: 'staff', tab: 'staff' },
+		lead: { kind: 'destination', destination: 'staff', tab: 'managers' },
 		badge: 'staff'
 	},
 	'event-modifier': {
@@ -243,7 +243,10 @@ const MANAGER_EXCEPTION_OUTCOMES = new Set<ManagerActionRecord['outcome']>([
 	'out-of-authority'
 ]);
 
-function collectManagerExceptionAlerts(game: GameState): GameAlert[] {
+/** Employed managers whose newest day of actions holds one the player should look at. */
+export function getManagerIdsNeedingReview(
+	game: Pick<GameState, 'managerActionHistory' | 'staff'>
+): string[] {
 	const newestDay = game.managerActionHistory.reduce(
 		(latest, record) => Math.max(latest, record.day),
 		-Infinity
@@ -252,11 +255,11 @@ function collectManagerExceptionAlerts(game: GameState): GameAlert[] {
 
 	// Historical manager-action rows are allowed to reference managers that no
 	// longer exist (see saveCodec.validateManagerActionHistory). An exception
-	// alert deep-links to the Staff panel, so it is only actionable when the
+	// alert deep-links to the Managers tab, so it is only actionable when the
 	// manager is still employed. Orphaned historical rows are retained as
 	// evidence but produce no alert — matching how event-modifier alerts skip
 	// modifiers whose route has been removed.
-	const managerIds = [
+	return [
 		...new Set(
 			game.managerActionHistory
 				.filter(
@@ -267,8 +270,10 @@ function collectManagerExceptionAlerts(game: GameState): GameAlert[] {
 	]
 		.filter((managerId) => game.staff.some((member) => member.id === managerId))
 		.sort();
+}
 
-	return managerIds.map((managerId) => ({
+function collectManagerExceptionAlerts(game: GameState): GameAlert[] {
+	return getManagerIdsNeedingReview(game).map((managerId) => ({
 		id: `manager-exception:${managerId}`,
 		kind: 'manager-exception' as const,
 		managerId

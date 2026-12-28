@@ -65,7 +65,7 @@ describe('alert navigation', () => {
 		}
 	});
 
-	it('navigates manager exceptions and understaffed stores to Staff', () => {
+	it('navigates manager exceptions to Managers and understaffed stores to Team', () => {
 		expect.assertions(2);
 		expect(
 			resolveAlertNavigation({
@@ -76,7 +76,7 @@ describe('alert navigation', () => {
 		).toEqual({
 			kind: 'destination',
 			destination: 'staff',
-			tab: 'staff',
+			tab: 'managers',
 			focusedFinanceLoanId: null
 		});
 		expect(

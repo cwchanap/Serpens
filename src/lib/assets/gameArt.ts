@@ -9,7 +9,8 @@ import type {
 	NeighborhoodId,
 	ProductId,
 	ProductionRecipeId,
-	TerrainId
+	TerrainId,
+	WorldCityId
 } from '$lib/game/types';
 
 export interface StoreArt {
@@ -561,14 +562,18 @@ export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
 	'/assets/game/terrain/mall-paving.png'
 ]);
 
-export const CITY_EMBLEM_ART_LIST: readonly string[] = Object.freeze([
-	'/assets/game/world/emblems/harbor-city.png',
-	'/assets/game/world/emblems/campus-junction.png',
-	'/assets/game/world/emblems/garden-borough.png',
-	'/assets/game/world/emblems/industry-city.png',
-	'/assets/game/world/emblems/breadbasket-basin.png',
-	'/assets/game/world/emblems/quarry-works.png'
-]);
+export const CITY_EMBLEM_ART: Readonly<Record<WorldCityId, string>> = Object.freeze({
+	'harbor-city': '/assets/game/world/emblems/harbor-city.png',
+	'campus-junction': '/assets/game/world/emblems/campus-junction.png',
+	'garden-borough': '/assets/game/world/emblems/garden-borough.png',
+	'industry-city': '/assets/game/world/emblems/industry-city.png',
+	'breadbasket-basin': '/assets/game/world/emblems/breadbasket-basin.png',
+	'quarry-works': '/assets/game/world/emblems/quarry-works.png'
+});
+
+export const CITY_EMBLEM_ART_LIST: readonly string[] = Object.freeze(
+	Object.values(CITY_EMBLEM_ART)
+);
 
 export interface WorldMapArt {
 	background: {

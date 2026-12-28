@@ -560,33 +560,22 @@ export const zhHant = {
 		profitScoreHint: '按每日營運現金流（含進貨支出）計算的 0–100 滾動分數。',
 		lastOperatingCashFlow: '第 {day} 天營業現金流：{amount}'
 	},
-	managerDelegationPanel: {
-		title: '經理委任',
-		description: '為經理角色員工設定有限的工作手冊。',
-		empty: '沒有經理角色員工。',
-		assignment: '實體分派：{store}',
-		unassigned: '未分派',
-		enabled: '已啟用',
-		disabled: '已停用',
-		enabledFor: '啟用 {name} 的委任',
-		scope: '範圍',
-		scopeFor: '{name} 的委任範圍',
-		target: '目標',
-		targetFor: '{name} 的委任目標',
-		playbook: '工作手冊',
-		playbookFor: '{name} 的工作手冊',
-		scopes: {
-			city: '城市',
-			store: '店鋪'
-		},
+	managersPanel: {
+		empty: '請先雇用一位經理。',
+		details: '{name}，負責{place}。查看詳情',
+		needsReview: '有事需要查看',
+		switchFor: '讓 {name} 自行決定',
+		focusFor: '{name} 的重點',
 		playbooks: {
-			'protect-margin': '守住利潤率',
-			'protect-availability': '守住供應率',
-			'grow-market-share': '擴大市場份額',
-			'stabilize-cash': '穩定現金流',
-			'prefer-local-supply': '優先本地供應'
+			'protect-margin': '守住利潤',
+			'protect-availability': '保持貨架充足',
+			'grow-market-share': '擴大市佔',
+			'stabilize-cash': '節省現金',
+			'prefer-local-supply': '使用本地供應'
 		},
-		authority: '權限',
+		runs: '負責',
+		placeFor: '{name} 負責的商店或城市',
+		mayChange: '可以更改',
 		authorityFor: '{name} 的{domain}權限',
 		authorities: {
 			pricing: '定價',
@@ -594,10 +583,11 @@ export const zhHant = {
 			staffing: '人力配置',
 			supply: '供應'
 		},
-		remove: '移除委任',
+		reset: '重設',
+		resetFor: '將 {name} 還原為預設',
 		history: {
-			title: '最近的行動歷史',
-			empty: '沒有經理行動記錄。',
+			title: '最近行動',
+			empty: '還沒有行動。',
 			notApplied: '未套用',
 			none: '無',
 			outcomes: {
@@ -624,11 +614,32 @@ export const zhHant = {
 			}
 		}
 	},
+	staffDrawer: {
+		back: '返回',
+		idle: '待命',
+		idleHint: '照領薪水，但沒有在商店工作',
+		memberSummary: '{name}，{role}，等級 {level}，技能 {skill}，士氣 {morale}',
+		openSpot: '填補{storeName}的{role}空缺',
+		spotTitle: '{storeName}的{role}',
+		assignLabel: '將 {name} 分派到{storeName}',
+		nobodyFree: '沒有人有空，請先雇用。',
+		roleAndLevel: '{role} · 等級 {level}',
+		experience: '經驗',
+		experienceProgress: '{current}/{required}',
+		maxLevel: '最高',
+		promote: '升職 · {cost}',
+		promoteLabel: '花費 {cost} 將 {name} 升至等級 {level}',
+		worksAt: '工作地點',
+		storeFor: '{name} 的商店',
+		unassign: '解除分派',
+		unassignLabel: '將 {name} 調離商店',
+		unassignFirst: '請先解除分派',
+		release: '解僱',
+		releaseLabel: '解僱 {name}',
+		confirmRelease: '要解僱 {name} 嗎？無法復原。',
+		keep: '保留'
+	},
 	staffPanel: {
-		storeCoverage: '門市人力配置',
-		hiredCountShort: '已僱用 {count} 人',
-		title: '員工',
-		hiredCount: '已雇用 {count} 名員工',
 		candidates: '候選人',
 		unassigned: '未分派',
 		storeStaffing: '店鋪人力配置',
@@ -642,7 +653,6 @@ export const zhHant = {
 			general: '一般'
 		},
 		metrics: {
-			level: '等級',
 			skill: '技能',
 			morale: '士氣'
 		},
@@ -650,30 +660,16 @@ export const zhHant = {
 		hireButton: '雇用 {name}',
 		assignButton: '分派',
 		unassignButton: '解除分派',
-		promoteButton: '升級 {name}（{cost}）',
-		releaseButton: '解僱 {name}',
-		confirmRelease: '要解僱 {name} 嗎？每月 {salary} 的薪資將停止支付，且無法復原。',
 		emptyCandidates: '沒有可用候選人',
 		emptyUnassigned: '沒有未分派員工',
 		emptyAssigned: '沒有已分派員工',
-		assignment: {
-			unassigned: '未分派',
-			currentlyUnassigned: '目前未分派',
-			currentlyAssigned: '目前分派至 {storeName}'
-		},
 		actionLabels: {
 			hire: '雇用 {name}，{role}候選人',
 			hireDuplicate: '（第 {ordinal} 位）',
-			assign: '分派 {name}，{role}員工 {id}，{context}',
 			assignToStore: '分派 {name}，{role}員工 {id} 至 {storeName}',
-			unassign: '將 {name}，{role}員工 {id} 從 {storeName} 解除分派',
-			promote: '花費 {cost} 將 {name}，{role}員工 {id} 升至等級 {level}',
-			release: '解僱 {name}，{role}員工 {id}，每月節省 {salary}'
+			unassign: '將 {name}，{role}員工 {id} 從 {storeName} 解除分派'
 		},
 		levelProgress: {
-			max: '最高等級',
-			xp: 'XP {current}/{required}',
-			inline: '{role} · 等級 {level} · 技能 {skill} · 士氣 {morale}',
 			storeInline: '{role} · 技能 {skill} · 士氣 {morale}'
 		}
 	},
@@ -1589,7 +1585,8 @@ export const zhHant = {
 		tabs: {
 			stores: '商店',
 			rules: '規則',
-			staff: '員工',
+			staff: '團隊',
+			managers: '經理',
 			chains: '鏈條',
 			routes: '路線',
 			advisor: '顧問',

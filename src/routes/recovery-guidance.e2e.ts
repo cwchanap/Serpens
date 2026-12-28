@@ -168,7 +168,9 @@ test('cash recovery appears after the opening window and releases idle staff', a
 
 	const staffPanel = panel(page, 'staff');
 	await expect(staffPanel).toBeVisible();
-	page.once('dialog', (dialog) => void dialog.accept());
-	await staffPanel.getByTestId(`release-staff-${candidate.id}`).click();
-	await expect(staffPanel.getByTestId(`release-staff-${candidate.id}`)).toHaveCount(0);
+	const idleRow = staffPanel.getByRole('region', { name: 'Unassigned' });
+	await idleRow.locator(`[data-team-member="${candidate.id}"]`).click();
+	await staffPanel.getByRole('button', { name: `Release ${candidate.name}` }).click();
+	await staffPanel.getByRole('button', { name: 'Release', exact: true }).click();
+	await expect(idleRow).toHaveCount(0);
 });

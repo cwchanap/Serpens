@@ -326,7 +326,6 @@ describe('ManagementPanelHost', () => {
 	it.each([
 		'stores',
 		'rules',
-		'staff',
 		'chains',
 		'routes',
 		'advisor',
@@ -350,15 +349,12 @@ describe('ManagementPanelHost', () => {
 		expect(onWood).toEqual([]);
 	});
 
-	it.each([
-		['finance', 'Finance'],
-		['staff', 'Staff']
-	] as const)('lays the %s panel out for the drawer, not the window', async (openAt, name) => {
+	it('lays the finance panel out for the drawer, not the window', async () => {
 		await page.viewport(1024, 800);
-		render(ManagementPanelHost, hostProps({ openAt }));
-		const panel = page.getByRole('region', { name, exact: true });
+		render(ManagementPanelHost, hostProps({ openAt: 'finance' }));
+		const panel = page.getByRole('region', { name: 'Finance', exact: true });
 		await expect.element(panel).toBeInTheDocument();
-		// The drawer is about 614px wide here, below both panels' breakpoints.
+		// The drawer is about 614px wide here, below the panel's breakpoint.
 		expect(getComputedStyle(panel.element()).gridTemplateColumns.split(' ')).toHaveLength(1);
 	});
 
@@ -648,31 +644,23 @@ describe('ManagementPanelHost', () => {
 		await expect.element(page.getByText('Unavailable in this challenge.')).toBeVisible();
 	});
 
-	it('renders manager delegations inside the existing Staff branch and forwards changes', async () => {
+	it('switches between Team and Managers and forwards delegation changes', async () => {
 		expect.assertions(3);
 		const game = compositionGame();
 		const props = hostProps({ openAt: 'staff', game });
 		render(ManagementPanelHost, props);
+		await expect.element(page.getByRole('region', { name: 'Candidates' })).toBeVisible();
+		await page.getByRole('button', { name: 'Managers', exact: true }).click();
+		expect(props.ui.activeTab).toBe('managers');
+
+		const manager = game.staff.find((member) => member.role === 'manager')!;
 		await page
-			.getByText(props.i18n.t('managerDelegationPanel.title'), { exact: true })
+			.getByRole('switch', { name: `${manager.name} makes changes on their own` })
 			.first()
 			.click();
-
-		await expect
-			.element(page.getByRole('heading', { name: props.i18n.t('managerDelegationPanel.title') }))
-			.toBeVisible();
-		const manager = game.staff.find((member) => member.role === 'manager')!;
-		await page.getByLabelText(`Enable delegation for ${manager.name}`).click();
 		expect(props.commands.setManagerDelegation).toHaveBeenCalledWith(
 			expect.objectContaining({ managerId: manager.id, enabled: true })
 		);
-		await expect
-			.element(
-				page
-					.getByRole('region', { name: props.i18n.t('managerDelegationPanel.title') })
-					.getByRole('heading', { name: manager.name, exact: true })
-			)
-			.toBeVisible();
 	});
 
 	it('maps staff mutation availability to representative staff controls', async () => {
@@ -689,26 +677,26 @@ describe('ManagementPanelHost', () => {
 			})
 		});
 		render(ManagementPanelHost, props);
-		document.querySelector<HTMLElement>('.people-list summary')!.click();
 
-		const candidate = game.hiringCandidates[0]!;
+		await expect
+			.element(page.getByRole('region', { name: 'Candidates' }).getByRole('button').first())
+			.toBeDisabled();
+		await page.getByRole('button', { name: /^Unassigned Host Staff,/ }).click();
+		await expect
+			.element(page.getByRole('button', { name: /^Promote Unassigned Host Staff/ }))
+			.toBeDisabled();
 		await expect
 			.element(
-				page.getByRole('button', {
-					name: props.i18n.t('staffPanel.actionLabels.hire', {
-						name: candidate.name,
-						role: props.i18n.t(`staffPanel.role.${candidate.role}`),
-						id: candidate.id
-					})
-				})
+				page
+					.getByRole('group', { name: 'Store for Unassigned Host Staff' })
+					.getByRole('button')
+					.first()
 			)
 			.toBeDisabled();
+		await page.getByRole('button', { name: 'Back' }).click();
+		await page.getByRole('button', { name: /^Assigned Host Staff,/ }).click();
 		await expect
-			.element(page.getByRole('combobox', { name: /currently unassigned/i }))
-			.toBeDisabled();
-		await expect.element(page.getByRole('button', { name: /Unassign / })).toBeDisabled();
-		await expect
-			.element(page.getByRole('button', { name: /Promote Unassigned Host Staff/ }))
+			.element(page.getByRole('button', { name: 'Take Assigned Host Staff out of their store' }))
 			.toBeDisabled();
 	});
 
@@ -959,13 +947,12 @@ describe('ManagementPanelHost', () => {
 		expect(body.scrollTop).toBe(0);
 	});
 
-	it('renders every moved destination in the wide shell variant', async () => {
+	it('keeps old panels wide and the redesigned Staff drawer at its normal width', async () => {
 		for (const openAt of [
 			'goals',
 			'events',
 			'stores',
 			'rules',
-			'staff',
 			'daily',
 			'reports',
 			'finance',
@@ -977,6 +964,8 @@ describe('ManagementPanelHost', () => {
 			expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('wide');
 			await view.unmount();
 		}
+		render(ManagementPanelHost, hostProps({ openAt: 'staff' }));
+		expect(document.querySelector('[data-shell]')?.getAttribute('data-variant')).toBe('normal');
 	});
 
 	it('opens the Advisor tab and forwards category, horizon and action through the real owner', async () => {

@@ -29,7 +29,7 @@ const expectedTable: Array<{
 	{
 		id: 'staff',
 		shell: 'drawer',
-		tabs: ['staff'],
+		tabs: ['staff', 'managers'],
 		shortcuts: [{ key: 'h', tab: 'staff' }]
 	},
 	{
