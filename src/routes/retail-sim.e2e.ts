@@ -129,35 +129,35 @@ test.beforeEach(async ({ page }) => {
 	);
 });
 
-test('staff visual comparison keeps hiring and scoped policies reachable', async ({
-	page
-}, testInfo) => {
+test('staff visual comparison keeps hiring and managers reachable', async ({ page }, testInfo) => {
 	const game = createNewGame('convenience', 42);
 	await page.setViewportSize({ width: 1280, height: 606 });
 	await installSandboxAutoSave(page, game);
 	await page.goto('/?ui-comparison=1');
 	await expectRetailMapReady(page);
-	const panel = await openPanel(page, 'staff');
-	await expect(panel.locator('.candidates .person-card').first()).toBeVisible();
+	const team = await openPanel(page, 'staff');
+	const candidates = team.locator('[data-candidate-role]');
+	await expect(candidates.first()).toBeInViewport();
 	await page.evaluate(() => document.fonts.ready);
-	const policyGrid = panel.locator('.policy-grid');
-	await policyGrid.scrollIntoViewIfNeeded();
-	await expect(policyGrid).toBeInViewport({ ratio: 1 });
 	await page.screenshot({
 		path: testInfo.outputPath('staff-gameplay.png'),
 		animations: 'disabled'
 	});
-	await panel.locator('.scope-controls').getByRole('button', { name: 'City', exact: true }).click();
-	await expect(panel.locator('.scope-controls select')).toBeVisible();
-	await panel
-		.locator('.scope-controls')
-		.getByRole('button', { name: 'Company', exact: true })
-		.click();
-	await panel.locator('.candidates .person-card').nth(2).scrollIntoViewIfNeeded();
-	await panel.locator('.candidates .person-card').nth(2).getByRole('button').click();
+	await team.locator('[data-team-store]').scrollIntoViewIfNeeded();
+	await expect(team.locator('[data-team-store] [data-team-member]')).toHaveCount(game.staff.length);
+	await candidates.nth(1).getByRole('button').click();
 	await expect
 		.poll(async () => (await readAutoSaveGame(page)).staff.length)
 		.toBe(game.staff.length + 1);
+
+	await team.locator('.game-shell-tab[data-tab-id="managers"]').click();
+	const managers = panel(page, 'managers');
+	const managerSwitch = managers.getByRole('switch').first();
+	await managerSwitch.click();
+	await expect(managerSwitch).toBeChecked();
+	await expect
+		.poll(async () => (await readAutoSaveGame(page)).managerDelegations[0]?.enabled)
+		.toBe(true);
 });
 
 test('populated logistics visual comparison keeps route actions reachable', async ({
@@ -2761,17 +2761,16 @@ test('manager lifecycle preserves manual policy control and records authority ex
 	await expect(policies.getByLabel('Pricing')).toHaveValue('premium');
 	await closePanel(page, 'rules');
 
-	const staff = await openPanel(page, 'staff');
-	await staff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
-	const managerCard = staff.locator('.manager-card').filter({ hasText: manager.name });
-	await expect(managerCard.locator('li[data-outcome="applied"]')).toHaveCount(1);
-	const pricingAuthority = managerCard.getByRole('checkbox', {
+	const managers = await openPanel(page, 'managers');
+	await managers.getByRole('button', { name: `${manager.name}, runs Store #1` }).click();
+	await expect(managers.locator('li[data-outcome="applied"]')).toHaveCount(1);
+	const pricingAuthority = managers.getByRole('switch', {
 		name: `Pricing authority for ${manager.name}`
 	});
 	await expect(pricingAuthority).toBeChecked();
-	await pricingAuthority.uncheck();
+	await pricingAuthority.click();
 	await expect(pricingAuthority).not.toBeChecked();
-	await closePanel(page, 'staff');
+	await closePanel(page, 'managers');
 
 	const manualPolicies = await openPanel(page, 'rules');
 	await manualPolicies.getByLabel('Scope').selectOption('store');
@@ -2806,13 +2805,12 @@ test('manager lifecycle preserves manual policy control and records authority ex
 		values: { pricing: 'competitive' }
 	});
 
-	const finalStaff = await openPanel(page, 'staff');
-	await finalStaff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
-	const finalManagerCard = finalStaff.locator('.manager-card').filter({ hasText: manager.name });
-	await expect(finalManagerCard.locator('li[data-outcome="out-of-authority"]')).toHaveCount(1);
+	const finalManagers = await openPanel(page, 'managers');
+	await finalManagers.getByRole('button', { name: `${manager.name}, runs Store #1` }).click();
+	await expect(finalManagers.locator('li[data-outcome="out-of-authority"]')).toHaveCount(1);
 });
 
-test('manager exception alert opens the Staff history surface', async ({ page }) => {
+test('manager exception alert opens the Managers tab', async ({ page }) => {
 	const seededGame = managerExceptionGame();
 	const manager = seededGame.staff.find((member) => member.role === 'manager');
 	if (!manager) throw new Error('Manager exception fixture has no manager.');
@@ -2820,11 +2818,12 @@ test('manager exception alert opens the Staff history surface', async ({ page })
 	await installSandboxAutoSave(page, seededGame);
 	await followAlert(page, new RegExp(`${escapeRegExp(manager.name)}.*needs review`, 'i'));
 
-	const staff = panel(page, 'staff');
-	await expect(staff).toBeVisible();
-	await staff.locator('summary').filter({ hasText: 'Manager delegations' }).click();
-	const managerCard = staff.locator('.manager-card').filter({ hasText: manager.name });
-	await expect(managerCard.locator('li[data-outcome="overridden"]')).toHaveCount(1);
+	const managers = panel(page, 'managers');
+	await expect(managers).toBeVisible();
+	await managers
+		.getByRole('button', { name: `${manager.name}, runs Store #1. Show details. Something needs` })
+		.click();
+	await expect(managers.locator('li[data-outcome="overridden"]')).toHaveCount(1);
 });
 
 test('challenge starts First Profit on the official ranked seed', async ({ page }) => {
@@ -3469,21 +3468,14 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	// Management drawers push the strip aside like the inspectors do.
 	await assertTitleStartOwned();
 	await expectOwnsHitTarget(objectiveToggle);
-	const storeStaffing = staffDialog.getByRole('region', { name: 'Store staffing' });
-	// Compact staff panel: the per-member roster sits behind the store card's
-	// collapsed details — expand Store #1 like a player would.
-	const storeCard = storeStaffing
-		.getByRole('article')
-		.filter({ has: page.getByRole('heading', { name: 'Store #1' }) });
-	await expect(storeCard).toBeVisible();
-	await storeCard.locator('summary').click();
-	const unassignButton = storeStaffing
-		.getByRole('button', { name: /^Unassign .+, General staff .+ from Store #1$/ })
+	const general = staffDialog
+		.locator(`[data-team-store="${storeId}"]`)
+		.getByRole('button', { name: /, General,/ })
 		.first();
-	const unassignLabel = (await unassignButton.getAttribute('aria-label')) ?? '';
-	const memberName = unassignLabel.replace(/^Unassign /, '').replace(/, General staff .*$/, '');
+	const memberName = ((await general.getAttribute('aria-label')) ?? '').split(',')[0]!;
 	expect(memberName).not.toBe('');
-	await unassignButton.click();
+	await general.click();
+	await staffDialog.getByRole('button', { name: `Take ${memberName} out of their store` }).click();
 	// NOTE: `found?.assignedStoreId ?? fallback` would swallow the unassigned
 	// null (?? replaces null with the fallback), so find/not-found is decided
 	// on the member, not the assignment.
@@ -3493,19 +3485,17 @@ test('scenario hire dispatches through the permission gate and persists the assi
 		return member ? member.assignedStoreId : `not-in-roster:${name}`;
 	};
 	await expect.poll(() => assignedStoreOf(memberName)).toBe(null);
+	await staffDialog.getByRole('button', { name: 'Back' }).click();
 
 	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
-	const generalCandidate = candidatesSection
-		.locator('article')
-		.filter({ has: page.getByText('General', { exact: true }) })
-		.first();
-	await expect(generalCandidate).toBeVisible();
-	const candidateName = (
-		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
-	).trim();
-	await generalCandidate
-		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
-		.click();
+	const hireGeneral = candidatesSection
+		.locator('[data-candidate-role="general"]')
+		.first()
+		.getByRole('button');
+	const candidateName = (await hireGeneral.getAttribute('aria-label'))!
+		.replace(/^Hire /, '')
+		.split(',')[0]!;
+	await hireGeneral.click();
 	// The saved scenario run (codec-validated read-back) carries the
 	// assignment: permission-gated hireStaff dispatch works in scenario mode.
 	await expect.poll(() => assignedStoreOf(candidateName)).toBe(storeId);
@@ -4754,30 +4744,34 @@ test('hire and assign named staff from the staff menu', async ({ page }) => {
 	});
 	const staffDialog = await openPanel(page, 'staff');
 
-	const staffPanel = staffDialog.getByRole('region', { name: 'Staff' });
 	// HPA-502 5a founding breadth-2 raises the L1 product-unlock curve by one
 	// category, so the boutique roster requirement is 1 mgr + 3 generals.
-	await expect(staffDialog.getByText('1/1 mgr, 3/3 gen')).toBeVisible();
-	const candidatesSection = staffPanel.getByRole('region', { name: 'Candidates' });
-	const generalCandidate = candidatesSection
-		.locator('article')
-		.filter({ has: page.getByText('General', { exact: true }) })
-		.first();
-	await expect(generalCandidate).toBeVisible();
-	const candidateName = (
-		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
-	).trim();
-	const candidateNamePattern = escapeRegExp(candidateName);
-
-	await generalCandidate
-		.getByRole('button', { name: new RegExp(`^Hire ${candidateNamePattern},`) })
-		.click();
-	await staffPanel
+	await expect(
+		staffDialog.getByRole('region', { name: 'Store #1: 1/1 managers, 3/3 general' })
+	).toBeVisible();
+	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
+	const hireGeneral = candidatesSection
+		.locator('[data-candidate-role="general"]')
+		.first()
+		.getByRole('button');
+	const candidateName = (await hireGeneral.getAttribute('aria-label'))!
+		.replace(/^Hire /, '')
+		.split(',')[0]!;
+	await hireGeneral.click();
+	// The store is already full, so the hire waits in the idle row.
+	await staffDialog
 		.getByRole('region', { name: 'Unassigned' })
-		.getByLabel(new RegExp(`^Assign ${candidateNamePattern},`))
-		.selectOption({ label: 'Store #1' });
+		.getByRole('button', { name: new RegExp(`^${escapeRegExp(candidateName)},`) })
+		.click();
+	await staffDialog
+		.getByRole('group', { name: `Store for ${candidateName}` })
+		.getByRole('button', { name: 'Store #1' })
+		.click();
+	await staffDialog.getByRole('button', { name: 'Back' }).click();
 
-	await expect(staffDialog.getByText('1/1 mgr, 4/3 gen')).toBeVisible();
+	await expect(
+		staffDialog.getByRole('region', { name: 'Store #1: 1/1 managers, 4/3 general' })
+	).toBeVisible();
 });
 
 test('locked map tiles still show inspector feedback', async ({ page }) => {
@@ -5777,17 +5771,14 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 
 	const staffDialog = await openPanel(page, 'staff');
 	const candidatesSection = staffDialog.getByRole('region', { name: 'Candidates' });
-	const generalCandidate = candidatesSection
-		.locator('article')
-		.filter({ has: page.getByText('General', { exact: true }) })
-		.first();
-	await expect(generalCandidate).toBeVisible();
-	const candidateName = (
-		await generalCandidate.getByRole('heading', { level: 4 }).innerText()
-	).trim();
-	await generalCandidate
-		.getByRole('button', { name: new RegExp(`^Hire ${escapeRegExp(candidateName)},`) })
-		.click();
+	const hireGeneral = candidatesSection
+		.locator('[data-candidate-role="general"]')
+		.first()
+		.getByRole('button');
+	const candidateName = (await hireGeneral.getAttribute('aria-label'))!
+		.replace(/^Hire /, '')
+		.split(',')[0]!;
+	await hireGeneral.click();
 	await expect
 		.poll(async () => {
 			const saved = await readAutoSaveGame(page);

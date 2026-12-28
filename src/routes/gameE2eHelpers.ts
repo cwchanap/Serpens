@@ -12,6 +12,7 @@ export type PanelMeaning =
 	| 'rules'
 	| 'stores'
 	| 'staff'
+	| 'managers'
 	| 'reports'
 	| 'finance'
 	| 'chains'
@@ -28,7 +29,7 @@ type PanelDestination = 'stores' | 'staff' | 'supply' | 'money';
 interface PanelMapping {
 	destination: PanelDestination;
 	barLabel: string;
-	tab: string | null;
+	tab: string;
 }
 
 // HPA-778 frame mapping: destinations open from the bottom bar, tabs live in
@@ -39,7 +40,8 @@ const PANEL_MAPPINGS: Record<TabbedPanelMeaning, PanelMapping> = {
 	finance: { destination: 'money', barLabel: 'Money', tab: 'finance' },
 	rules: { destination: 'stores', barLabel: 'Stores', tab: 'rules' },
 	stores: { destination: 'stores', barLabel: 'Stores', tab: 'stores' },
-	staff: { destination: 'staff', barLabel: 'Staff', tab: null },
+	staff: { destination: 'staff', barLabel: 'Staff', tab: 'staff' },
+	managers: { destination: 'staff', barLabel: 'Staff', tab: 'managers' },
 	chains: { destination: 'supply', barLabel: 'Supply', tab: 'chains' },
 	routes: { destination: 'supply', barLabel: 'Supply', tab: 'routes' },
 	advisor: { destination: 'supply', barLabel: 'Supply', tab: 'advisor' }
@@ -111,7 +113,6 @@ export function panel(page: Page, meaning: PanelMeaning): Locator {
 	if (meaning === 'events') return destinationDialog(page, 'events');
 	const mapping = PANEL_MAPPINGS[meaning];
 	const dialog = destinationDialog(page, mapping.destination);
-	if (mapping.tab === null) return dialog;
 	return dialog.filter({
 		has: page.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"][aria-pressed="true"]`)
 	});
@@ -141,11 +142,9 @@ export async function openPanel(page: Page, meaning: PanelMeaning): Promise<Loca
 		await controlDock(page)
 			.getByRole('button', { name: barButtonName(mapping.barLabel) })
 			.click();
-		if (mapping.tab !== null) {
-			await destinationDialog(page, mapping.destination)
-				.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
-				.click();
-		}
+		await destinationDialog(page, mapping.destination)
+			.locator(`.game-shell-tab[data-tab-id="${mapping.tab}"]`)
+			.click();
 	}
 	const open = panel(page, resolvedMeaning);
 	await expect(open).toBeVisible();

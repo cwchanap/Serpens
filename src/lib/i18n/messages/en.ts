@@ -570,33 +570,22 @@ export const en = {
 		profitScoreHint: 'Rolling 0–100 score of daily operating cash flow, including import spend.',
 		lastOperatingCashFlow: 'Day {day} operating cash flow: {amount}'
 	},
-	managerDelegationPanel: {
-		title: 'Manager delegations',
-		description: 'Configure bounded playbooks for manager-role staff.',
-		empty: 'No manager-role staff available.',
-		assignment: 'Physical assignment: {store}',
-		unassigned: 'Unassigned',
-		enabled: 'Enabled',
-		disabled: 'Disabled',
-		enabledFor: 'Enable delegation for {name}',
-		scope: 'Scope',
-		scopeFor: 'Delegation scope for {name}',
-		target: 'Target',
-		targetFor: 'Delegation target for {name}',
-		playbook: 'Playbook',
-		playbookFor: 'Playbook for {name}',
-		scopes: {
-			city: 'City',
-			store: 'Store'
-		},
+	managersPanel: {
+		empty: 'Hire a manager first.',
+		details: '{name}, runs {place}. Show details',
+		needsReview: 'Something needs a look',
+		switchFor: '{name} makes changes on their own',
+		focusFor: 'Focus for {name}',
 		playbooks: {
-			'protect-margin': 'Protect Margin',
-			'protect-availability': 'Protect Availability',
-			'grow-market-share': 'Grow Market Share',
-			'stabilize-cash': 'Stabilize Cash',
-			'prefer-local-supply': 'Prefer Local Supply'
+			'protect-margin': 'Protect margin',
+			'protect-availability': 'Keep shelves full',
+			'grow-market-share': 'Grow market share',
+			'stabilize-cash': 'Save cash',
+			'prefer-local-supply': 'Use local supply'
 		},
-		authority: 'Authority',
+		runs: 'Runs',
+		placeFor: 'Store or city {name} runs',
+		mayChange: 'May change',
 		authorityFor: '{domain} authority for {name}',
 		authorities: {
 			pricing: 'Pricing',
@@ -604,10 +593,11 @@ export const en = {
 			staffing: 'Staffing',
 			supply: 'Supply'
 		},
-		remove: 'Remove delegation',
+		reset: 'Reset',
+		resetFor: 'Reset {name} to the default setup',
 		history: {
-			title: 'Recent action history',
-			empty: 'No manager actions recorded.',
+			title: 'Recent actions',
+			empty: 'Nothing yet.',
 			notApplied: 'not applied',
 			none: 'None',
 			outcomes: {
@@ -634,11 +624,32 @@ export const en = {
 			}
 		}
 	},
+	staffDrawer: {
+		back: 'Back',
+		idle: 'Idle',
+		idleHint: 'Paid, but not working in a store',
+		memberSummary: '{name}, {role}, level {level}, skill {skill}, morale {morale}',
+		openSpot: 'Fill the open {role} spot at {storeName}',
+		spotTitle: '{role} for {storeName}',
+		assignLabel: 'Assign {name} to {storeName}',
+		nobodyFree: 'No one is free. Hire someone first.',
+		roleAndLevel: '{role} · level {level}',
+		experience: 'Experience',
+		experienceProgress: '{current}/{required}',
+		maxLevel: 'Max',
+		promote: 'Promote · {cost}',
+		promoteLabel: 'Promote {name} to level {level} for {cost}',
+		worksAt: 'Works at',
+		storeFor: 'Store for {name}',
+		unassign: 'Unassign',
+		unassignLabel: 'Take {name} out of their store',
+		unassignFirst: 'Unassign them first',
+		release: 'Release',
+		releaseLabel: 'Release {name}',
+		confirmRelease: 'Release {name}? This cannot be undone.',
+		keep: 'Keep'
+	},
 	staffPanel: {
-		storeCoverage: 'Store coverage',
-		hiredCountShort: '{count} hired',
-		title: 'Staff',
-		hiredCount: '{count} hired staff',
 		candidates: 'Candidates',
 		unassigned: 'Unassigned',
 		storeStaffing: 'Store staffing',
@@ -652,7 +663,6 @@ export const en = {
 			general: 'General'
 		},
 		metrics: {
-			level: 'Level',
 			skill: 'Skill',
 			morale: 'Morale'
 		},
@@ -660,30 +670,16 @@ export const en = {
 		hireButton: 'Hire {name}',
 		assignButton: 'Assign',
 		unassignButton: 'Unassign',
-		promoteButton: 'Promote {name} ({cost})',
-		releaseButton: 'Release {name}',
-		confirmRelease: 'Release {name}? Their {salary}/mo salary stops. This cannot be undone.',
 		emptyCandidates: 'No candidates available',
 		emptyUnassigned: 'No unassigned staff',
 		emptyAssigned: 'No assigned staff',
-		assignment: {
-			unassigned: 'Unassigned',
-			currentlyUnassigned: 'currently unassigned',
-			currentlyAssigned: 'currently assigned to {storeName}'
-		},
 		actionLabels: {
 			hire: 'Hire {name}, {role} candidate',
 			hireDuplicate: ' (#{ordinal})',
-			assign: 'Assign {name}, {role} staff {id}, {context}',
 			assignToStore: 'Assign {name}, {role} staff {id} to {storeName}',
-			unassign: 'Unassign {name}, {role} staff {id} from {storeName}',
-			promote: 'Promote {name}, {role} staff {id} to level {level} for {cost}',
-			release: 'Release {name}, {role} staff {id}, saving {salary}/mo'
+			unassign: 'Unassign {name}, {role} staff {id} from {storeName}'
 		},
 		levelProgress: {
-			max: 'Max level',
-			xp: 'XP {current}/{required}',
-			inline: '{role} · Lvl {level} · Skill {skill} · Morale {morale}',
 			storeInline: '{role} · Skill {skill} · Morale {morale}'
 		}
 	},
@@ -1618,7 +1614,8 @@ export const en = {
 		tabs: {
 			stores: 'Stores',
 			rules: 'Rules',
-			staff: 'Staff',
+			staff: 'Team',
+			managers: 'Managers',
 			chains: 'Chains',
 			routes: 'Routes',
 			advisor: 'Advisor',

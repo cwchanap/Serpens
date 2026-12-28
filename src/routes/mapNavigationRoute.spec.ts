@@ -227,7 +227,7 @@ describe('map-specific alert destinations', () => {
 		).toEqual({
 			kind: 'destination',
 			destination: 'staff',
-			tab: 'staff',
+			tab: 'managers',
 			focusedFinanceLoanId: null
 		});
 	});

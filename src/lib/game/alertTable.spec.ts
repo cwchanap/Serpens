@@ -24,6 +24,7 @@ const moneyFinance: AlertLead = {
 	tab: 'finance'
 };
 const staffTab: AlertLead = { kind: 'destination', destination: 'staff', tab: 'staff' };
+const managersTab: AlertLead = { kind: 'destination', destination: 'staff', tab: 'managers' };
 const events: AlertLead = { kind: 'destination', destination: 'events', tab: null };
 
 const expectedTable: Record<GameAlertKind, ExpectedRow> = {
@@ -52,7 +53,7 @@ const expectedTable: Record<GameAlertKind, ExpectedRow> = {
 	'logistics-origin-stock': { urgency: 8, lead: { kind: 'route' }, badge: 'supply' },
 	'logistics-route-capacity': { urgency: 8, lead: { kind: 'route' }, badge: 'supply' },
 	'store-stock-risk': { urgency: 9, lead: { kind: 'store' }, badge: 'stores' },
-	'manager-exception': { urgency: 10, lead: staffTab, badge: 'staff' },
+	'manager-exception': { urgency: 10, lead: managersTab, badge: 'staff' },
 	'event-modifier': {
 		urgency: 11,
 		lead: events,

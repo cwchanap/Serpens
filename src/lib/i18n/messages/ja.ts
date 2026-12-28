@@ -565,33 +565,22 @@ export const ja = {
 			'毎日の営業キャッシュフロー（輸入支出を含む）に基づく0〜100のローリングスコア。',
 		lastOperatingCashFlow: '{day}日目の営業キャッシュフロー: {amount}'
 	},
-	managerDelegationPanel: {
-		title: 'マネージャー委任',
-		description: 'マネージャー役のスタッフに限定的なプレイブックを設定します。',
-		empty: 'マネージャー役のスタッフはいません。',
-		assignment: '物理配置: {store}',
-		unassigned: '未割当',
-		enabled: '有効',
-		disabled: '無効',
-		enabledFor: '{name}の委任を有効化',
-		scope: '範囲',
-		scopeFor: '{name}の委任範囲',
-		target: '対象',
-		targetFor: '{name}の委任対象',
-		playbook: 'プレイブック',
-		playbookFor: '{name}のプレイブック',
-		scopes: {
-			city: '都市',
-			store: '店舗'
-		},
+	managersPanel: {
+		empty: 'まずマネージャーを雇いましょう。',
+		details: '{name}、担当は{place}。詳細を見る',
+		needsReview: '確認が必要です',
+		switchFor: '{name}に任せる',
+		focusFor: '{name}の重点',
 		playbooks: {
 			'protect-margin': '利益率を守る',
-			'protect-availability': '供給可能性を守る',
-			'grow-market-share': '市場シェアを伸ばす',
-			'stabilize-cash': '資金を安定させる',
-			'prefer-local-supply': '地域供給を優先'
+			'protect-availability': '棚を満たす',
+			'grow-market-share': 'シェアを伸ばす',
+			'stabilize-cash': '資金を守る',
+			'prefer-local-supply': '地元の供給を使う'
 		},
-		authority: '権限',
+		runs: '担当',
+		placeFor: '{name}が担当する店舗または都市',
+		mayChange: '変更できるもの',
 		authorityFor: '{name}の{domain}権限',
 		authorities: {
 			pricing: '価格',
@@ -599,10 +588,11 @@ export const ja = {
 			staffing: '人員配置',
 			supply: '供給'
 		},
-		remove: '委任を削除',
+		reset: 'リセット',
+		resetFor: '{name}を初期設定に戻す',
 		history: {
-			title: '最近のアクション履歴',
-			empty: 'マネージャーのアクション履歴はありません。',
+			title: '最近の行動',
+			empty: 'まだありません。',
 			notApplied: '未適用',
 			none: 'なし',
 			outcomes: {
@@ -629,11 +619,32 @@ export const ja = {
 			}
 		}
 	},
+	staffDrawer: {
+		back: '戻る',
+		idle: '待機中',
+		idleHint: '給料は発生しますが、店舗で働いていません',
+		memberSummary: '{name}、{role}、レベル {level}、スキル {skill}、士気 {morale}',
+		openSpot: '{storeName}の{role}の空きを埋める',
+		spotTitle: '{storeName}の{role}',
+		assignLabel: '{name}を{storeName}に配属',
+		nobodyFree: '空いている人がいません。先に雇いましょう。',
+		roleAndLevel: '{role} · レベル {level}',
+		experience: '経験',
+		experienceProgress: '{current}/{required}',
+		maxLevel: '最大',
+		promote: '昇進 · {cost}',
+		promoteLabel: '{name}を{cost}でレベル {level} に昇進',
+		worksAt: '配属先',
+		storeFor: '{name}の配属先',
+		unassign: '配属を外す',
+		unassignLabel: '{name}を店舗から外す',
+		unassignFirst: '先に配属を外してください',
+		release: '解雇',
+		releaseLabel: '{name}を解雇',
+		confirmRelease: '{name}を解雇しますか？元に戻せません。',
+		keep: 'やめる'
+	},
 	staffPanel: {
-		storeCoverage: '店舗配置',
-		hiredCountShort: '雇用済み {count} 人',
-		title: 'スタッフ',
-		hiredCount: '雇用済みスタッフ {count} 名',
 		candidates: '候補者',
 		unassigned: '未割当',
 		storeStaffing: '店舗の人員配置',
@@ -647,7 +658,6 @@ export const ja = {
 			general: '一般'
 		},
 		metrics: {
-			level: 'レベル',
 			skill: 'スキル',
 			morale: '士気'
 		},
@@ -655,30 +665,16 @@ export const ja = {
 		hireButton: '{name}を雇用',
 		assignButton: '割当',
 		unassignButton: '割当解除',
-		promoteButton: '{name}を昇進 ({cost})',
-		releaseButton: '{name}を解雇',
-		confirmRelease: '{name}を解雇しますか？月給 {salary} の支払いが止まります。元に戻せません。',
 		emptyCandidates: '利用可能な候補者はいません',
 		emptyUnassigned: '未割当スタッフはいません',
 		emptyAssigned: '割当済みスタッフはいません',
-		assignment: {
-			unassigned: '未割当',
-			currentlyUnassigned: '現在未割当',
-			currentlyAssigned: '現在 {storeName} に割当済み'
-		},
 		actionLabels: {
 			hire: '{name}、{role}候補者を雇用',
 			hireDuplicate: '（{ordinal}人目）',
-			assign: '{name}、{role}スタッフ {id} を割当、{context}',
 			assignToStore: '{name}、{role}スタッフ {id} を {storeName} に割当',
-			unassign: '{name}、{role}スタッフ {id} を {storeName} から解除',
-			promote: '{name}、{role}スタッフ {id} をレベル {level} へ {cost} で昇進',
-			release: '{name}、{role}スタッフ {id} を解雇（月 {salary} 削減）'
+			unassign: '{name}、{role}スタッフ {id} を {storeName} から解除'
 		},
 		levelProgress: {
-			max: '最大レベル',
-			xp: 'XP {current}/{required}',
-			inline: '{role} · レベル {level} · スキル {skill} · 士気 {morale}',
 			storeInline: '{role} · スキル {skill} · 士気 {morale}'
 		}
 	},
@@ -1604,7 +1600,8 @@ export const ja = {
 		tabs: {
 			stores: '店舗',
 			rules: 'ルール',
-			staff: 'スタッフ',
+			staff: 'チーム',
+			managers: 'マネージャー',
 			chains: 'チェーン',
 			routes: 'ルート',
 			advisor: 'アドバイザー',
