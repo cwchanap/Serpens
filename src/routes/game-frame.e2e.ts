@@ -1796,7 +1796,7 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 		const column = await openAlertList(page);
 		await expect(column.locator('.alert-picture')).toHaveCount(1);
 		const effects = column.locator('.alert-picture[data-picture-id="effects"]');
-		await expect(effects).toHaveAttribute('aria-label', 'Active effects: 1');
+		await expect(effects).toHaveAttribute('aria-label', 'Active effects: 1 (19 days left)');
 		await effects.click();
 		const events = page.getByRole('dialog', { name: 'Events', exact: true });
 		await expect(events).toBeVisible();
