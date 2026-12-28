@@ -195,6 +195,57 @@ it('keeps the placement cancel control clear of desktop frame chrome', async () 
 	}
 });
 
+it('keeps placement cancel reachable above the rejection drawer on phones', async () => {
+	await page.viewport(390, 720);
+	const game = seededGame();
+	const view = mountSeededPage(game);
+	try {
+		await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+		const dismiss = await page.getByTestId('opening-guidance-dismiss').element();
+		if (!(dismiss instanceof HTMLElement))
+			throw new Error('Guidance dismiss is not an HTML element');
+		dismiss.click();
+		await expect.element(page.getByTestId('opening-guidance')).not.toBeInTheDocument();
+
+		const mainBar = page.getByRole('navigation', { name: /main bar/i });
+		await mainBar.getByRole('button', { name: /^build$/i }).click();
+		await page
+			.getByRole('dialog', { name: /build menu/i })
+			.getByRole('button', { name: /build convenience store/i })
+			.click();
+		const placementStatus = page.getByRole('status', { name: /placement status/i });
+		await expect.element(placementStatus).toBeVisible();
+
+		const retailCity = game.cities.find((city) => city.id === game.activeCityId);
+		const roadTile = retailCity?.tiles.find((tile) => tile.feature === 'road');
+		if (!roadTile) throw new Error('Seeded city has no road tile');
+		flushSync(() => mountedSession().selectRetailTile(roadTile.id));
+		await expect.element(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+
+		const cancel = await placementStatus.getByRole('button', { name: /^cancel$/i }).element();
+		const cancelBox = cancel.getBoundingClientRect();
+		const hit = document.elementFromPoint(
+			cancelBox.x + cancelBox.width / 2,
+			cancelBox.y + cancelBox.height / 2
+		);
+		expect(cancel === hit || cancel.contains(hit)).toBe(true);
+
+		const drawer = await page.getByRole('dialog', { name: /tile details/i }).element();
+		const drawerBox = drawer.getBoundingClientRect();
+		expect(drawerBox.bottom).toBeLessThanOrEqual(cancelBox.top + 1);
+		const restingDrawerBottom = window.innerHeight - 152;
+		expect(drawerBox.bottom).toBeLessThan(restingDrawerBottom - 1);
+
+		await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
+		await expect.element(placementStatus).not.toBeInTheDocument();
+		flushSync(() => mountedSession().selectRetailTile(game.stores[0]!.tileId));
+		const resetDrawer = await page.getByRole('dialog', { name: /tile details/i }).element();
+		expect(resetDrawer.getBoundingClientRect().bottom).toBeCloseTo(restingDrawerBottom, 0);
+	} finally {
+		await view.unmount();
+	}
+});
+
 it('keeps destination, retail placement and rail placement mutually exclusive', async () => {
 	await page.viewport(1280, 800);
 	const view = mountSeededPage();

@@ -13,6 +13,7 @@
 		tabsLabel?: string;
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
+		scrollResetKey?: string;
 		dismissOnBackdrop?: boolean;
 		closeDisabled?: boolean;
 		/** Hides the page behind the dialog completely (e.g. no playable game to show). */
@@ -29,6 +30,7 @@
 		tabsLabel,
 		onSelectTab = () => {},
 		variant = 'normal',
+		scrollResetKey,
 		dismissOnBackdrop = true,
 		closeDisabled = false,
 		opaqueBackdrop = false,
@@ -36,6 +38,14 @@
 	}: Props = $props();
 
 	const titleId = $props.id();
+	let body = $state<HTMLDivElement | undefined>();
+
+	$effect(() => {
+		void scrollResetKey;
+		if (!body) return;
+		body.scrollTop = 0;
+		body.scrollLeft = 0;
+	});
 </script>
 
 <div class={['game-modal-backdrop', { opaque: opaqueBackdrop }]}>
@@ -76,7 +86,7 @@
 		{#if tabs.length > 1}
 			<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
 		{/if}
-		<div class="game-modal-body">
+		<div class="game-modal-body" bind:this={body}>
 			{@render children()}
 		</div>
 	</div>

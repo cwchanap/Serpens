@@ -1845,7 +1845,8 @@ describe('store detail focus route wiring', () => {
 			'focusedProductId',
 			'isOpen',
 			'open',
-			'openDirect'
+			'openDirect',
+			'openRevision'
 		]);
 	});
 });

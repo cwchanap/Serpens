@@ -120,6 +120,21 @@ describe('GameModal', () => {
 		outside.remove();
 	});
 
+	it('resets body scroll when the destination key changes', async () => {
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall modal body</div>'
+		}));
+		const props = baseProps({ children: tallContent, scrollResetKey: 'goals' });
+		const view = render(GameModal, props);
+		const body = document.querySelector<HTMLElement>('.game-modal-body')!;
+		expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+		body.scrollTop = body.scrollHeight;
+		expect(body.scrollTop).toBeGreaterThan(0);
+
+		await view.rerender({ ...props, scrollResetKey: 'events' });
+		expect(body.scrollTop).toBe(0);
+	});
+
 	it('establishes a width-only shell container and centers the dialog', async () => {
 		await page.viewport(1440, 900);
 		const { unmount } = render(GameModal, baseProps());

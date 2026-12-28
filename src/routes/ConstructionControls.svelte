@@ -16,10 +16,26 @@
 	}
 
 	let { ui, i18n, view, guidanceVisible, onOpenAdvisor }: Props = $props();
+
+	let statusElement = $state<HTMLElement | null>(null);
+	let statusHeight = $state(0);
+
+	$effect(() => {
+		const layout = statusElement?.closest<HTMLElement>('.map-layout');
+		if (!layout) return;
+		const guidanceClearance = guidanceVisible ? 'var(--og-card-h, 0px) + 0.5rem + ' : '';
+		layout.style.setProperty(
+			'--placement-status-clearance',
+			`calc(${guidanceClearance}${statusHeight}px + 0.5rem)`
+		);
+		return () => layout.style.removeProperty('--placement-status-clearance');
+	});
 </script>
 
 {#if ui.isPlacementModeActive}
 	<div
+		bind:this={statusElement}
+		bind:clientHeight={statusHeight}
 		class="placement-status plaque z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
 		role="status"
