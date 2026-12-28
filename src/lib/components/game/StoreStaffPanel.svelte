@@ -388,7 +388,7 @@
 		outline: none;
 	}
 
-	@media (max-width: 520px) {
+	@container shell (max-width: 520px) {
 		.person-row {
 			display: grid;
 		}

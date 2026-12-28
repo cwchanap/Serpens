@@ -346,7 +346,7 @@
 				</div>
 			{/if}
 		{:else if destination === 'staff'}
-			<div class="staff-surfaces">
+			<div class="staff-surfaces sheet paper">
 				<StaffPanel
 					compact
 					{i18n}
@@ -392,27 +392,30 @@
 			</div>
 		{:else if destination === 'supply'}
 			{#if tab === 'routes'}
-				<LogisticsPanel
-					game={panelGame}
-					view={requireLogisticsView()}
-					availability={{
-						sandboxActions: availability.manageLogistics,
-						createRoute: availability.createRecurringRoute,
-						updateRoute: availability.updateRecurringRoute,
-						pauseResumeRoute: availability.pauseRecurringRoute || availability.resumeRecurringRoute
-					}}
-					focusedRouteId={ui.focusedLogisticsRouteId}
-					routePreset={ui.logisticsRoutePreset}
-					{disabledReason}
-					{i18n}
-					onDispatchManualTransfer={dispatchManualTransfer}
-					onCreateRecurringRoute={createRecurringRoute}
-					onUpdateRecurringRoute={updateRecurringRoute}
-					onPauseRecurringRoute={pauseRecurringRoute}
-					onResumeRecurringRoute={resumeRecurringRoute}
-					onReprioritizeRecurringRoute={reprioritizeRecurringRoute}
-					onRemoveRecurringRoute={removeRecurringRoute}
-				/>
+				<div class="sheet paper">
+					<LogisticsPanel
+						game={panelGame}
+						view={requireLogisticsView()}
+						availability={{
+							sandboxActions: availability.manageLogistics,
+							createRoute: availability.createRecurringRoute,
+							updateRoute: availability.updateRecurringRoute,
+							pauseResumeRoute:
+								availability.pauseRecurringRoute || availability.resumeRecurringRoute
+						}}
+						focusedRouteId={ui.focusedLogisticsRouteId}
+						routePreset={ui.logisticsRoutePreset}
+						{disabledReason}
+						{i18n}
+						onDispatchManualTransfer={dispatchManualTransfer}
+						onCreateRecurringRoute={createRecurringRoute}
+						onUpdateRecurringRoute={updateRecurringRoute}
+						onPauseRecurringRoute={pauseRecurringRoute}
+						onResumeRecurringRoute={resumeRecurringRoute}
+						onReprioritizeRecurringRoute={reprioritizeRecurringRoute}
+						onRemoveRecurringRoute={removeRecurringRoute}
+					/>
+				</div>
 			{:else if tab === 'advisor'}
 				<SupplyAdvisor
 					result={planner.result}
@@ -425,16 +428,18 @@
 					onAction={planner.handleAction}
 				/>
 			{:else}
-				<ProductChainsPanel
-					{i18n}
-					game={panelGame}
-					onPlanProduct={planner.planProduct}
-					plannerProductIds={planner.productIds}
-				/>
+				<div class="sheet paper">
+					<ProductChainsPanel
+						{i18n}
+						game={panelGame}
+						onPlanProduct={planner.planProduct}
+						plannerProductIds={planner.productIds}
+					/>
+				</div>
 			{/if}
 		{:else if destination === 'money'}
 			{#if tab === 'reports'}
-				<div class="reports-tab">
+				<div class="reports-tab sheet paper">
 					<div class="report-windows" role="group" aria-label={i18n.t('reportsPanel.chart.window')}>
 						{#each [7, 14, 30] as days (days)}
 							<button
@@ -455,7 +460,7 @@
 					/>
 				</div>
 			{:else if tab === 'finance'}
-				<div class="finance-tab" data-focused-finance-loan={ui.focusedFinanceLoanId ?? undefined}>
+				<div class="sheet paper" data-focused-finance-loan={ui.focusedFinanceLoanId ?? undefined}>
 					<FinancePanel
 						game={panelGame}
 						metrics={requireFinanceMetrics()}
@@ -545,6 +550,10 @@
 {/if}
 
 <style>
+	/* Panels without their own paper sit on this sheet: their ink is unreadable on wood. */
+	.sheet {
+		padding: 0.75rem;
+	}
 	.reports-tab {
 		display: grid;
 		gap: 0.75rem;

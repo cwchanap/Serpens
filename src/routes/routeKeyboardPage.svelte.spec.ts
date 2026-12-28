@@ -172,3 +172,37 @@ it('drops the paired logistics selection when Escape clears a coexisting tile se
 		await view.unmount();
 	}
 });
+
+it('commits an edited stock field when Escape closes the store detail', async () => {
+	const rejections: unknown[] = [];
+	const onRejection = (event: PromiseRejectionEvent) => rejections.push(event.reason);
+	const onError = (event: ErrorEvent) => rejections.push(event.error);
+	window.addEventListener('unhandledrejection', onRejection);
+	window.addEventListener('error', onError);
+	const view = mountRoute(createNewGame('convenience', 20260810));
+	try {
+		await vi.waitFor(() => expect(mountedSession().selectedTileId).not.toBeNull());
+		const openStock = async () => {
+			await page.getByRole('button', { name: /open details/i }).click();
+			await page.getByRole('tab', { name: /^stock$/i }).click();
+		};
+		const reorder = page.getByRole('spinbutton', { name: /reorder/i }).first();
+		const storeTileId = mountedSession().selectedTileId!;
+		await openStock();
+		// Typed, not filled: fill() fires `change` itself and would hide the bug.
+		await reorder.click();
+		(reorder.element() as HTMLInputElement).select();
+		await userEvent.keyboard('56');
+		await userEvent.keyboard('{Escape}');
+		await vi.waitFor(() => expect(mountedSession().selectedTileId).toBeNull());
+
+		mountedSession().selectRetailTile(storeTileId);
+		await openStock();
+		await expect.element(reorder).toHaveValue(56);
+		expect(rejections).toEqual([]);
+	} finally {
+		window.removeEventListener('unhandledrejection', onRejection);
+		window.removeEventListener('error', onError);
+		await view.unmount();
+	}
+});

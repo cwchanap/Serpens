@@ -170,7 +170,7 @@
 		gap: 0.3rem;
 		color: var(--ink-700);
 	}
-	@media (max-width: 600px) {
+	@container shell (max-width: 600px) {
 		.book-value strong {
 			font-size: 1.15rem;
 		}

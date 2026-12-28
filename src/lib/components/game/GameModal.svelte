@@ -14,6 +14,8 @@
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
 		dismissOnBackdrop?: boolean;
+		/** Hides the page behind the dialog completely (e.g. no playable game to show). */
+		opaqueBackdrop?: boolean;
 		children: Snippet;
 	}
 
@@ -27,13 +29,14 @@
 		onSelectTab = () => {},
 		variant = 'normal',
 		dismissOnBackdrop = true,
+		opaqueBackdrop = false,
 		children
 	}: Props = $props();
 
 	const titleId = $props.id();
 </script>
 
-<div class="game-modal-backdrop">
+<div class={['game-modal-backdrop', { opaque: opaqueBackdrop }]}>
 	{#if dismissOnBackdrop}
 		<button
 			type="button"
@@ -80,6 +83,10 @@
 		place-items: center;
 		padding: 1rem;
 		background: rgb(26 15 5 / 0.62);
+	}
+
+	.game-modal-backdrop.opaque {
+		background: var(--walnut-900);
 	}
 
 	.game-modal-dismiss {

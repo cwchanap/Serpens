@@ -3,12 +3,19 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { IndustryMapBuildingRender, IndustryMapSnapshot } from '../game/industryMapRender';
 import type { MapActivity, MapActivityBatch } from '../game/mapActivityFeedback';
 import { INDUSTRY_MATERIAL_ART_LIST, getIndustryMaterialArt } from '../assets/gameArt';
+import { setFramedCameraBounds } from './mapCameraFrame';
 
 type Listener = (...args: unknown[]) => void;
 
 vi.mock('$app/paths', () => ({
 	asset: (path: string) => path
 }));
+
+function framedBounds(worldWidth: number, worldHeight: number, zoom: number): number[] {
+	const setBounds = vi.fn();
+	setFramedCameraBounds({ zoom, setBounds }, worldWidth, worldHeight);
+	return setBounds.mock.calls[0]!;
+}
 
 function createChainableMock(methods: Record<string, unknown> = {}): Record<string, unknown> {
 	const obj: Record<string, unknown> = {};
@@ -1862,7 +1869,9 @@ describe('IndustryMapScene', () => {
 			scene.create();
 			s(scene).snapshot = null;
 			s(scene).setCameraBounds();
-			expect(cameraMock.setBounds).toHaveBeenCalledWith(0, 0, 32, 32);
+			expect(cameraMock.setBounds).toHaveBeenLastCalledWith(
+				...framedBounds(32, 32, cameraMock.zoom)
+			);
 		});
 
 		test('updateCanvasCameraAttributes uses zoom fallback of 1 when zoom is 0', () => {

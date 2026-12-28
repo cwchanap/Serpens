@@ -56,6 +56,17 @@ describe('GameModal', () => {
 		expect(style.backgroundColor).toBe('rgba(26, 15, 5, 0.62)');
 	});
 
+	it('hides the page behind an opaque backdrop when asked', () => {
+		render(GameModal, baseProps({ opaqueBackdrop: true }));
+		const backdrop = document.querySelector<HTMLElement>('.game-modal-backdrop')!;
+		const cover = backdrop.getBoundingClientRect();
+
+		// --walnut-900 as rgb(): no alpha channel, so nothing shows through.
+		expect(getComputedStyle(backdrop).backgroundColor).toBe('rgb(20, 16, 10)');
+		expect(cover.width).toBeGreaterThanOrEqual(window.innerWidth);
+		expect(cover.height).toBeGreaterThanOrEqual(window.innerHeight);
+	});
+
 	it('dismisses from the backdrop unless disabled', async () => {
 		const props = baseProps();
 		const { unmount } = render(GameModal, props);

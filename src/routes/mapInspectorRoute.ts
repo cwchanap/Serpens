@@ -3,6 +3,7 @@ import { getIndustryTileById } from '$lib/game/industry';
 import { isTileInStoreFootprint } from '$lib/game/storeFootprint';
 import { isTileInIndustryBuildingFootprint } from '$lib/game/industryFootprint';
 import { getSegmentsForCell, type RailSegment } from '$lib/game/rail';
+import { GAME_DESTINATION_TABLE, type GameDestinationId } from '$lib/game/navigation';
 import type { City, GameState, IndustryCity } from '$lib/game/types';
 
 export function selectRetailInspector(game: GameState | null, city: City, tileId: string | null) {
@@ -34,17 +35,18 @@ export function selectIndustryInspector(
 }
 
 /**
- * Mirrors MapInspectorHost's four overlay predicates: whether any inspector
- * overlay is rendered — the retail tile inspector and the industry/rail tile
- * inspectors (both suppressed by active placement without feedback), plus the
- * world logistics route inspector (not placement-gated). Consumers that lay
- * out chrome around the overlays (the scenario strip) must derive the flag
- * from the same inputs so they clear exactly when an overlay renders.
+ * Whether a side drawer is on screen: MapInspectorHost's selection cards — the
+ * retail tile and the industry/rail tile (both suppressed by active placement
+ * without feedback), the world logistics route and the world city — or a
+ * management destination that opens as a drawer. Parts laid out around the
+ * drawer (the scenario strip) clear exactly when this is true.
  */
-export function selectInspectorOverlayOpen(input: {
+export function selectSideDrawerOpen(input: {
 	retailSelectedTile: unknown;
 	industrySelectedTile: unknown;
 	selectedLogisticsRoute: unknown;
+	selectedWorldCityId: string | null;
+	managementDestination: GameDestinationId | null;
 	activeMapView: string;
 	isPlacementActive: boolean;
 	placementFeedback: unknown;
@@ -53,7 +55,10 @@ export function selectInspectorOverlayOpen(input: {
 	return Boolean(
 		(input.retailSelectedTile !== null && placementGate) ||
 		(input.industrySelectedTile !== null && placementGate) ||
-		(input.activeMapView === 'world' && input.selectedLogisticsRoute !== null)
+		(input.activeMapView === 'world' &&
+			(input.selectedLogisticsRoute !== null || input.selectedWorldCityId !== null)) ||
+		(input.managementDestination !== null &&
+			GAME_DESTINATION_TABLE[input.managementDestination].shell === 'drawer')
 	);
 }
 

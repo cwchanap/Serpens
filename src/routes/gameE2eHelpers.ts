@@ -88,7 +88,9 @@ export function activeMapCanvas(page: Page): Locator {
 }
 
 export function mapViewButton(page: Page, view: GameMapView): Locator {
-	return statusBar(page).locator('.map-tabs').getByRole('button', { name: MAP_VIEW_LABELS[view] });
+	return statusBar(page)
+		.locator('.map-switch')
+		.getByRole('button', { name: MAP_VIEW_LABELS[view] });
 }
 
 // ---- Panels --------------------------------------------------------------
@@ -339,6 +341,8 @@ export async function readDisabledReason(page: Page): Promise<string> {
 
 export async function switchMap(page: Page, view: GameMapView): Promise<void> {
 	const button = mapViewButton(page, view);
+	// isVisible() does not wait, so an unrendered page would look like a phone.
+	await expect(statusBar(page)).toBeVisible();
 	if (await button.isVisible().catch(() => false)) {
 		await button.click();
 		return;

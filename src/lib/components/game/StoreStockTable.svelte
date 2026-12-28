@@ -246,6 +246,9 @@
 		const result = await onUpdate(store.id, productId, patch);
 		// Let the parent's committed state settle into props before reading it.
 		await tick();
+		// Escape commits the edit and closes the detail: `store` is gone and
+		// there is no status line left to update.
+		if (!input.isConnected) return;
 
 		const product = store.products.find((candidate) => candidate.productId === productId);
 		const view = recoveryViews.get(productId);

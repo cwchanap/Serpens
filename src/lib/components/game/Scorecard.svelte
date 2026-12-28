@@ -108,7 +108,7 @@
 		line-height: 1.4;
 	}
 
-	@media (max-width: 760px) {
+	@container shell (max-width: 760px) {
 		.score-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}

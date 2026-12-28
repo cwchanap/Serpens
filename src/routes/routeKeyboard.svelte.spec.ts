@@ -469,13 +469,14 @@ describe('route keyboard adapter', () => {
 
 		const modalOrder: OverlayId[] = ['save-panel', 'cheat-sheet', 'game-menu', 'goals', 'events'];
 		for (const overlay of modalOrder) {
-			h.press('Escape');
+			// Prevented, so Phaser's later window listener skips the same press.
+			expect(h.press('Escape').defaultPrevented).toBe(true);
 			expect(h.closeOverlayCalls).toEqual([overlay]);
 			h.closeOverlayCalls.length = 0;
 		}
 
 		// Active rail owns the next Escape on the canvas; the page leaves it alone.
-		h.press('Escape');
+		expect(h.press('Escape').defaultPrevented).toBe(false);
 		expect(h.closeOverlayCalls).toEqual([]);
 		expect(h.spies.cancelConstruction).not.toHaveBeenCalled();
 

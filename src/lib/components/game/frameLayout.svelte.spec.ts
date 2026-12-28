@@ -8,6 +8,7 @@ import type { GameAlert } from '$lib/game/alerts';
 import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 import { createNewGame } from '$lib/game/state';
 import type { DailyReport, GameState, ProgressionTierId } from '$lib/game/types';
+import { WORLD_CITY_CATALOG } from '$lib/game/world';
 import { createI18n } from '$lib/i18n';
 import AlertColumn from './AlertColumn.svelte';
 import BottomBar from './BottomBar.svelte';
@@ -15,6 +16,7 @@ import GameDrawer from './GameDrawer.svelte';
 import GameTray from './GameTray.svelte';
 import TimeControls from './TimeControls.svelte';
 import TopStrip from './TopStrip.svelte';
+import WorldMap from './WorldMap.svelte';
 
 // The frame parts are positioned independently, so these specs render them
 // together, with the app's fonts, and check that none covers another.
@@ -275,6 +277,50 @@ describe('frame layout', () => {
 		await settle();
 		expect(overlap(rect('.alert-column-items'), rect('.bottom-bar'))).toBe(false);
 	});
+
+	it.each([
+		[1440, 900],
+		[1240, 800],
+		[1100, 800],
+		[800, 900],
+		[390, 844]
+	])(
+		'keeps the world city list clear of the alerts and the bar at %ix%i',
+		async (width, height) => {
+			await page.viewport(width, height);
+			const { container } = render(WorldMap, {
+				statuses: WORLD_CITY_CATALOG.map((city) => ({
+					city,
+					state: 'opened' as const,
+					canOpen: false,
+					blockedReason: null,
+					storeCount: 1,
+					buildingCount: 0,
+					financeOffer: null
+				})),
+				i18n,
+				selectedCityId: null,
+				onSelectCity: vi.fn()
+			});
+			container.style.cssText = 'position: fixed; inset: 0';
+			render(AlertColumn, {
+				i18n,
+				model: alertModel(4),
+				onSelectAlert: vi.fn(),
+				onOpenEvents: vi.fn()
+			});
+			renderBar('world');
+			render(TimeControls, { i18n, day: 1234 });
+			await settle();
+			const list = rect('.world-node-list');
+			expect(list.height).toBeGreaterThan(100);
+			expect(list.right).toBeLessThanOrEqual(width);
+			const covering = ['.alert-column-items', '.bottom-bar'].filter((part) =>
+				overlap(list, rect(part))
+			);
+			expect(covering).toEqual([]);
+		}
+	);
 
 	it.each([1440, 1280, 1279, 1100, 960, 901, 900, 768, 601])(
 		'keeps the top strip parts apart at %ipx',

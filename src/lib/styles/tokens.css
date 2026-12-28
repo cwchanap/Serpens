@@ -89,6 +89,7 @@
 	--frame-time-width: 292px;
 	--frame-time-height: 140px;
 	--frame-drawer-width: 392px;
+	--frame-drawer-wide-width: min(60vw, 60rem);
 
 	/*
 	 * Frame clearance for floating parts over the bottom-right time controls.
