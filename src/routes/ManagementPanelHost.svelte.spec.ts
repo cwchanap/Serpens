@@ -618,8 +618,20 @@ describe('ManagementPanelHost', () => {
 		expect(props.ui.focusedFinanceLoanId).toBe(loanId);
 
 		await page.getByRole('button', { name: 'Confirm payoff' }).click();
-		await expect.element(page.getByTestId('money-ledger')).toHaveFocus();
+		await expect.element(page.getByRole('button', { name: 'Ledger', exact: true })).toHaveFocus();
 		expect(props.ui.focusedFinanceLoanId).toBeNull();
+	});
+
+	it('returns to the loan when the same alert is opened again', async () => {
+		const game = compositionGame();
+		const card = `finance-loan-${game.finance.loans[0]!.id}`;
+		const props = hostProps({ openAt: 'ledger', game });
+		props.ui.focusFinance(game.finance.loans[0]!.id);
+		render(ManagementPanelHost, props);
+		await vi.waitFor(() => expect(document.activeElement?.id).toBe(card));
+		await page.getByRole('button', { name: '7 days', exact: true }).click();
+		props.ui.openEntry({ destination: 'money', tab: 'ledger' });
+		await vi.waitFor(() => expect(document.activeElement?.id).toBe(card));
 	});
 
 	it('sends company rules from the stores list', async () => {
@@ -724,6 +736,43 @@ describe('ManagementPanelHost', () => {
 		onTestFinished(() => window.removeEventListener('keydown', keyboard.handleKeydown));
 		return togglePause;
 	}
+
+	it.each<{ name: string; press: RegExp[]; result?: GameRouteCommitResult }>([
+		{ name: 'a review opens', press: [/^Pay off/] },
+		{ name: 'a review is cancelled', press: [/^Pay off/, /^Cancel review$/] },
+		{ name: 'an action fails', press: [/^Pay off/, /^Confirm payoff$/] },
+		{
+			name: 'an action is done',
+			press: [/^Pay off/, /^Confirm payoff$/],
+			result: { status: 'sandbox-committed', changed: true }
+		}
+	])('leaves Space harmless in the Money drawer after $name', async ({ press, result }) => {
+		const togglePause = listenForPause();
+		const props = hostProps({ openAt: 'ledger', game: compositionGame() });
+		props.commands.payOffFinanceLoan = vi
+			.fn()
+			.mockResolvedValue(result ?? { status: 'unavailable' });
+		render(ManagementPanelHost, props);
+		await page.getByRole('button', { name: 'Repay', exact: true }).click();
+		for (const name of press) await page.getByRole('button', { name }).click();
+		// The focused control settles a moment after the pressed one goes away.
+		await vi.waitFor(() => expect(document.activeElement?.matches('button:enabled')).toBe(true));
+		await userEvent.keyboard(' ');
+		expect(togglePause).not.toHaveBeenCalled();
+	});
+
+	it('leaves Space harmless when the loan being repaid closes by itself', async () => {
+		expect.assertions(2);
+		const togglePause = listenForPause();
+		const game = compositionGame();
+		const props = hostProps({ openAt: 'ledger', game });
+		const view = render(ManagementPanelHost, props);
+		await page.getByRole('button', { name: 'Repay', exact: true }).click();
+		await view.rerender({ game: { ...game, finance: { ...game.finance, loans: [] } } });
+		await expect.element(page.getByRole('button', { name: 'Ledger', exact: true })).toHaveFocus();
+		await userEvent.keyboard(' ');
+		expect(togglePause).not.toHaveBeenCalled();
+	});
 
 	const candidate = {
 		id: 'candidate-casey',

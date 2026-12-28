@@ -404,16 +404,19 @@
 					{currentCash}
 				/>
 			{:else}
-				<MoneyLedger
-					game={panelGame}
-					{i18n}
-					metrics={requireFinanceMetrics()}
-					windowDays={moneyWindowDays}
-					focusedLoanId={ui.focusedFinanceLoanId}
-					mutationPending={availability.pending}
-					onSelectWindow={(days) => (moneyWindowDays = days)}
-					onLoanAction={applyLoanAction}
-				/>
+				<!-- An alert that reopens the ledger brings its loan back into view. -->
+				{#key ui.openCount}
+					<MoneyLedger
+						game={panelGame}
+						{i18n}
+						metrics={requireFinanceMetrics()}
+						windowDays={moneyWindowDays}
+						focusedLoanId={ui.focusedFinanceLoanId}
+						mutationPending={availability.pending}
+						onSelectWindow={(days) => (moneyWindowDays = days)}
+						onLoanAction={applyLoanAction}
+					/>
+				{/key}
 			{/if}
 		{:else if destination === 'events'}
 			<div class="decisions-surfaces">
