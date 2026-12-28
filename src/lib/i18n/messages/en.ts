@@ -1041,7 +1041,7 @@ export const en = {
 			build: 'Toggle build menu',
 			cameraPan: 'Pan camera',
 			mapViews: 'Retail / Industry / World view',
-			goals: 'Toggle Goals',
+			goals: 'Toggle Goals (Money → Daily before founding or in scenarios)',
 			stores: 'Toggle Stores',
 			rules: 'Toggle Rules',
 			staff: 'Toggle Staff',
@@ -2334,11 +2334,11 @@ export const en = {
 			cashRisk: 'A payment was missed or cash runway is short.',
 			stockRecovery: 'A shelf is short on stock — restock it to keep selling.',
 			firstResult: 'Complete a day to create your first evidence.',
-			resultEvidence: 'Inspect the latest completed result on the Dashboard.'
+			resultEvidence: 'Inspect the latest completed result in Money → Daily.'
 		},
 		financeAction: 'Open Finance',
 		stockAction: 'Open store',
-		dashboardAction: 'Open Dashboard',
+		dailyResultAction: 'Open Money → Daily',
 		dismiss: 'Dismiss'
 	},
 	cashRecovery: {

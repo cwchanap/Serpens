@@ -1105,7 +1105,7 @@
 	}
 
 	.map-layout.opening-guidance-visible .map-surface-area {
-		bottom: min(calc(5.75rem + var(--og-card-h, 0px)), calc(100% - 32.5rem));
+		bottom: min(calc(var(--frame-float-bottom) + var(--og-card-h, 0px)), calc(100% - 32.5rem));
 	}
 
 	.scenario-progress {
@@ -1173,27 +1173,27 @@
 	}
 
 	/* While the guidance card is rendered, the expanded panel caps above it:
-	   the band is the card's bottom margin (5.75rem) plus the measured card
-	   height (--og-card-h, bound to the card's clientHeight), so the strip's
-	   bottom edge holds a gutter above the card top instead of covering its
-	   action row at z 29. */
+	   the band is the card's bottom clearance plus the measured card height
+	   (--og-card-h, bound to the card's clientHeight), so the strip's bottom
+	   edge holds a gutter above the card top instead of covering its action row. */
 	.map-layout.opening-guidance-visible .scenario-progress {
-		max-height: calc(100dvh - 5rem - 5.75rem - var(--og-card-h, 0px) - 0.5rem);
+		max-height: calc(100dvh - 5rem - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem);
 	}
 
 	/* The guidance card is in flow at the bottom of the layout (the only
 	   in-flow child; margin-top auto bottom-anchors it in the flex column).
-	   Its 5.75rem bottom margin lifts the whole card clear of the centered
-	   play/speed time cluster (fixed, bottom 1.25rem, ~4rem tall), so no fixed
-	   chrome covers the card's copy or action row at any window width. The
-	   position/z-index 5 matters only when the 520px canvas cap binds on short
-	   windows, where the card stacks over the canvas like it already does on
-	   short phones — above map content and the world node list (3) / inspector
-	   (4), under the tile inspector (10), dock (25), and top chrome (29/30). */
+	   --frame-float-bottom lifts the whole card clear of both bottom-edge frame
+	   clusters — the centered bottom bar and the right-hand time controls —
+	   with the token's built-in gutter, so no fixed chrome covers the card's
+	   copy or action row at any window width. The position/z-index 5 matters
+	   only when the 520px canvas cap binds on short windows, where the card
+	   stacks over the canvas like it already does on short phones — above map
+	   content and the world node list (3) / inspector (4), under the tile
+	   inspector (10), dock (25), and top chrome (29/30). */
 	.opening-guidance {
 		position: relative;
 		z-index: 5;
-		margin: auto 0.75rem 5.75rem 6.75rem;
+		margin: auto 0.75rem var(--frame-float-bottom) 6.75rem;
 	}
 
 	/* On the world map the dock column is hidden, so the card drops its left
@@ -1205,17 +1205,17 @@
 	}
 
 	@media (max-width: 600px) {
-		/* Mobile mirror of the desktop band: the card holds 8.6rem off the
-		   bottom (above the bottom-bar dock and the time cluster), the space is
-		   measured from the card, and the cap keeps the renderer's 520px minimum
-		   canvas height (below ~800px the cap binds and the card out-stacks the
-		   canvas per .opening-guidance's z-index). */
+		/* Mobile mirror of the desktop band: the card uses the compact
+		   --frame-float-bottom clearance (above the bottom-bar dock and the time
+		   cluster), the space is measured from the card, and the cap keeps the
+		   renderer's 520px minimum canvas height (below ~800px the cap binds and
+		   the card out-stacks the canvas per .opening-guidance's z-index). */
 		.map-layout.opening-guidance-visible .map-surface-area {
-			bottom: min(calc(8.6rem + var(--og-card-h, 0px)), calc(100dvh - 32.5rem));
+			bottom: min(calc(var(--frame-float-bottom) + var(--og-card-h, 0px)), calc(100dvh - 32.5rem));
 		}
 
 		.opening-guidance {
-			margin: auto 0.5rem 8.6rem 0.5rem;
+			margin: auto 0.5rem var(--frame-float-bottom) 0.5rem;
 		}
 
 		/* Without a guidance card the panel still ends above the mobile dock:
@@ -1227,11 +1227,9 @@
 			max-height: calc(100dvh - 14.25rem);
 		}
 
-		/* Same cap as the desktop rule but against the mobile band: the card
-		   holds 8.6rem off the bottom, so the expanded panel ends above the
-		   measured card top plus the gutter. */
+		/* Same cap as the desktop rule against the compact mobile clearance. */
 		.map-layout.opening-guidance-visible .scenario-progress {
-			max-height: calc(100dvh - 5rem - 8.6rem - var(--og-card-h, 0px) - 0.5rem);
+			max-height: calc(100dvh - 5rem - var(--frame-float-bottom) - var(--og-card-h, 0px) - 0.5rem);
 		}
 	}
 </style>

@@ -516,6 +516,12 @@ describe('AlertColumn', () => {
 		await more.click();
 		const hiddenList = page.getByRole('group', { name: 'Hidden alerts' });
 		await expect.element(hiddenList).toBeVisible();
+		await expect
+			.element(hiddenList.getByRole('button', { name: 'Hidden single alert' }))
+			.not.toHaveAttribute('aria-expanded');
+		await expect
+			.element(hiddenList.getByRole('button', { name: 'Hidden group first (2)' }))
+			.toHaveAttribute('aria-expanded', 'false');
 		await hiddenList.getByRole('button', { name: 'Hidden single alert' }).click();
 		expect(onSelectAlert).toHaveBeenLastCalledWith(hiddenSingle);
 		await expect.element(hiddenList).not.toBeInTheDocument();

@@ -164,6 +164,46 @@ it('reopens routes fresh from the Supply bar/tabs and from the l shortcut after 
 	}
 });
 
+it('keeps the placement cancel control clear of desktop frame chrome', async () => {
+	await page.viewport(1280, 720);
+	const view = mountSeededPage();
+	try {
+		await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+		// Dismiss through the DOM as setup: this test's subject is the placement
+		// Cancel control, not whether the guidance Dismiss button itself is clickable.
+		const dismiss = await page.getByTestId('opening-guidance-dismiss').element();
+		if (!(dismiss instanceof HTMLElement))
+			throw new Error('Guidance dismiss is not an HTML element');
+		dismiss.click();
+		await expect.element(page.getByTestId('opening-guidance')).not.toBeInTheDocument();
+
+		const mainBar = page.getByRole('navigation', { name: /main bar/i });
+		await mainBar.getByRole('button', { name: /^build$/i }).click();
+		await page
+			.getByRole('dialog', { name: /build menu/i })
+			.getByRole('button', { name: /build convenience store/i })
+			.click();
+		const placementStatus = page.getByRole('status', { name: /placement status/i });
+		await expect.element(placementStatus).toBeVisible();
+
+		const cancel = await placementStatus.getByRole('button', { name: /^cancel$/i }).element();
+		const box = cancel.getBoundingClientRect();
+		const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+		expect(cancel === hit || cancel.contains(hit)).toBe(true);
+
+		const placementBox = (await placementStatus.element()).getBoundingClientRect();
+		const chromeTops = Array.from(
+			document.querySelectorAll('[data-frame-part="bottom-bar"], [data-frame-part="time-controls"]')
+		).map((element) => element.getBoundingClientRect().top);
+		expect(placementBox.bottom).toBeLessThanOrEqual(Math.min(...chromeTops) + 1);
+
+		await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
+		await expect.element(placementStatus).not.toBeInTheDocument();
+	} finally {
+		await view.unmount();
+	}
+});
+
 it('keeps destination, retail placement and rail placement mutually exclusive', async () => {
 	await page.viewport(1280, 800);
 	const view = mountSeededPage();

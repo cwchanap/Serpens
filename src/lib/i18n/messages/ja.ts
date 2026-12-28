@@ -1031,7 +1031,7 @@ export const ja = {
 			build: '建設メニューを切り替え',
 			cameraPan: 'カメラを移動',
 			mapViews: '小売 / 工業 / 世界ビュー',
-			goals: '目標を切り替え',
+			goals: '目標を切り替え（創業前・シナリオでは資金 → 日次）',
 			stores: '店舗を切り替え',
 			rules: 'ルールを切り替え',
 			staff: 'スタッフを切り替え',
@@ -2291,11 +2291,11 @@ export const ja = {
 			cashRisk: '支払いの遅延か現金の余力不足が発生しています。',
 			stockRecovery: '棚が欠品しています。補充して販売を続けましょう。',
 			firstResult: '1日を完了して、最初の証拠を作りましょう。',
-			resultEvidence: 'ダッシュボードで最新の完了結果を確認しましょう。'
+			resultEvidence: '資金 → 日次で最新の完了結果を確認しましょう。'
 		},
 		financeAction: '財務を開く',
 		stockAction: '店舗を開く',
-		dashboardAction: 'ダッシュボードを開く',
+		dailyResultAction: '資金 → 日次を開く',
 		// Session-hide semantics (the card re-arms on reload), not a dialog close.
 		dismiss: '非表示'
 	},

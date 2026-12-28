@@ -1018,7 +1018,7 @@ export const zhHant = {
 			build: '切換建設選單',
 			cameraPan: '平移鏡頭',
 			mapViews: '零售 / 工業 / 世界檢視',
-			goals: '切換目標',
+			goals: '切換目標（創業前或情境中為資金 → 每日）',
 			stores: '切換店鋪',
 			rules: '切換規則',
 			staff: '切換員工',
@@ -2252,11 +2252,11 @@ export const zhHant = {
 			cashRisk: '有款項逾期或現金餘裕不足。',
 			stockRecovery: '有貨架缺貨，請補貨以維持銷售。',
 			firstResult: '完成一天，建立第一份證據。',
-			resultEvidence: '在儀表板檢視最新完成結果。'
+			resultEvidence: '在資金 → 每日檢視最新完成結果。'
 		},
 		financeAction: '開啟財務',
 		stockAction: '開啟商店',
-		dashboardAction: '開啟儀表板',
+		dailyResultAction: '開啟資金 → 每日',
 		// Session-hide semantics (the card re-arms on reload), not a dialog close.
 		dismiss: '隱藏'
 	},

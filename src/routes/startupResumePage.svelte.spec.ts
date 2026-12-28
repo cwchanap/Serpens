@@ -157,6 +157,36 @@ async function expectRestoredSandbox() {
 }
 
 describe('startup autosave resume and New Game flow', () => {
+	it('keeps opening guidance controls clear of desktop frame chrome', async () => {
+		vi.mocked(createSaveRepository).mockResolvedValue(
+			await sandboxSaveRepository(createNewGame('convenience', 42))
+		);
+		vi.mocked(createScenarioRepository).mockResolvedValue(createScenarioMemoryRepository());
+		await page.viewport(1280, 720);
+		const view = render(RetailSimulationPage);
+		try {
+			await expectRestoredSandbox();
+			await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+			for (const testId of ['opening-guidance-action', 'opening-guidance-dismiss'] as const) {
+				const control = await page.getByTestId(testId).element();
+				const box = control.getBoundingClientRect();
+				const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+				expect(control === hit || control.contains(hit)).toBe(true);
+			}
+
+			const card = await page.getByTestId('opening-guidance').element();
+			const cardBox = card.getBoundingClientRect();
+			const chromeTops = Array.from(
+				document.querySelectorAll(
+					'[data-frame-part="bottom-bar"], [data-frame-part="time-controls"]'
+				)
+			).map((element) => element.getBoundingClientRect().top);
+			expect(cardBox.bottom).toBeLessThanOrEqual(Math.min(...chromeTops) + 1);
+		} finally {
+			await view.unmount();
+		}
+	});
+
 	it(
 		'resumes the persisted challenge when sandbox initialization resolves first, with the sandbox staged for return',
 		{ timeout: 60_000 },
