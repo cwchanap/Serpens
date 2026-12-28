@@ -13,7 +13,7 @@
 	import type { I18nBundle } from '$lib/i18n';
 	import { storeDisplayName } from '$lib/i18n/gameCopy';
 	import DrawerBackButton from './DrawerBackButton.svelte';
-	import { keepDrawerFocus } from './drawerFocus.svelte';
+	import { focusDrawer, keepDrawerFocus } from './drawerFocus.svelte';
 	import HudIcon from './HudIcon.svelte';
 	import RatingBar from './RatingBar.svelte';
 	import StaffFace from './StaffFace.svelte';
@@ -65,7 +65,6 @@
 		| { kind: 'spot'; storeId: string; role: StaffRole };
 
 	let view = $state<TeamView | null>(null);
-	let list = $state<HTMLElement>();
 	let panel = $state<HTMLElement>();
 
 	// The game keeps running beside the drawer, so the shown person or store can
@@ -112,8 +111,7 @@
 
 	keepDrawerFocus(
 		() => panel,
-		() => [stores, staff, hiringCandidates, cash],
-		() => panel?.querySelector<HTMLElement>('.drawer-back') ?? list
+		() => [stores, staff, hiringCandidates, cash]
 	);
 
 	function firstName(name: string): string {
@@ -170,14 +168,15 @@
 		return canPromoteStaff(member) ? 'up' : 'smile';
 	}
 
-	/** Focuses the given person's face, or the list when they have none left. */
+	/** Focuses the given person's face, or the open tab when they have none left. */
 	async function backToList(staffId: string | null = null): Promise<void> {
 		view = null;
 		await tick();
 		const face = staffId
-			? list?.querySelector<HTMLElement>(`[data-team-member="${CSS.escape(staffId)}"]`)
+			? panel?.querySelector<HTMLElement>(`[data-team-member="${CSS.escape(staffId)}"]`)
 			: null;
-		(face ?? list)?.focus();
+		if (face) face.focus();
+		else focusDrawer(panel);
 	}
 
 	function release(staffId: string): void {
@@ -264,7 +263,7 @@
 			{/each}
 		</section>
 	{:else}
-		<div class="list" data-testid="team-list" bind:this={list} tabindex="-1">
+		<div class="list">
 			<section
 				class={['candidates', { many: hiringCandidates.length > 2 }]}
 				aria-label={i18n.t('staffPanel.candidates')}
@@ -299,12 +298,15 @@
 							disabled={!canHire}
 							aria-label={hireLabel(candidate)}
 							title={hireLabel(candidate)}
+							aria-describedby={`hire-pay-${candidate.id}`}
 							onclick={() => onHire(candidate.id)}
 						>
 							<span aria-hidden="true">+</span>
-							{i18n.t('staffPanel.salaryPerMonth', {
-								salary: i18n.format.currency(candidate.monthlySalary)
-							})}
+							<span id={`hire-pay-${candidate.id}`}>
+								{i18n.t('staffPanel.salaryPerMonth', {
+									salary: i18n.format.currency(candidate.monthlySalary)
+								})}
+							</span>
 						</button>
 					</article>
 				{:else}
@@ -372,10 +374,6 @@
 	.list {
 		display: grid;
 		gap: 0.6rem;
-	}
-
-	.list {
-		outline: none;
 	}
 
 	h3,

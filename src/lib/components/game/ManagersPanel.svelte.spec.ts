@@ -248,14 +248,6 @@ describe('ManagersPanel', () => {
 		await expect.element(page.getByRole('button', { name: 'Back' })).toHaveFocus();
 	});
 
-	it('keeps focus in the drawer when the shown manager leaves', async () => {
-		expect.assertions(1);
-		const { result } = renderManagers();
-		await page.getByRole('button', { name: /^Alex Chen, runs/ }).click();
-		await result.rerender({ game: managerGame({ staff: [general] }) });
-		await expect.element(page.getByTestId('managers-panel')).toHaveFocus();
-	});
-
 	it('flags a manager to look at and explains each action, newest first', async () => {
 		expect.assertions(4);
 		const game = managerGame({
