@@ -501,18 +501,6 @@
 		management.openDestination(destination);
 	}
 
-	function openDestinationEntry(entry: DestinationEntry): void {
-		if (entry.destination === 'build') {
-			construction.openMenu();
-			return;
-		}
-		if (entry.destination === 'menu') {
-			openGameMenu();
-			return;
-		}
-		management.openEntry(entry);
-	}
-
 	function toggleDestination(entry: DestinationEntry): void {
 		if (entry.destination === 'build') {
 			toggleBuild();
@@ -784,9 +772,11 @@
 			case 'build-menu':
 				construction.hideMenu();
 				break;
+			case 'scenario-results':
+				scenarios.closeResults();
+				break;
 			case 'finance-review':
 			case 'scenario-catalog':
-			case 'scenario-results':
 				// Externally owned dialogs keep Escape for themselves.
 				break;
 		}
@@ -890,7 +880,7 @@
 		{i18n}
 		model={alertReadModel}
 		onSelectAlert={handleSelectAlert}
-		onOpenEvents={() => openDestinationEntry({ destination: 'events', tab: null })}
+		onOpenEvents={() => openDestination('events')}
 	/>
 	<TimeControls
 		{i18n}
@@ -1045,7 +1035,7 @@
 				}}
 				onOpenEvents={() => {
 					closeGameMenu();
-					openDestinationEntry({ destination: 'events', tab: null });
+					openDestination('events');
 				}}
 				onOpenShortcutHelp={() => {
 					closeGameMenu();

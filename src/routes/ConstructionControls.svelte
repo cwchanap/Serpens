@@ -38,25 +38,27 @@
 		onClose={ui.closeMenu}
 		variant="wide"
 	>
-		<BuildMenu
-			activeMapView={view === 'industry' ? 'industry' : 'retail'}
-			{i18n}
-			retailOptions={ui.retailBuildOptions}
-			industryOptions={ui.industrialBuildOptions}
-			industryLockedReason={ui.industryLockedReason}
-			availableMaterialIds={ui.availableMaterialIds}
-			storeProductIds={ui.storeProductIds}
-			canOpenStore={ui.canOpenStore}
-			canFinanceRetailStore={ui.canFinanceRetailStore}
-			canBuildIndustrialBuilding={ui.canBuildIndustrialBuilding}
-			canFinanceIndustrialBuilding={ui.canFinanceIndustrialBuilding}
-			allowedRetailArchetypeIds={ui.allowedRetailArchetypeIds}
-			allowedIndustryBuildingTypeIds={ui.allowedIndustryBuildingTypeIds}
-			disabledReason={ui.menuDisabledReason}
-			onChooseRetail={ui.armRetail}
-			onChooseIndustry={ui.armIndustry}
-			{onOpenAdvisor}
-		/>
+		{#key view}
+			<BuildMenu
+				activeMapView={view === 'industry' ? 'industry' : 'retail'}
+				{i18n}
+				retailOptions={ui.retailBuildOptions}
+				industryOptions={ui.industrialBuildOptions}
+				industryLockedReason={ui.industryLockedReason}
+				availableMaterialIds={ui.availableMaterialIds}
+				storeProductIds={ui.storeProductIds}
+				canOpenStore={ui.canOpenStore}
+				canFinanceRetailStore={ui.canFinanceRetailStore}
+				canBuildIndustrialBuilding={ui.canBuildIndustrialBuilding}
+				canFinanceIndustrialBuilding={ui.canFinanceIndustrialBuilding}
+				allowedRetailArchetypeIds={ui.allowedRetailArchetypeIds}
+				allowedIndustryBuildingTypeIds={ui.allowedIndustryBuildingTypeIds}
+				disabledReason={ui.menuDisabledReason}
+				onChooseRetail={ui.armRetail}
+				onChooseIndustry={ui.armIndustry}
+				{onOpenAdvisor}
+			/>
+		{/key}
 	</GameTray>
 {/if}
 

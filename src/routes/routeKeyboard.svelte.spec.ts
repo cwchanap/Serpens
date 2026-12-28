@@ -178,9 +178,11 @@ function mountKeyboardHarness(
 				storeDetailFocus.close();
 				owners.storeDetail = false;
 				break;
+			case 'scenario-results':
+				owners.results = false;
+				break;
 			case 'finance-review':
 			case 'scenario-catalog':
-			case 'scenario-results':
 				break;
 		}
 	}
@@ -454,6 +456,7 @@ describe('route keyboard adapter', () => {
 		const h = mountKeyboardHarness(
 			{
 				save: true,
+				results: true,
 				cheatSheet: true,
 				gameMenu: true,
 				goals: true,
@@ -467,7 +470,14 @@ describe('route keyboard adapter', () => {
 			{ ...ALL_SELECTIONS }
 		);
 
-		const modalOrder: OverlayId[] = ['save-panel', 'cheat-sheet', 'game-menu', 'goals', 'events'];
+		const modalOrder: OverlayId[] = [
+			'scenario-results',
+			'save-panel',
+			'cheat-sheet',
+			'game-menu',
+			'goals',
+			'events'
+		];
 		for (const overlay of modalOrder) {
 			// Prevented, so Phaser's later window listener skips the same press.
 			expect(h.press('Escape').defaultPrevented).toBe(true);
@@ -531,8 +541,8 @@ describe('route keyboard adapter', () => {
 		expect(h.spies.dismissFinance).toHaveBeenCalledTimes(1);
 	});
 
-	it('leaves catalog and results Escape ownership to their dialogs', () => {
-		for (const owner of ['catalog', 'results'] as const) {
+	it('leaves catalog Escape ownership to its dialog', () => {
+		for (const owner of ['catalog'] as const) {
 			const h = mountKeyboardHarness({ [owner]: true });
 			h.press('Escape');
 			expect(h.closeOverlayCalls).toEqual([]);

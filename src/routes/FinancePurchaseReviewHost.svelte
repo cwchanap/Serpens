@@ -41,6 +41,7 @@
 		closeLabel={i18n.t('financePanel.ui.dismissReview')}
 		onClose={cancelReview}
 		dismissOnBackdrop={!review.confirmationPending}
+		closeDisabled={review.confirmationPending}
 		variant="wide"
 	>
 		<FinancePurchaseReviewDialog

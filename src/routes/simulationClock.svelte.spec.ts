@@ -25,16 +25,7 @@ import type {
 	GameRouteControllerState
 } from './gameRouteController';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 /**
  * Mounted-route clock contract: the auto-tick timer's lifecycle may depend

@@ -14,7 +14,6 @@
 		onSandbox: () => void | Promise<void>;
 		onRetry: () => void | Promise<void>;
 		onDismissError: () => void | Promise<void>;
-		onClose: () => void;
 	}
 
 	let {
@@ -26,17 +25,9 @@
 		onCatalog,
 		onSandbox,
 		onRetry,
-		onDismissError,
-		onClose
+		onDismissError
 	}: Props = $props();
 	let restartButton: HTMLButtonElement;
-
-	function handleKeydown(event: KeyboardEvent): void {
-		if (event.key !== 'Escape') return;
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		onClose();
-	}
 
 	async function dismissError(): Promise<void> {
 		await onDismissError();
@@ -52,8 +43,6 @@
 		restartButton?.focus({ preventScroll: true });
 	}
 </script>
-
-<svelte:window onkeydowncapture={handleKeydown} />
 
 <div class="results paper" role="region" aria-label={i18n.t('scenarioResults.title')}>
 	<header>

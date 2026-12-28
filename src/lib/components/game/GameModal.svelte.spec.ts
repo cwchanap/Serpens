@@ -47,6 +47,16 @@ describe('GameModal', () => {
 		expect(props.onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it('disables the close button when close is temporarily unavailable', async () => {
+		const props = baseProps({ closeDisabled: true });
+		render(GameModal, props);
+		const close = page.getByRole('button', { name: 'Close Goals' });
+
+		await expect.element(close).toBeDisabled();
+		((await close.element()) as HTMLButtonElement).click();
+		expect(props.onClose).not.toHaveBeenCalled();
+	});
+
 	it('dims without blurring the map', () => {
 		render(GameModal, baseProps());
 		const backdrop = document.querySelector<HTMLElement>('.game-modal-backdrop')!;

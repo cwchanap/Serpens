@@ -16,16 +16,7 @@ import { createSaveUi } from './saveUi.svelte';
 import RetailSimulationPage from './+page.svelte';
 import type { GameRouteController } from './gameRouteController';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 /** Mounted-route locale contract: guarded storage/navigator initialization, live document language, and cash-recovery dismissal keyed on the primitive crisis kind. */
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));

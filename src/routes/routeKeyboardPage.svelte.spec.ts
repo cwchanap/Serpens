@@ -147,6 +147,30 @@ it('closes the build menu silently on Escape while the b toggle keeps its close 
 	}
 });
 
+it('resets the industry product filter across map views so Escape closes the tray first time', async () => {
+	const view = mountRoute();
+	try {
+		await userEvent.keyboard('b');
+		await expect.element(buildMenu()).toBeVisible();
+		await userEvent.keyboard('2');
+		await page.getByRole('button', { name: /filter: all products/i }).click();
+		const filterPopover = page.getByRole('dialog', { name: /product chain filter/i });
+		await expect.element(filterPopover).toBeVisible();
+
+		await userEvent.keyboard('1');
+		await expect.element(page.getByRole('heading', { name: /build retail/i })).toBeVisible();
+		await userEvent.keyboard('2');
+		await expect.element(page.getByRole('heading', { name: /build industry/i })).toBeVisible();
+		await expect.element(filterPopover).not.toBeInTheDocument();
+
+		(document.activeElement as HTMLElement | null)?.blur();
+		await userEvent.keyboard('{Escape}');
+		await vi.waitFor(async () => expect(await buildMenuCount()).toBe(0));
+	} finally {
+		await view.unmount();
+	}
+});
+
 it('drops the paired logistics selection when Escape clears a coexisting tile selection', async () => {
 	const view = mountRoute(routeGame());
 	try {

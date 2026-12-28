@@ -25,7 +25,6 @@
 			onSandbox={ui.returnToSandboxFromResults}
 			onRetry={ui.retry}
 			onDismissError={ui.dismissError}
-			onClose={ui.closeResults}
 		/>
 	</GameModal>
 {/if}

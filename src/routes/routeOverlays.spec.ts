@@ -149,7 +149,7 @@ describe('selectOverlayGates', () => {
 });
 
 describe('resolveEscapeTarget', () => {
-	it.each<OverlayId>(['finance-review', 'scenario-catalog', 'scenario-results'])(
+	it.each<OverlayId>(['finance-review', 'scenario-catalog'])(
 		'%s leaves Escape to its dialog',
 		(overlay) => {
 			expect(resolveEscapeTarget(snapshot({ openOverlays: new Set([overlay]) }))).toEqual({
@@ -159,7 +159,14 @@ describe('resolveEscapeTarget', () => {
 		}
 	);
 
-	const modalOrder = ['save-panel', 'cheat-sheet', 'game-menu', 'goals', 'events'] as const;
+	const modalOrder = [
+		'scenario-results',
+		'save-panel',
+		'cheat-sheet',
+		'game-menu',
+		'goals',
+		'events'
+	] as const;
 	it.each(modalOrder)('%s closes before rail, placement, docks and selections', (overlay) => {
 		const remaining = modalOrder.slice(modalOrder.indexOf(overlay));
 		expect(

@@ -55,8 +55,8 @@ function isInteractiveControl(target: EventTarget | null): boolean {
  * Route keyboard owner: the page's single window keydown handler, as an
  * event-time adapter rather than overlay state. Every input is a live getter
  * over the existing owners; every effect is an explicit named operation back
- * to the page's dispatch switches. Escape results owned elsewhere (finance
- * and scenario dialogs, the industry canvas) are left untouched.
+ * to the page's dispatch switches. Escape results owned elsewhere (finance,
+ * the scenario catalog and the industry canvas) are left untouched.
  */
 export function createRouteKeyboard(options: RouteKeyboardOptions) {
 	function handleKeydown(event: KeyboardEvent): void {

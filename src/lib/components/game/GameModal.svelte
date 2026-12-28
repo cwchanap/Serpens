@@ -14,6 +14,7 @@
 		onSelectTab?: (tabId: string) => void;
 		variant?: GameShellVariant;
 		dismissOnBackdrop?: boolean;
+		closeDisabled?: boolean;
 		/** Hides the page behind the dialog completely (e.g. no playable game to show). */
 		opaqueBackdrop?: boolean;
 		children: Snippet;
@@ -29,6 +30,7 @@
 		onSelectTab = () => {},
 		variant = 'normal',
 		dismissOnBackdrop = true,
+		closeDisabled = false,
 		opaqueBackdrop = false,
 		children
 	}: Props = $props();
@@ -59,7 +61,13 @@
 	>
 		<header class="game-modal-header">
 			<h2 id={`${titleId}-title`}>{title}</h2>
-			<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
+			<button
+				type="button"
+				class="game-shell-close"
+				aria-label={closeLabel}
+				disabled={closeDisabled}
+				onclick={onClose}
+			>
 				<svg aria-hidden="true" viewBox="0 0 24 24">
 					<path d="M5 5l14 14M19 5L5 19" />
 				</svg>
@@ -155,6 +163,11 @@
 		background: linear-gradient(var(--action-red), var(--action-red-dark));
 		box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.35);
 		color: var(--frame-cream);
+	}
+
+	.game-shell-close:disabled {
+		cursor: not-allowed;
+		opacity: 0.55;
 	}
 
 	.game-shell-close svg {

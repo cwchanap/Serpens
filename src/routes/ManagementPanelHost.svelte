@@ -137,12 +137,7 @@
 		);
 		if (!activeShell) return;
 		const active = document.activeElement;
-		if (active instanceof HTMLElement && active !== document.body && activeShell.contains(active)) {
-			return;
-		}
-		if (active instanceof HTMLElement && active !== document.body && active !== activeShell) {
-			return;
-		}
+		if (active instanceof HTMLElement && active !== document.body) return;
 		const tabButton = tab
 			? activeShell.querySelector<HTMLElement>(`.game-shell-tab[data-tab-id="${tab}"]`)
 			: null;

@@ -24,16 +24,7 @@ import MapSurfaceHost from './MapSurfaceHost.svelte';
 import RetailSimulationPage from './+page.svelte';
 import { createMapSession, type MapSessionCommands } from './mapSession.svelte';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 vi.mock('$lib/persistence/saveRepositoryFactory', () => ({ createSaveRepository: vi.fn() }));
 vi.mock('./MapInspectorHost.svelte', async (importOriginal) => {

@@ -78,6 +78,7 @@ export type EscapeResolution =
 // handled before this list); then the rail canvas / placement; then drawer and
 // tray; then store detail and map selections; then the menu fallback.
 export const ESCAPE_MODAL_ORDER = [
+	'scenario-results',
 	'save-panel',
 	'cheat-sheet',
 	'game-menu',
@@ -117,8 +118,8 @@ export function selectOverlayGates(snapshot: OverlaySnapshot) {
 
 export function resolveEscapeTarget(snapshot: OverlaySnapshot): EscapeResolution {
 	const open = snapshot.openOverlays;
-	// Finance captures Escape; catalog/results stop it inside their own dialogs.
-	if (open.has('finance-review') || open.has('scenario-catalog') || open.has('scenario-results')) {
+	// Finance captures Escape; the catalog stops it inside its own dialog.
+	if (open.has('finance-review') || open.has('scenario-catalog')) {
 		return { type: 'external-owned', owner: 'dialog' };
 	}
 	for (const overlay of ESCAPE_MODAL_ORDER) {

@@ -10,16 +10,7 @@ import { BROWSER_SAVE_STORAGE_KEY } from '$lib/persistence/browserSaveRepository
 import { BROWSER_SCENARIO_STORAGE_KEY } from '$lib/persistence/browserScenarioRepository';
 import RetailSimulationPage from './+page.svelte';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 describe('retail supply controls before founding', () => {
 	it('keeps the Stores-panel source selector disabled while only starterMapState is displayed', async () => {

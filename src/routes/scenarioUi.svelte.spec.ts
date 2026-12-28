@@ -25,16 +25,7 @@ import MapSurfaceHost from './MapSurfaceHost.svelte';
 import ScenarioStatusStrip from '$lib/components/game/ScenarioStatusStrip.svelte';
 import RetailSimulationPage from './+page.svelte';
 
-vi.mock('phaser', () => ({
-	default: {
-		AUTO: 0,
-		Game: class {
-			destroy(): void {}
-		},
-		Scene: class {},
-		Scale: { RESIZE: 0, CENTER_BOTH: 0 }
-	}
-}));
+vi.mock('phaser');
 
 const controllers = vi.hoisted(
 	() => [] as Array<{ controller: GameRouteController; options: GameRouteControllerOptions }>
@@ -568,6 +559,34 @@ it('catalog errors retry live commands and leave summary-owned replacement entri
 			);
 		flushSync();
 		expect(ui.isCatalogOpen).toBe(false);
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('closes terminal results through the page Escape path', async () => {
+	vi.mocked(createScenarioRepository).mockResolvedValue(repository());
+	const view = render(RetailSimulationPage);
+	try {
+		await expect.poll(() => controllers.at(-1)?.controller.state.scenariosReady).toBe(true);
+		const { controller, options } = controllers.at(-1)!;
+		const ui = vi.mocked(createScenarioUi).mock.results.at(-1)!.value;
+		const returnToSandbox = vi.spyOn(controller, 'returnToSandbox');
+		options.onStateChange?.({
+			...controller.state,
+			playMode: 'scenario',
+			activeScenarioRun: null,
+			lastScenarioResult: terminal(officialRun())
+		});
+		flushSync();
+		expect(ui.isResultsOpen).toBe(true);
+
+		const press = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+		window.dispatchEvent(press);
+
+		expect(press.defaultPrevented).toBe(true);
+		expect(returnToSandbox).toHaveBeenCalledOnce();
+		expect(ui.isResultsOpen).toBe(false);
 	} finally {
 		await view.unmount();
 	}
