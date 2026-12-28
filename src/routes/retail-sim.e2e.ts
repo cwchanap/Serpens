@@ -3148,9 +3148,13 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 	// World map fills the short-phone inset instead of keeping its 544px floor.
 	await switchMap(page, 'world');
 	const worldMapBox = await page.locator('.world-map').boundingBox();
-	if (!worldMapBox) throw new Error('World map has no bounding box');
+	const worldListBox = await page.locator('.world-node-list').boundingBox();
+	const smallestTimeBox = await timeControls(page).boundingBox();
+	if (!worldMapBox || !worldListBox || !smallestTimeBox)
+		throw new Error('World map, city list or time controls have no bounding box');
 	expect(worldMapBox.y).toBeCloseTo(smallestStripBottom, 0);
 	expect(worldMapBox.y + worldMapBox.height).toBeLessThanOrEqual(smallestBottomBarBox.y + 1);
+	expect(worldListBox.y + worldListBox.height).toBeLessThanOrEqual(smallestTimeBox.y + 1);
 
 	// Ranked First Profit: with the scenario strip collapsed it ends below the
 	// action row's top edge, so the button — not the strip — owns the click.
