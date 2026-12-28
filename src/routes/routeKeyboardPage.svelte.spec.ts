@@ -1,3 +1,4 @@
+import '$lib/styles/tokens.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -166,6 +167,35 @@ it('resets the industry product filter across map views so Escape closes the tra
 		(document.activeElement as HTMLElement | null)?.blur();
 		await userEvent.keyboard('{Escape}');
 		await vi.waitFor(async () => expect(await buildMenuCount()).toBe(0));
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('resets the build tray scroll when switching maps', async () => {
+	await page.viewport(1280, 720);
+	const view = mountRoute();
+	try {
+		await userEvent.keyboard('b');
+		await expect.element(buildMenu()).toBeVisible();
+		await userEvent.keyboard('2');
+		await expect.element(page.getByRole('heading', { name: /build industry/i })).toBeVisible();
+		const body = await vi.waitFor(() => {
+			const element = document.querySelector<HTMLElement>('.game-tray-body');
+			expect(element).not.toBeNull();
+			expect(element!.scrollHeight).toBeGreaterThan(element!.clientHeight);
+			return element!;
+		});
+		body.scrollTop = body.scrollHeight;
+		expect(body.scrollTop).toBeGreaterThan(0);
+
+		await userEvent.keyboard('1');
+		await expect.element(page.getByRole('heading', { name: /build retail/i })).toBeVisible();
+		expect(body.scrollTop).toBe(0);
+
+		await userEvent.keyboard('2');
+		await expect.element(page.getByRole('heading', { name: /build industry/i })).toBeVisible();
+		expect(body.scrollTop).toBe(0);
 	} finally {
 		await view.unmount();
 	}

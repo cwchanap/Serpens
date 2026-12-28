@@ -246,6 +246,48 @@ it('keeps placement cancel reachable above the rejection drawer on phones', asyn
 	}
 });
 
+it('keeps placement cancel reachable beside the wide drawer above the phone breakpoint', async () => {
+	await page.viewport(768, 1024);
+	const game = seededGame();
+	const view = mountSeededPage(game);
+	try {
+		await expect.element(page.getByTestId('opening-guidance')).toBeVisible();
+
+		await userEvent.keyboard('2');
+		await expect.element(page.getByRole('heading', { name: /industry city/i })).toBeVisible();
+
+		const mainBar = page.getByRole('navigation', { name: /main bar/i });
+		await mainBar.getByRole('button', { name: /^build$/i }).click();
+		await page
+			.getByRole('dialog', { name: /build menu/i })
+			.getByRole('button', { name: /build water pump/i })
+			.click();
+		const placementStatus = page.getByRole('status', { name: /placement status/i });
+		await expect.element(placementStatus).toBeVisible();
+
+		const industryCity = game.industryCities.find((city) => city.id === game.activeIndustryCityId)!;
+		const plainTile = industryCity.tiles.find((tile) => !tile.locked && tile.resource === null)!;
+		flushSync(() => mountedSession().selectIndustryTile(plainTile.id));
+		await expect.element(placementStatus).toHaveTextContent(/requires water source/i);
+		await expect
+			.element(page.getByRole('dialog', { name: /industry tile details/i }))
+			.toBeVisible();
+
+		const cancel = await placementStatus.getByRole('button', { name: /^cancel$/i }).element();
+		const cancelBox = cancel.getBoundingClientRect();
+		const hit = document.elementFromPoint(
+			cancelBox.x + cancelBox.width / 2,
+			cancelBox.y + cancelBox.height / 2
+		);
+		expect(cancel === hit || cancel.contains(hit)).toBe(true);
+
+		await placementStatus.getByRole('button', { name: /^cancel$/i }).click();
+		await expect.element(placementStatus).not.toBeInTheDocument();
+	} finally {
+		await view.unmount();
+	}
+});
+
 it('keeps destination, retail placement and rail placement mutually exclusive', async () => {
 	await page.viewport(1280, 800);
 	const view = mountSeededPage();
