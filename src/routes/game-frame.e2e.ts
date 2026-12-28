@@ -34,6 +34,7 @@ import {
 	activeMapCanvas,
 	controlDock,
 	dayReadout,
+	escapeRegExp,
 	followAlert,
 	menuDialog,
 	menuTrigger,
@@ -141,10 +142,6 @@ async function waitIndustryReady(page: Page): Promise<Locator> {
 	await expect(page.locator('#app-boot')).toHaveCount(0);
 	await waitForCamera(page, canvas);
 	return canvas;
-}
-
-function escapeRegExp(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function barButton(page: Page, label: string): Locator {

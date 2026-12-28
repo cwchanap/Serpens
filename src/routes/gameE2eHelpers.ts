@@ -202,7 +202,7 @@ function alertButton(scope: Locator, matcher: string | RegExp): Locator {
 		: scope.getByRole('button', { name: matcher });
 }
 
-function escapeRegExp(value: string): string {
+export function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
