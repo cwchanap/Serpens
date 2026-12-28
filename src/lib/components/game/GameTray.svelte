@@ -164,9 +164,12 @@
 			width: auto;
 			max-width: none;
 			transform: none;
+			/* Reserve the top 3rem of the inset phone map instead of measuring
+			   only the strip: the tray rises as a bottom sheet while leaving a
+			   usable map peek above it. */
 			max-height: calc(
 				100dvh - var(--frame-edge-top) - var(--frame-edge-bottom) - var(--frame-time-height) -
-					14px - 1rem
+					14px - 3rem
 			);
 			border-radius: 16px 16px 0 0;
 		}

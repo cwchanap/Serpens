@@ -166,8 +166,8 @@ describe('GameTray', () => {
 			expect(rect.right).toBeCloseTo(width, 0);
 			// Phone bottom: edge 90 + time-height 48 + 14 = 152.
 			expect(rect.bottom).toBeCloseTo(height - 152, 0);
-			// The tray never reaches up over the 70px top strip.
-			expect(rect.top).toBeGreaterThanOrEqual(70);
+			// The tray leaves a 48px map peek below the 70px top strip.
+			expect(rect.top).toBeGreaterThanOrEqual(118);
 			await unmount();
 		}
 	});

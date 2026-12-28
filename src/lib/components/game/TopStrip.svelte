@@ -399,9 +399,10 @@
 		font-family: var(--font-ui);
 	}
 
-	/* The open phone map switch drops over the alert column, which shares z-index 30. */
+	/* The open phone map switch stays above open drawers/trays (40) and the
+	   alert list (41), while modals (60) still cover the strip. */
 	.top-strip.switch-open {
-		z-index: 32;
+		z-index: 42;
 	}
 
 	.top-strip > * {
