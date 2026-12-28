@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
 	import { quoteLoanAction, type LoanAction } from '$lib/game/financeMetrics';
 	import type { GameState } from '$lib/game/types';
@@ -23,6 +24,7 @@
 	let { game, i18n, action, busy, onConfirm, onDone, onCancel }: Props = $props();
 
 	const titleId = $props.id();
+	let cancelButton = $state<HTMLButtonElement>();
 	let submitting = $state(false);
 	let commandFailure = $state<string | null>(null);
 
@@ -33,9 +35,11 @@
 		commandFailure ?? (quote.ok ? null : describeFinanceFailure(quote.code, i18n))
 	);
 
+	// The review replaces the pressed button. Focus goes to a real button, because
+	// Space anywhere else pauses the game, and to the one that is safe to press.
 	function reveal(review: HTMLElement): void {
 		review.scrollIntoView({ block: 'nearest' });
-		review.querySelector('h4')?.focus({ preventScroll: true });
+		cancelButton?.focus({ preventScroll: true });
 	}
 
 	async function confirm(): Promise<void> {
@@ -49,15 +53,24 @@
 		} finally {
 			submitting = false;
 		}
+		if (commandFailure === null) return;
+		await tick();
+		cancelButton?.focus();
 	}
 </script>
 
-<div class="review" role="group" aria-labelledby={titleId} {@attach reveal}>
-	<h4 id={titleId} tabindex="-1">
+<div
+	class="review"
+	role="group"
+	aria-labelledby={titleId}
+	aria-describedby={`${titleId}-terms`}
+	{@attach reveal}
+>
+	<h4 id={titleId}>
 		{i18n.t('financePanel.ui.reviewAction', { action: label })}
 	</h4>
 	{#if quote.ok}
-		<dl>
+		<dl id={`${titleId}-terms`}>
 			<div class="amount">
 				<dt>{i18n.t('moneyLedger.loan.amount')}</dt>
 				<dd>{i18n.format.currency(quote.amount)}</dd>
@@ -97,7 +110,13 @@
 	{/if}
 	{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 	<div class="buttons">
-		<button type="button" class="money-button" disabled={submitting} onclick={onCancel}>
+		<button
+			type="button"
+			class="money-button"
+			disabled={submitting}
+			onclick={onCancel}
+			bind:this={cancelButton}
+		>
 			{i18n.t('financePanel.ui.cancelReview')}
 		</button>
 		<button
@@ -125,7 +144,6 @@
 		font-family: var(--font-display);
 		font-size: 1.05rem;
 		font-weight: 400;
-		outline: none;
 	}
 
 	dl {

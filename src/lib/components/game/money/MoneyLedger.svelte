@@ -5,6 +5,7 @@
 	import { buildCashFlowDays } from '$lib/game/reportDetails';
 	import type { GameState } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
+	import { focusDrawer, keepDrawerFocus } from '../drawerFocus.svelte';
 	import CashFlowCard from './CashFlowCard.svelte';
 	import CompanyHealthCard from './CompanyHealthCard.svelte';
 	import LoanCard from './LoanCard.svelte';
@@ -44,15 +45,20 @@
 	const cashFlowDays = $derived(buildCashFlowDays(game.reports, windowDays));
 	const loans = $derived(game.finance.loans.filter(isOutstandingLoan));
 
+	// The clock can close a loan, and a running command disables buttons, while one has focus.
+	keepDrawerFocus(
+		() => ledger,
+		() => [loans, mutationPending]
+	);
+
 	function startReview(action: LoanAction): void {
 		status = '';
 		reviewed = action;
 	}
 
-	// The focused button leaves with the review, so hand focus back to the ledger.
 	function endReview(): void {
 		reviewed = null;
-		ledger?.focus({ preventScroll: true });
+		focusDrawer(ledger);
 	}
 
 	function finishReview(action: LoanAction): void {
@@ -80,7 +86,6 @@
 	class="ledger"
 	data-testid="money-ledger"
 	data-focused-finance-loan={focusedLoanId ?? undefined}
-	tabindex="-1"
 	bind:this={ledger}
 >
 	<p class="status" role="status">{status}</p>
@@ -115,7 +120,6 @@
 	.ledger {
 		display: grid;
 		gap: 0.6rem;
-		outline: none;
 	}
 
 	.status {

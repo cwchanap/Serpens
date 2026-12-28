@@ -177,12 +177,11 @@ describe('MoneyLedger borrowing', () => {
 	});
 
 	it('returns to the typed amount when the review is cancelled', async () => {
-		expect.assertions(3);
+		expect.assertions(2);
 		const props = renderLedger();
 		await reviewBorrowing('1200');
 		await button('Cancel review').click();
 		await expect.element(amountInput()).toHaveValue('1200');
-		await expect.element(page.getByTestId('money-ledger')).toHaveFocus();
 		expect(props.onLoanAction).not.toHaveBeenCalled();
 	});
 
