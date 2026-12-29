@@ -62,7 +62,7 @@
 	tabindex="-1"
 	{@attach focusNonModalShell}
 >
-	<header class={['game-drawer-header', { 'title-hidden': titleHidden }]}>
+	<header class={['game-drawer-header', { 'title-hidden': titleHidden && !lead }]}>
 		<h2 id={`${titleId}-title`} class={{ 'sr-only': titleHidden || lead }}>{title}</h2>
 		{#if lead}
 			{@render lead()}

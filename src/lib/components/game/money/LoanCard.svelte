@@ -30,6 +30,7 @@
 	let expanded = $state(false);
 	let repayAmount = $state('');
 	let repayFailure = $state<string | null>(null);
+	let repayButton = $state<HTMLButtonElement>();
 
 	const coins = $derived(getLoanCoins(loan));
 	const coinsLabel = $derived(i18n.t('moneyLedger.loan.coins', { ...coins }));
@@ -43,7 +44,8 @@
 		expanded = true;
 		void tick().then(() => {
 			card.scrollIntoView({ block: 'nearest' });
-			card.focus({ preventScroll: true });
+			// A real button, because Space on anything else pauses the game.
+			repayButton?.focus({ preventScroll: true });
 		});
 	}
 
@@ -63,10 +65,9 @@
 <MoneyCard title={name} quietTitle>
 	<div
 		id={`finance-loan-${loan.id}`}
-		class="loan"
+		class={['loan', { focused }]}
 		role="group"
 		aria-label={name}
-		tabindex="-1"
 		{@attach revealWhenFocused}
 	>
 		<div class="row">
@@ -104,10 +105,11 @@
 				{/each}
 			</span>
 			<button
+				bind:this={repayButton}
 				type="button"
 				class="money-button"
 				aria-expanded={expanded}
-				aria-controls={`loan-controls-${loan.id}`}
+				aria-controls={review === null ? `loan-controls-${loan.id}` : undefined}
 				disabled={review !== null}
 				onclick={() => (expanded = !expanded)}
 			>
@@ -179,7 +181,8 @@
 		border-radius: 8px;
 	}
 
-	.loan:focus {
+	/* Marks the alert's loan for as long as the player is working in it. */
+	.loan.focused:focus-within {
 		outline: 3px solid var(--action-amber);
 		outline-offset: 4px;
 	}

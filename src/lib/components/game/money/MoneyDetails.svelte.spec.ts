@@ -1550,6 +1550,24 @@ describe('MoneyDetails', () => {
 		await expect.element(pressure.getByText('Inventory loss expense: $12')).toBeVisible();
 	});
 
+	it('draws a dot for a store with only one day of revenue', async () => {
+		expect.assertions(2);
+		renderDetails({
+			i18n: createI18n('en'),
+			stores: [store],
+			summary: {
+				...summary,
+				latest: { ...summary.latest!, storeReports: [replenishedStoreReport()] }
+			}
+		});
+		const chart = page
+			.getByRole('region', { name: 'By store' })
+			.getByRole('img', { name: /^Revenue/ });
+		await expect.element(chart).toBeVisible();
+		// A line needs two points: with one, the browser draws nothing.
+		expect(chart.element().querySelector('circle')).not.toBeNull();
+	});
+
 	it('hides the product pressure section when there is no latest report', async () => {
 		expect.assertions(1);
 		renderDetails({

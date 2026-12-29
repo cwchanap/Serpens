@@ -4938,7 +4938,7 @@ test('finance flow borrows, reconciles a scheduled payment, focuses its alert, a
 	await followAlert(page, expectedWorkingCapitalAlertMessage);
 	await expect(finance).toBeVisible();
 	const focusedLoan = page.locator(`#finance-loan-${workingCapitalLoan.id}`);
-	await expect(focusedLoan).toBeFocused();
+	await expect(focusedLoan.getByRole('button', { name: 'Repay', exact: true })).toBeFocused();
 
 	const beforeRepayment = await readAutoSaveGame(page);
 	const principalBeforeRepayment = beforeRepayment.finance.loans.find(
@@ -5028,8 +5028,21 @@ test('grouped loan alert expands and follows the second loan in the group', asyn
 
 	const finance = panel(page, 'money');
 	await expect(finance).toBeVisible();
-	await expect(page.locator(`#finance-loan-${workingLoan.id}`)).toBeFocused();
-	await expect(page.locator(`#finance-loan-${workingLoan.id}`)).toBeInViewport();
+	const loanCard = page.locator(`#finance-loan-${workingLoan.id}`);
+	const repay = loanCard.getByRole('button', { name: 'Repay', exact: true });
+	await expect(repay).toBeFocused();
+	await expect(loanCard).toBeInViewport();
+
+	// Space works the button and leaves the clock alone.
+	await expect(repay).toHaveAttribute('aria-expanded', 'true');
+	await expect(
+		timeControls(page).getByRole('button', { name: 'Resume', exact: true })
+	).toBeVisible();
+	await page.keyboard.press('Space');
+	await expect(repay).toHaveAttribute('aria-expanded', 'false');
+	await expect(
+		timeControls(page).getByRole('button', { name: 'Resume', exact: true })
+	).toBeVisible();
 });
 
 test('followAlert follows an alert inside an already-open nested +N group', async ({ page }) => {
