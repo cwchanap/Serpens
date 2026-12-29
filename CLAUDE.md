@@ -122,7 +122,7 @@ Each scene is **snapshot-driven**: it never reaches into game state, only render
 
 - **Industry map: angled** (2:1 isometric, one tile = 64×32 map px). `src/lib/phaser/mapProjection.ts` holds the tile maths, and `src/lib/phaser/mapView.ts` holds everything a map needs that is not about industry: camera, pan and zoom, picking, hover and selection outlines, draw order, standing pictures and the jump to a covered site. The scene only says what to draw. Put new shared map code in `mapView.ts`, never in a scene.
 - **Shops map: still flat** (one tile = 32×32 map px), with its own camera and input code in `cityMapScene.ts`. It moves onto `mapView.ts` in SERP-58. Until then a change to shared behavior needs both.
-- **Picking on the angled map**: a visible pixel of a solid picture (building or resource) selects it, anything else selects the ground. The scene marks pictures as see-through, and clicks pass through those: buildings while one is placed, and buildings and resources with Show tracks on.
+- **Picking on the angled map**: a visible pixel of a solid picture (building or resource) selects it, anything else selects the ground. The scene marks pictures as see-through, and clicks pass through those: buildings and resources that the new building doesn't need while one is placed, and all of them with Show tracks on.
 - `IndustryMap.svelte` sets `render.maxTextures: 1`. With more, Phaser 4.1.0 leaves black triangles in the turned ground at some zooms.
 - Node tests of the angled map use `src/lib/phaser/mapSceneMock.ts`.
 

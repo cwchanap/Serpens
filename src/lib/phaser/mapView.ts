@@ -96,6 +96,7 @@ type PanKeys = Record<'W' | 'A' | 'S' | 'D', Phaser.Input.Keyboard.Key>;
 
 export function measurePicture(source: HTMLImageElement): MeasuredPicture | null {
 	const { width, height } = source;
+	if (width === 0 || height === 0) return null;
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
 	canvas.height = height;
@@ -318,8 +319,8 @@ export class MapView {
 			.sort((a, b) => footprintDepth(b.picture.footprint) - footprintDepth(a.picture.footprint));
 		// A shadow would dim the ground behind a see-through picture.
 		this.shadows.clear();
-		for (const { castsShadow, seeThrough, footprint } of pictures) {
-			if (castsShadow && !seeThrough) this.drawShadow(footprint);
+		for (const { picture, image } of this.standing) {
+			if (image && picture.castsShadow && !picture.seeThrough) this.drawShadow(picture.footprint);
 		}
 	}
 
@@ -550,14 +551,14 @@ export class MapView {
 
 	/**
 	 * Brings one of these sites into view if the player can see none of them. Looks once per key,
-	 * on the next frame, when the page around the map has settled. A null key makes it ready for
-	 * the next time.
+	 * on the next frame, when the page around the map has settled. A null key, or another key
+	 * without any site, makes it ready for the next time.
 	 */
 	revealOnce(key: string | null, sites: readonly MapFootprint[]): void {
 		if (key === this.revealKey) return;
-		if (key !== null && sites.length === 0) return;
-		this.revealKey = key;
-		this.pendingReveal = key === null ? null : sites;
+		const hasSites = key !== null && sites.length > 0;
+		this.revealKey = hasSites ? key : null;
+		this.pendingReveal = hasSites ? sites : null;
 	}
 
 	private revealPending(): void {

@@ -461,6 +461,18 @@ describe('placing', () => {
 		]);
 	});
 
+	test('a click goes through a resource picture that the building does not need', () => {
+		const { pictures, tapTile, events } = setup(
+			withTiles(
+				{ 't-4-4': { resource: 'grain-field' } },
+				{ placementPreview: { validTileIds: ['t-3-3'], invalidTileIds: [] } }
+			)
+		);
+		expect(pictures('/resources/')[0]!.last('setAlpha')).toEqual([SEE_THROUGH_ALPHA]);
+		tapTile(3, 3);
+		expect(events).toEqual([{ type: 'tileSelected', tileId: 't-3-3' }]);
+	});
+
 	test('marks the sites of a building that needs a resource', () => {
 		const { preview, footprints, canvas } = setup(
 			makeSnapshot({
