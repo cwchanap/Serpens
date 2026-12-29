@@ -12,8 +12,8 @@ const ACTION_KEYS: Record<string, TranslationKey> = {
 	h: 'shortcutCheatSheet.actions.staff',
 	g: 'shortcutCheatSheet.actions.chains',
 	l: 'shortcutCheatSheet.actions.routes',
-	r: 'shortcutCheatSheet.actions.reports',
-	f: 'shortcutCheatSheet.actions.finance',
+	r: 'shortcutCheatSheet.actions.moneyDetails',
+	f: 'shortcutCheatSheet.actions.money',
 	o: 'shortcutCheatSheet.actions.goals',
 	c: 'shortcutCheatSheet.actions.events',
 	escape: 'shortcutCheatSheet.actions.escape'

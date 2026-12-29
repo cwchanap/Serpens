@@ -370,10 +370,13 @@ export async function followAlert(page: Page, alertName: string | RegExp): Promi
 // ---- Store drawer and product shelf ---------------------------------------
 
 /** The drawer of the selected store; name a store to pin which one. */
-export function storeDrawer(page: Page, storeName: string | RegExp = /^Store #/): Locator {
-	return page
-		.getByRole('dialog', { name: storeName })
-		.filter({ has: page.getByTestId('store-drawer') });
+export function storeDrawer(page: Page, storeName?: string | RegExp): Locator {
+	// Without a name, match structurally: the default name is localized.
+	const dialog =
+		storeName === undefined
+			? page.getByRole('dialog')
+			: page.getByRole('dialog', { name: storeName });
+	return dialog.filter({ has: page.getByTestId('store-drawer') });
 }
 
 /** Opens a store through its row in the stores list, on any map. */
