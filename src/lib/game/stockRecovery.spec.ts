@@ -112,6 +112,7 @@ describe('buildStoreStockRecoveryViews', () => {
 			'lastReceipt',
 			'nextCheckDay',
 			'salesDaysUntilRefill',
+			'shortOfDemand',
 			'supplyContext',
 			'supplyMode'
 		]);
@@ -735,6 +736,14 @@ describe('stock that spoils before the refill', () => {
 
 	test('warns days ahead although the units would cover the demand', () => {
 		expect(riskOf(produceGame([{ receivedDay: 1, quantity: 60 }]))).toBe(true);
+	});
+
+	test('tells a spoilage warning apart from a sales shortage', () => {
+		const spoiling = viewFor(produceGame([{ receivedDay: 1, quantity: 60 }]), 'produce');
+		const short = viewFor(produceGame([{ receivedDay: 7, quantity: 5 }]), 'produce');
+
+		expect(spoiling).toMatchObject({ atRisk: true, shortOfDemand: false });
+		expect(short).toMatchObject({ atRisk: true, shortOfDemand: true });
 	});
 
 	test('warns without sales reports, because the spoil day is certain', () => {
