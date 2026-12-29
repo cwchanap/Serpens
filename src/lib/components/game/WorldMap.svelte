@@ -400,8 +400,15 @@
 			--world-list-bottom-reserve: calc(
 				var(--frame-float-bottom) + var(--og-card-h, 0px) + var(--frame-gap)
 			);
-			/* The reserve is only a preference in short windows: the top stays below
-			   the challenge strip and the scrollable list shrinks instead. */
+			/* The reserve is only a preference in short windows: lift toward the
+			   frame top when that preserves it, never above the challenge strip. */
+			top: max(
+				calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)),
+				min(
+					var(--world-list-top),
+					calc(100% - var(--world-list-bottom-reserve) - var(--world-list-reserve))
+				)
+			);
 			bottom: var(--world-list-bottom-reserve);
 		}
 	}
