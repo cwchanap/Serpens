@@ -229,9 +229,13 @@
 	}
 
 	async function applyLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
+		const askedFor = ui.focusedFinanceLoanId;
 		const result = await runLoanAction(action);
 		// The alert's loan has had its turn; stay with the action the player just finished.
-		if (isGameRouteCommitted(result)) ui.clearFinanceFocus();
+		// A loan that another alert asked for during the save keeps its turn.
+		if (isGameRouteCommitted(result) && ui.focusedFinanceLoanId === askedFor) {
+			ui.clearFinanceFocus();
+		}
 		return result;
 	}
 
