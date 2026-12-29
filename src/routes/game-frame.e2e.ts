@@ -1788,6 +1788,8 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 			{ width: 1024, height: 640 },
 			{ width: 1024, height: 400 },
 			{ width: 844, height: 390 },
+			{ width: 740, height: 360 },
+			{ width: 740, height: 320 },
 			{ width: 390, height: 844 },
 			{ width: 320, height: 568 }
 		]) {
@@ -1813,6 +1815,27 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 						{ timeout: 60_000 }
 					)
 					.toBe(true);
+
+				if (label === 'Supply') {
+					const body = tray.locator('.game-tray-body');
+					const control = body.getByRole('button', {
+						name: 'City inventory flow',
+						exact: true
+					});
+					await control.scrollIntoViewIfNeeded();
+					const [bodyBox, controlBox] = await Promise.all([
+						body.boundingBox(),
+						control.boundingBox()
+					]);
+					if (!bodyBox || !controlBox) throw new Error('Missing Supply body or control bounds');
+					expect(controlBox.y).toBeGreaterThanOrEqual(bodyBox.y - 1);
+					expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(
+						bodyBox.y + bodyBox.height + 1
+					);
+					expect(await ownsHitPoint(control)).toBe(true);
+					await control.click();
+					await expect(control).toHaveAttribute('aria-pressed', 'true');
+				}
 
 				const pausedBefore = await page.locator('main.app').getAttribute('data-simulation-paused');
 				const toggle = timeControls(page).getByRole('button', {
