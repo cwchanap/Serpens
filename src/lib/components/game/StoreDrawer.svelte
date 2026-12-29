@@ -30,7 +30,7 @@
 	import HudIcon from './HudIcon.svelte';
 	import RuleButtons from './RuleButtons.svelte';
 	import type { SetRule } from './ruleButtons';
-	import StaffFace from './StaffFace.svelte';
+	import StaffFace, { LOW_MORALE } from './StaffFace.svelte';
 
 	interface Props {
 		i18n: I18nBundle;
@@ -343,7 +343,7 @@
 				<StaffFace
 					personId={person.id}
 					crown={person.role === 'manager'}
-					badge={person.morale < 40 ? 'alert' : 'smile'}
+					badge={person.morale < LOW_MORALE ? 'alert' : 'smile'}
 					size="46px"
 				/>
 			</span>

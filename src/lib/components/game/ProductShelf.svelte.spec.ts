@@ -224,6 +224,39 @@ describe('ProductShelf', () => {
 		expect(props.onUpdate).toHaveBeenCalledTimes(1);
 	});
 
+	it('accepts the stored levels in its number fields', async () => {
+		expect.assertions(3);
+		renderShelf(gameWith(shelfProduct(WATER, 10, { reorderThreshold: 12.5 })));
+		const input = (name: string) => field(name).element() as HTMLInputElement;
+
+		expect(input('Reorder threshold for Bottled Water').validity.valid).toBe(true);
+		expect(input('Target stock for Bottled Water').validity.valid).toBe(true);
+		// The same floor as the minus button.
+		expect(input('Target stock for Bottled Water').min).toBe('13');
+	});
+
+	it.each([
+		['an overstocked shelf', { reorderThreshold: 5, targetStock: 10 }],
+		['a zero target', { reorderThreshold: 0, targetStock: 0 }]
+	])('keeps the level labels apart and on the bar with %s', async (_, levels) => {
+		expect.assertions(2);
+		renderShelf(gameWith(shelfProduct(WATER, 100, levels)));
+		const box = (id: string) => page.getByTestId(id).element().getBoundingClientRect();
+		const bar = page.getByTestId('effective-reorder').element().parentElement!;
+
+		expect(box('effective-reorder').right).toBeLessThan(box('effective-target').left);
+		expect(box('effective-reorder').left).toBeGreaterThanOrEqual(bar.getBoundingClientRect().left);
+	});
+
+	it('shows the demand of a slow product instead of zero', async () => {
+		expect.assertions(1);
+		renderShelf(
+			gameWith(shelfProduct(), { day: 10, reports: salesHistory(WATER, [0, 0, 1, 0, 0, 1, 0]) })
+		);
+
+		await expect.element(page.getByText('0.3 / day')).toBeVisible();
+	});
+
 	it('ignores an empty number and shows the stored one again', async () => {
 		expect.assertions(2);
 		const product = shelfProduct();

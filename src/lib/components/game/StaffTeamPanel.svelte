@@ -16,7 +16,7 @@
 	import { focusDrawer, keepDrawerFocus } from './drawerFocus.svelte';
 	import HudIcon from './HudIcon.svelte';
 	import RatingBar from './RatingBar.svelte';
-	import StaffFace from './StaffFace.svelte';
+	import StaffFace, { LOW_MORALE } from './StaffFace.svelte';
 	import StaffMemberCard from './StaffMemberCard.svelte';
 
 	interface Props {
@@ -56,9 +56,6 @@
 		canPromote = true,
 		disabledReason = null
 	}: Props = $props();
-
-	/** Morale under this shows a warning on the face instead of a smile. */
-	const LOW_MORALE = 50;
 
 	type TeamView =
 		| { kind: 'member'; staffId: string }

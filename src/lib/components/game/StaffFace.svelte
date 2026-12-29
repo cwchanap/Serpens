@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Morale under this shows a warning on the face instead of a smile. */
+	export const LOW_MORALE = 50;
+</script>
+
 <script lang="ts">
 	import type { UiIconName } from '$lib/assets/gameArt';
 	import HudIcon from './HudIcon.svelte';

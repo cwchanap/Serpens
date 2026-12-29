@@ -96,9 +96,9 @@
 	const outlook = $derived(buildStockOutlook(product, recovery, game.day));
 
 	const meterMax = $derived(Math.max(1, levels.targetStock, outlook.stock));
-	const targetLabelAt = $derived(Math.min((levels.targetStock / meterMax) * 100, 90));
 	const reorderAt = $derived((levels.reorderThreshold / meterMax) * 100);
-	// Keeps the two pin labels apart when the levels are close together.
+	// The labels stay on the bar and apart, also where the pins are close together.
+	const targetLabelAt = $derived(Math.max(29, Math.min((levels.targetStock / meterMax) * 100, 90)));
 	const reorderLabelAt = $derived(Math.max(9, Math.min(reorderAt, targetLabelAt - 20)));
 
 	const supplyCityId = $derived(recovery.supplyContext.resolvedSupplyCityId);
@@ -112,6 +112,13 @@
 			] ?? 0
 		);
 	});
+
+	/** One decimal for slow products, which would round to zero a day. */
+	function formatDemand(units: number): string {
+		return units < 10
+			? i18n.format.decimal(Math.round(units * 10) / 10)
+			: i18n.format.integer(units);
+	}
 
 	function dayLabel(day: StockOutlookDay): string {
 		const params = { day: i18n.format.integer(day.day) };
@@ -305,8 +312,8 @@ and the next Space would pause the game. -->
 			{#if field === 'sellingPrice'}<span aria-hidden="true">$</span>{/if}
 			<input
 				type="number"
-				min={FIELD_MIN[field]}
-				step="1"
+				min={minimum(field)}
+				step={field === 'reorderThreshold' ? 'any' : 1}
 				value={product[field]}
 				style:width={`${String(product[field]).length + 0.6}ch`}
 				disabled={!canEdit(field)}
@@ -434,11 +441,11 @@ and the next Space would pause the game. -->
 				{#if outlook.dailyDemand !== null}
 					<span
 						title={i18n.t('productShelf.demandLabel', {
-							units: i18n.format.integer(outlook.dailyDemand)
+							units: formatDemand(outlook.dailyDemand)
 						})}
 					>
 						<HudIcon name="people" />{i18n.t('productShelf.demand', {
-							units: i18n.format.integer(outlook.dailyDemand)
+							units: formatDemand(outlook.dailyDemand)
 						})}
 					</span>
 				{:else}

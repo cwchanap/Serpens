@@ -158,6 +158,18 @@ describe('StoreDrawer', () => {
 		expect(props.onManageStaff).toHaveBeenCalledTimes(1);
 	});
 
+	it('warns about low morale at the same level as the Staff drawer', async () => {
+		expect.assertions(1);
+		const staff = [49, 50].map((morale) => ({ ...person(`m${morale}`, 'general'), morale }));
+		renderDrawer(gameWith([makeStore()], { staff }));
+
+		const badges = Array.from(document.querySelectorAll('[data-face-badge]'));
+		expect(badges.map((badge) => badge.getAttribute('data-face-badge'))).toEqual([
+			'alert',
+			'smile'
+		]);
+	});
+
 	it("sets the store's own rules", async () => {
 		expect.assertions(1);
 		const { props } = renderDrawer(gameWith([makeStore()]));

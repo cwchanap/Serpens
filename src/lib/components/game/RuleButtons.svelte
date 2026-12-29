@@ -206,11 +206,11 @@
 		color: var(--frame-cream);
 	}
 
-	/* The mark stays small; its tap area does not. */
+	/* The mark stays small; its tap area does not. It ends at the next rule. */
 	.restore::after {
 		content: '';
 		position: absolute;
-		inset: -9px -7px -3px -9px;
+		inset: -9px -4px -3px -9px;
 	}
 
 	.restore svg {
