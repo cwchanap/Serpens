@@ -90,6 +90,13 @@ export function localizeCompetitorProfile(
 	return i18n.labels.archetype(competitor.archetypeId).name;
 }
 
+/** Days of stock left on a shelf, as on the product cards. */
+export function formatStockDays(daysLeft: number, i18n: I18nBundle): string {
+	return i18n.t(daysLeft === 1 ? 'storeDrawer.daysLeft.one' : 'storeDrawer.daysLeft.other', {
+		count: daysLeft > 99 ? '99+' : i18n.format.integer(daysLeft)
+	});
+}
+
 export function formatStoreLocation(location: StoreLocation, i18n: I18nBundle): string {
 	return i18n.t('store.location', {
 		neighborhood: i18n.labels.neighborhood(location.neighborhoodId),

@@ -22,6 +22,7 @@
 	import type { DailyStoreReport, GameState, ProductId, Store } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import {
+		formatStockDays,
 		formatStoreLocation,
 		localizeReportWarning,
 		localizeStockStatus,
@@ -91,12 +92,7 @@
 				status,
 				fill: Math.min(100, (outlook.stock / Math.max(1, view.effectiveLevels.targetStock)) * 100),
 				stock: outlook.stock,
-				days:
-					outlook.daysLeft === null
-						? '—'
-						: i18n.t(`storeDrawer.daysLeft.${outlook.daysLeft === 1 ? 'one' : 'other'}`, {
-								count: outlook.daysLeft > 99 ? '99+' : outlook.daysLeft
-							})
+				days: outlook.daysLeft === null ? '—' : formatStockDays(outlook.daysLeft, i18n)
 			};
 		})
 	);
@@ -447,6 +443,12 @@
 						<dt>{i18n.t('storeDrawer.imports')}</dt>
 						<dd>{i18n.format.currency(latestReport.importSpend)}</dd>
 					</div>
+					{#if latestReport.inventoryLossExpense > 0}
+						<div>
+							<dt>{i18n.t('storeDrawer.inventoryLoss')}</dt>
+							<dd>{i18n.format.currency(latestReport.inventoryLossExpense)}</dd>
+						</div>
+					{/if}
 					<div>
 						<dt>{i18n.t('storeDrawer.storeResult.label')}</dt>
 						<dd data-testid="store-operating-result">

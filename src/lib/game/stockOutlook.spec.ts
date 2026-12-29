@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { simulateDay } from './simulateDay';
+import { createNewGame } from './state';
 import { buildStockOutlook, getStockStep } from './stockOutlook';
-import type { StockRecoveryView } from './stockRecovery';
+import { buildStoreStockRecoveryViews, type StockRecoveryView } from './stockRecovery';
+import type { GameState, ProductId, StoreProduct } from './types';
 
 function view(overrides: Partial<StockRecoveryView> = {}): StockRecoveryView {
 	return {
@@ -21,9 +24,24 @@ function view(overrides: Partial<StockRecoveryView> = {}): StockRecoveryView {
 	};
 }
 
-const shelf = (quantity: number) => ({
-	lots: quantity > 0 ? [{ receivedDay: 1, quantity }] : []
-});
+const shelf = (quantity: number, productId: ProductId = 'bottled-water', receivedDay = 1) =>
+	({
+		productId,
+		lots: quantity > 0 ? [{ receivedDay, quantity }] : []
+	}) as StoreProduct;
+
+/** The outlook of a product in the first store of a running game. */
+function outlookIn(game: GameState, productId: ProductId) {
+	const store = game.stores[0]!;
+	return buildStockOutlook(
+		store.products.find((product) => product.productId === productId)!,
+		buildStoreStockRecoveryViews(game, store.id).get(productId)!,
+		game.day
+	);
+}
+
+const states = (outlook: ReturnType<typeof buildStockOutlook>) =>
+	outlook.days.map((day) => day.state);
 
 describe('buildStockOutlook', () => {
 	it('counts the whole days of sales on the shelf', () => {
@@ -80,6 +98,122 @@ describe('buildStockOutlook', () => {
 			daysLeft: null
 		});
 		expect(buildStockOutlook(shelf(0), view({ cycleCap: null }), 3).daysLeft).toBe(0);
+	});
+});
+
+describe('buildStockOutlook without sales reports', () => {
+	const unknown = (overrides: Partial<StockRecoveryView> = {}) =>
+		view({ cycleCap: null, ...overrides });
+
+	it('knows only what is on the shelf today', () => {
+		const outlook = buildStockOutlook(shelf(25), unknown(), 3);
+
+		expect(states(outlook)).toEqual([
+			'stocked',
+			'unknown',
+			'unknown',
+			'unknown',
+			'unknown',
+			'unknown',
+			'unknown'
+		]);
+		expect(outlook.days.some((day) => day.delivery)).toBe(false);
+	});
+
+	it('still expects the refill that the current stock already asks for', () => {
+		const low = buildStockOutlook(shelf(5), unknown(), 5);
+		expect(states(low)).toEqual([
+			'stocked',
+			'unknown',
+			'unknown',
+			'stocked',
+			'unknown',
+			'unknown',
+			'unknown'
+		]);
+		expect(low.days.filter((day) => day.delivery).map((day) => day.day)).toEqual([7]);
+
+		const none = buildStockOutlook(shelf(0), unknown(), 5);
+		expect(states(none).slice(0, 4)).toEqual(['empty', 'empty', 'empty', 'stocked']);
+	});
+
+	it('promises nothing for a new store', () => {
+		const outlook = outlookIn(createNewGame('convenience', 292_507), 'bottled-water');
+
+		expect(new Set(states(outlook).slice(1))).toEqual(new Set(['unknown']));
+	});
+});
+
+describe('buildStockOutlook for perishable stock', () => {
+	it('empties the shelf when the last lot spoils before sales', () => {
+		// Received on day 1 with a shelf life of ten days: gone on day 11.
+		const outlook = buildStockOutlook(
+			shelf(700, 'produce'),
+			view({
+				cycleCap: 7,
+				nextCheckDay: 14,
+				effectiveLevels: { reorderThreshold: 30, targetStock: 60 }
+			}),
+			9
+		);
+
+		expect(outlook.daysLeft).toBe(2);
+		expect(states(outlook)).toEqual([
+			'stocked',
+			'stocked',
+			'empty',
+			'empty',
+			'empty',
+			'empty',
+			'stocked'
+		]);
+		expect(outlook.days.filter((day) => day.spoiled).map((day) => day.day)).toEqual([11]);
+		expect(outlook.days.filter((day) => day.delivery).map((day) => day.day)).toEqual([14]);
+	});
+
+	it('keeps younger lots and sells the oldest first', () => {
+		const product = {
+			productId: 'produce',
+			lots: [
+				{ receivedDay: 1, quantity: 100 },
+				{ receivedDay: 7, quantity: 30 }
+			]
+		} as StoreProduct;
+
+		const outlook = buildStockOutlook(product, view({ cycleCap: 70, nextCheckDay: 14 }), 10);
+		expect(states(outlook).slice(0, 4)).toEqual(['stocked', 'stocked', 'stocked', 'last']);
+		expect(outlook.days.some((day) => day.spoiled)).toBe(false);
+	});
+
+	it('agrees with the simulation on the day the stock spoils', () => {
+		let game = createNewGame('grocery', 292_507);
+		const [store, ...others] = game.stores;
+		game = {
+			...game,
+			stores: [
+				{
+					...store!,
+					products: store!.products.map((product) =>
+						product.productId === 'produce'
+							? { ...product, sellingPrice: 14, reorderThreshold: 30 }
+							: product
+					)
+				},
+				...others
+			]
+		};
+		while (game.day < 11) game = simulateDay(game);
+
+		const outlook = outlookIn(game, 'produce');
+		const sold = simulateDay(game)
+			.reports.at(-1)!
+			.storeReports[0]!.productReports.find((report) => report.productId === 'produce')!;
+
+		expect(outlook.stock).toBeGreaterThan(0);
+		expect(sold.unitsSold).toBe(0);
+		expect(outlook.daysLeft).toBe(0);
+		expect(states(outlook).slice(0, 4)).toEqual(['empty', 'empty', 'empty', 'empty']);
+		expect(outlook.days[0]!.spoiled).toBe(true);
 	});
 });
 

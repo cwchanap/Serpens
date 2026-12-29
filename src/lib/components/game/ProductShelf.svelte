@@ -6,6 +6,7 @@
 	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import { getSupportedBrands, resolveBrandEconomics } from '$lib/game/brands';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
+	import { resolveEffectivePolicy } from '$lib/game/policyInheritance';
 	import { getProductDefinition, getProductFreshnessPercent } from '$lib/game/products';
 	import { getStoreProductStatus, type StoreProductStatus } from '$lib/game/stock';
 	import { buildStockOutlook, getStockStep, type StockOutlookDay } from '$lib/game/stockOutlook';
@@ -23,8 +24,9 @@
 		StoreProduct,
 		StoreProductPatch
 	} from '$lib/game/types';
+	import { getUnitMargin } from '$lib/game/unitMargin';
 	import type { I18nBundle } from '$lib/i18n';
-	import { localizeStockStatus, tScoped } from '$lib/i18n/gameCopy';
+	import { formatStockDays, localizeStockStatus, tScoped } from '$lib/i18n/gameCopy';
 	import { focusNonModalShell } from './gameShell';
 	import HudIcon from './HudIcon.svelte';
 
@@ -76,6 +78,14 @@
 	const productName = $derived(i18n.labels.productCategory(productId));
 	const definition = $derived(getProductDefinition(productId));
 	const unitCost = $derived(resolveBrandEconomics(definition, product.brandId).unitCost);
+	const unitMargin = $derived(
+		getUnitMargin(
+			store,
+			product,
+			resolveEffectivePolicy(game, { kind: 'store', storeId: store.id }).values.pricing,
+			game.day
+		)
+	);
 	const report = $derived(
 		latestReport?.productReports.find((candidate) => candidate.productId === productId) ?? null
 	);
@@ -101,7 +111,9 @@
 	const targetLabelAt = $derived(Math.max(29, Math.min((levels.targetStock / meterMax) * 100, 90)));
 	const reorderLabelAt = $derived(Math.max(9, Math.min(reorderAt, targetLabelAt - 20)));
 
-	const supplyCityId = $derived(recovery.supplyContext.resolvedSupplyCityId);
+	// Goods that no factory makes are imported whatever supply city is set.
+	const importOnly = $derived(definition.productionMaterialId === null);
+	const supplyCityId = $derived(importOnly ? null : recovery.supplyContext.resolvedSupplyCityId);
 	const supplyCityName = $derived(supplyCityId ? i18n.labels.worldCity(supplyCityId).name : '');
 	const warehouseUnits = $derived.by(() => {
 		const materialId = definition.productionMaterialId;
@@ -120,14 +132,16 @@
 			: i18n.format.integer(units);
 	}
 
+	const DAY_LABEL = {
+		stocked: 'productShelf.dayStocked',
+		last: 'productShelf.dayLast',
+		empty: 'productShelf.dayEmpty',
+		unknown: 'productShelf.dayUnknown'
+	} as const;
+
 	function dayLabel(day: StockOutlookDay): string {
 		const params = { day: i18n.format.integer(day.day) };
-		const shelf =
-			day.state === 'stocked'
-				? i18n.t('productShelf.dayStocked', params)
-				: day.state === 'last'
-					? i18n.t('productShelf.dayLast', params)
-					: i18n.t('productShelf.dayEmpty', params);
+		const shelf = i18n.t(day.spoiled ? 'productShelf.daySpoiled' : DAY_LABEL[day.state], params);
 		return day.delivery ? `${shelf}. ${i18n.t('productShelf.dayDelivery', params)}` : shelf;
 	}
 
@@ -190,6 +204,7 @@
 	});
 
 	const supplyText = $derived.by(() => {
+		if (importOnly) return i18n.t('productShelf.recovery.supplyImportOnly');
 		if (recovery.supplyMode === 'unassigned-import-fallback') {
 			return i18n.t('productShelf.recovery.supplyUnassigned');
 		}
@@ -365,12 +380,13 @@ and the next Space would pause the game. -->
 						1
 					)}
 					<span
-						class={['margin', { loss: product.sellingPrice < unitCost }]}
+						class={['margin', { loss: unitMargin < 0 }]}
+						data-testid="unit-margin"
 						title={i18n.t('productShelf.margin', {
-							amount: i18n.format.signedCurrency(product.sellingPrice - unitCost)
+							amount: i18n.format.signedCurrency(unitMargin)
 						})}
 					>
-						<HudIcon name="coin" />{i18n.format.signedCurrency(product.sellingPrice - unitCost)}
+						<HudIcon name="coin" />{i18n.format.signedCurrency(unitMargin)}
 					</span>
 				</div>
 			</div>
@@ -393,6 +409,8 @@ and the next Space would pause the game. -->
 						<HudIcon name="truck" />
 					{:else if day.state === 'empty'}
 						<HudIcon name="alert" />
+					{:else if day.state === 'unknown'}
+						<b aria-hidden="true">?</b>
 					{:else}
 						<img src={asset(getProductArt(productId).path)} alt="" width="32" height="32" />
 					{/if}
@@ -438,6 +456,11 @@ and the next Space would pause the game. -->
 						target: i18n.format.integer(levels.targetStock)
 					})}>{i18n.format.integer(outlook.stock)}</strong
 				>
+				{#if outlook.daysLeft !== null}
+					<span data-testid="days-left">
+						<HudIcon name="clock" />{formatStockDays(outlook.daysLeft, i18n)}
+					</span>
+				{/if}
 				{#if outlook.dailyDemand !== null}
 					<span
 						title={i18n.t('productShelf.demandLabel', {
@@ -498,7 +521,7 @@ and the next Space would pause the game. -->
 								units: i18n.format.integer(warehouseUnits),
 								cityName: supplyCityName
 							})
-						: i18n.t('productShelf.noWarehouse')
+						: i18n.t(importOnly ? 'productShelf.importOnly' : 'productShelf.noWarehouse')
 				}`}
 				title={i18n.t('productShelf.actions.manageSupplySource')}
 				onclick={() => onManageSupplySource(store.cityId)}
@@ -731,8 +754,9 @@ and the next Space would pause the game. -->
 
 	.price-row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 12px;
+		gap: 4px 12px;
 	}
 
 	.margin {
@@ -833,6 +857,11 @@ and the next Space would pause the game. -->
 		background: #efdcb0;
 		color: var(--frame-ink-2);
 		font: 700 13px/1 var(--font-ui);
+	}
+
+	.week b {
+		height: 30px;
+		font: 700 24px/30px var(--font-ui);
 	}
 
 	.week li.last {
