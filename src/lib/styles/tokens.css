@@ -49,7 +49,9 @@
 	--frame-brass-light: #f3cf7a;
 	--frame-cream: #fff6df;
 	--frame-cream-2: #f6e4bd;
+	--frame-cream-3: #e8cf9a;
 	--frame-ink: #3a2413;
+	--frame-ink-2: #6b4e33;
 	--frame-outline: #23140a;
 	--frame-plate-bg: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
 	--frame-plate-shadow:
