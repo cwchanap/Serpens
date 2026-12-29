@@ -1636,9 +1636,15 @@ test('challenge objectives stay readable in short windows with guidance showing'
 
 		const worldList = page.locator('.world-node-list');
 		const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
-		await expectWorldListBelowStrip(strip, worldList);
-		await scrollWorldCardCenterIntoList(harborCity);
-		expect(await ownsHitPoint(harborCity)).toBe(true);
+		for (const viewport of [
+			{ width: 1280, height: 540 },
+			{ width: 683, height: 568 }
+		]) {
+			await page.setViewportSize(viewport);
+			await expectWorldListBelowStrip(strip, worldList);
+			await scrollWorldCardCenterIntoList(harborCity);
+			expect(await ownsHitPoint(harborCity), `${viewport.width}x${viewport.height}`).toBe(true);
+		}
 		await harborCity.click();
 		await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'retail');
 	} finally {
