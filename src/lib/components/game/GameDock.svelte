@@ -139,7 +139,7 @@
 			max-width: calc(100vw - 2 * var(--frame-edge-right));
 			max-height: min(
 				56dvh,
-				calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - 2 * var(--frame-gap))
+				calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--frame-gap))
 			);
 		}
 		.tray.wide {
@@ -290,9 +290,9 @@
 		}
 	}
 
-	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+	/* Taller than the frame's 480px limit: the full-size frame leaves the tray less room. */
+	@media (min-width: 601px) and (max-height: 560px) {
 		.tray {
-			bottom: var(--frame-float-bottom);
 			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 			gap: 0.25rem;
 			padding: 0.25rem 0.75rem;
