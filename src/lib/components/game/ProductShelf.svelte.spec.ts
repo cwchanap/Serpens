@@ -314,6 +314,73 @@ describe('ProductShelf', () => {
 		expect(props.onPlanSupply).toHaveBeenCalledWith(WATER);
 	});
 
+	it('shows imports for a product that no warehouse can supply', async () => {
+		expect.assertions(5);
+		const boutique = createNewGame('boutique', 292_507);
+		const { props } = renderShelf(
+			gameWith(shelfProduct('apparel', 0), {
+				stores: [{ ...boutique.stores[0]!, products: [shelfProduct('apparel', 0)] }]
+			})
+		);
+
+		const source = page.getByRole('button', { name: 'Manage supply source' });
+		await expect.element(source).toHaveAccessibleName(/Always imported/);
+		await expect.element(source).toHaveTextContent('—');
+		await expect.element(source).not.toHaveClass('on');
+		await expect
+			.element(page.getByTestId('product-shelf'))
+			.toHaveTextContent('No warehouse can supply this product');
+		await source.click();
+		expect(props.onManageSupplySource).toHaveBeenCalledWith('harbor-city');
+	});
+
+	it.each([
+		['discount', '-$2', true],
+		['standard', '+$2', false]
+	] as const)('shows what a unit earns under the %s rule', async (pricing, amount, loss) => {
+		expect.assertions(2);
+		const base = createNewGame('electronics', 292_507);
+		const games = base.stores[0]!.products.find((product) => product.productId === 'games')!;
+		renderShelf(gameWith({ ...games, sellingPrice: 34 }, { policy: { ...base.policy, pricing } }));
+
+		const margin = page.getByTestId('unit-margin');
+		await expect.element(margin).toHaveTextContent(amount);
+		expect(margin.element().classList.contains('loss')).toBe(loss);
+	});
+
+	it('shows the days left beside the stock', async () => {
+		expect.assertions(2);
+		const reports = salesHistory(WATER, [10, 10]);
+		const { rerender } = renderShelf(gameWith(shelfProduct(WATER, 35), { day: 3, reports }));
+		await expect.element(page.getByTestId('days-left')).toHaveTextContent('3 days');
+
+		await rerender(shelfProps(gameWith(shelfProduct(WATER, 35))));
+		await expect.element(page.getByTestId('days-left')).not.toBeInTheDocument();
+	});
+
+	it('does not claim future stock before the first sales', async () => {
+		expect.assertions(1);
+		renderShelf(gameWith(shelfProduct()));
+
+		await expect
+			.element(page.getByRole('listitem', { name: 'Day 2: not known yet' }))
+			.toHaveTextContent('?');
+	});
+
+	it('says that stock spoils before it can be sold', async () => {
+		expect.assertions(1);
+		renderShelf(
+			gameWith(shelfProduct('produce', 72), {
+				day: 11,
+				reports: salesHistory('produce', [5, 5])
+			})
+		);
+
+		await expect
+			.element(page.getByRole('listitem', { name: 'Day 11: stock spoils before sales' }))
+			.toBeVisible();
+	});
+
 	it('disables supply planning where the planner cannot help', async () => {
 		expect.assertions(2);
 		renderShelf(gameWith(shelfProduct()), { canPlanSupply: false });

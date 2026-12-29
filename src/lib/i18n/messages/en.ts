@@ -644,11 +644,13 @@ export const en = {
 		back: 'Back',
 		lower: 'Lower: {label}',
 		raise: 'Raise: {label}',
-		margin: 'Margin per unit: {amount}',
+		margin: 'Margin per unit, after rules and markdowns: {amount}',
 		week: 'Next seven days',
 		dayStocked: 'Day {day}: in stock',
 		dayLast: 'Day {day}: last units',
 		dayEmpty: 'Day {day}: empty shelf',
+		dayUnknown: 'Day {day}: not known yet',
+		daySpoiled: 'Day {day}: stock spoils before sales',
 		dayDelivery: 'Day {day}: delivery after sales',
 		stock: '{stock} in stock, fills up to {target}',
 		reorderPin: 'Reorder below {units}',
@@ -658,6 +660,7 @@ export const en = {
 		demandUnknown: 'No sales yet',
 		warehouse: '{units} in the {cityName} warehouse',
 		noWarehouse: 'No supply city',
+		importOnly: 'Always imported',
 		importEach: '{price} each',
 		importLabel: 'Import for {price} each',
 		details: 'Details',
@@ -696,6 +699,7 @@ export const en = {
 		recovery: {
 			supplyAssigned:
 				'Supply city: {cityName}. Imports cover shortages when its warehouse runs low.',
+			supplyImportOnly: 'No warehouse can supply this product, so it is always imported.',
 			supplyUnassigned: 'No supply city is assigned for this store; imports cover shortages.',
 			supplyUnavailable: 'Assigned supply city {cityName} is unavailable; imports cover shortages.',
 			nextCheck:
@@ -761,6 +765,7 @@ export const en = {
 		dayOpen: 'Day {day}',
 		grossMargin: 'Gross margin',
 		imports: 'External imports',
+		inventoryLoss: 'Inventory loss expense',
 		warnings: '{storeName} warnings',
 		noWarnings: 'No current warnings.',
 		upgradeCard: {

@@ -640,11 +640,13 @@ export const ja = {
 		back: '戻る',
 		lower: '下げる: {label}',
 		raise: '上げる: {label}',
-		margin: '1単位あたりの粗利: {amount}',
+		margin: '1単位あたりの粗利（ルールと値下げを反映）: {amount}',
 		week: '今後7日間',
 		dayStocked: '{day}日目: 在庫あり',
 		dayLast: '{day}日目: 残りわずか',
 		dayEmpty: '{day}日目: 棚が空',
+		dayUnknown: '{day}日目: まだ不明',
+		daySpoiled: '{day}日目: 販売前に在庫が期限切れ',
 		dayDelivery: '{day}日目: 販売後に入荷',
 		stock: '在庫 {stock}、{target} まで補充',
 		reorderPin: '{units} 未満で再発注',
@@ -654,6 +656,7 @@ export const ja = {
 		demandUnknown: '販売実績なし',
 		warehouse: '{cityName}の倉庫に {units}',
 		noWarehouse: '仕入都市なし',
+		importOnly: '常に輸入',
 		importEach: '1個 {price}',
 		importLabel: '1個 {price} で輸入',
 		details: '詳細',
@@ -691,6 +694,7 @@ export const ja = {
 		},
 		recovery: {
 			supplyAssigned: '仕入都市:{cityName}。都市倉庫が少なくなった場合は輸入で不足を補います。',
+			supplyImportOnly: 'この商品は倉庫から供給できないため、常に輸入します。',
 			supplyUnassigned: 'この店舗に仕入都市が未設定のため、輸入で不足を補います。',
 			supplyUnavailable:
 				'設定済みの仕入都市 {cityName} が現在利用できないため、輸入で不足を補います。',
@@ -756,6 +760,7 @@ export const ja = {
 		dayOpen: '{day}日目',
 		grossMargin: '粗利',
 		imports: '外部輸入',
+		inventoryLoss: '在庫損失費用',
 		warnings: '{storeName}の警告',
 		noWarnings: '現在の警告はありません。',
 		upgradeCard: {

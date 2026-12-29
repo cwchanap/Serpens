@@ -198,6 +198,25 @@ describe('StoreDrawer', () => {
 		await expect.element(page.getByText(/External imports and shared payroll/)).toBeVisible();
 	});
 
+	it.each([
+		[37, '$37'],
+		[0, null]
+	])('shows an inventory loss of %i in the details', async (inventoryLossExpense, text) => {
+		expect.assertions(1);
+		const latestReport = { ...report, inventoryLossExpense };
+		renderDrawer(
+			gameWith([makeStore()], {
+				reports: [{ day: 12, storeReports: [latestReport] } as unknown as DailyReport]
+			}),
+			{ latestReport }
+		);
+
+		const row = Array.from(document.querySelectorAll('[data-testid="store-details"] dt')).find(
+			(term) => term.textContent === 'Inventory loss expense'
+		);
+		expect(row?.nextElementSibling?.textContent ?? null).toBe(text);
+	});
+
 	it('replaces stale shortage warnings with the current ones', async () => {
 		expect.assertions(2);
 		renderDrawer(gameWith([makeStore()], { staff: [person('a', 'manager')] }), {
