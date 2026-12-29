@@ -641,14 +641,11 @@ const REACH_ROWS: ReachRow[] = [
 	movedDestinationRow('supply.advisor', 'Supply', 'advisor', undefined, async (dialog) => {
 		await expect(dialog.locator('.advisor h2')).toHaveText('Supply Advisor');
 	}),
-	movedDestinationRow('money.daily', 'Money', 'daily', undefined, async (dialog) => {
-		await expect(dialog.locator('#daily-result-heading')).toHaveText('Daily result');
+	movedDestinationRow('money.ledger', 'Money', 'ledger', 'f', async (dialog) => {
+		await expect(dialog.getByTestId('money-ledger')).toBeVisible();
 	}),
-	movedDestinationRow('money.reports', 'Money', 'reports', 'r', async (dialog) => {
-		await expect(dialog.locator('#reports-heading')).toHaveText('Reports');
-	}),
-	movedDestinationRow('money.finance', 'Money', 'finance', 'f', async (dialog) => {
-		await expect(dialog.locator('#finance-heading')).toHaveText('Finance');
+	movedDestinationRow('money.details', 'Money', 'details', 'r', async (dialog) => {
+		await expect(dialog.getByTestId('daily-result')).toBeVisible();
 	}),
 	{
 		id: 'events',
@@ -739,7 +736,7 @@ for (const mode of ['before-founding', 'normal', 'challenge'] as const) {
 				}
 			}
 
-			// Goals has no strip in a challenge or before founding: O opens Daily.
+			// Goals has no strip in a challenge or before founding: O opens Money details.
 			if (mode === 'normal') {
 				await statusBar(page).locator('.goals, .goals-trophy').first().click();
 				const goals = page.getByRole('dialog', { name: 'Goals', exact: true });
@@ -750,14 +747,17 @@ for (const mode of ['before-founding', 'normal', 'challenge'] as const) {
 			} else {
 				await expect(statusBar(page).locator('.goals, .goals-trophy')).toHaveCount(0);
 				await page.keyboard.press('o');
-				const daily = page.getByRole('dialog', { name: 'Money', exact: true });
-				await expect(daily).toBeVisible();
+				const money = page.getByRole('dialog', { name: 'Money', exact: true });
+				await expect(money).toBeVisible();
 				await expect(await visibleDialogs(page)).toHaveCount(1);
-				await expect(daily.locator('#daily-result-heading')).toHaveText('Daily result');
+				await expect(
+					money.locator('.game-shell-tab[data-tab-id="details"][aria-pressed="true"]')
+				).toBeVisible();
+				await expect(money.getByTestId('daily-result')).toBeVisible();
 				await closeVisibleDialog(page);
 			}
 
-			// Keyboard tab navigation reaches Advisor from Supply and Daily from Reports.
+			// Keyboard tab navigation reaches Advisor from Supply and Details from Ledger.
 			await barButton(page, 'Supply').click();
 			await expect(page.getByRole('dialog', { name: 'Supply', exact: true })).toBeVisible();
 			await activateTabByKeyboard(page, 'advisor');
@@ -765,11 +765,11 @@ for (const mode of ['before-founding', 'normal', 'challenge'] as const) {
 			await expect(supplyDialog.locator('.advisor h2')).toHaveText('Supply Advisor');
 			await closeVisibleDialog(page);
 
-			await page.keyboard.press('r');
+			await page.keyboard.press('f');
 			await expect(page.getByRole('dialog', { name: 'Money', exact: true })).toBeVisible();
-			await activateTabByKeyboard(page, 'daily');
+			await activateTabByKeyboard(page, 'details');
 			const moneyDialog = page.getByRole('dialog', { name: 'Money', exact: true });
-			await expect(moneyDialog.locator('#daily-result-heading')).toHaveText('Daily result');
+			await expect(moneyDialog.getByTestId('daily-result')).toBeVisible();
 			await closeVisibleDialog(page);
 
 			if (mode === 'normal') {
@@ -2089,7 +2089,7 @@ test('alerts show urgency order, +N hidden pictures, matching badges, single tar
 		const finance = page.getByRole('dialog', { name: 'Money', exact: true });
 		await expect(finance).toBeVisible();
 		await expect(
-			finance.locator('.game-shell-tab[data-tab-id="finance"][aria-pressed="true"]')
+			finance.locator('.game-shell-tab[data-tab-id="ledger"][aria-pressed="true"]')
 		).toBeVisible();
 		await expect(await visibleDialogs(page)).toHaveCount(1);
 	} finally {
@@ -2520,11 +2520,9 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 			await barButtons.nth(4).click();
 			const money = page.getByRole('dialog', { name: i18n.labels.destination('money') });
 			await expect(money).toBeVisible();
-			await audit('money daily');
+			await audit('money ledger');
 			await money.locator('.game-shell-tab').nth(1).click();
-			await audit('money reports');
-			await money.locator('.game-shell-tab').nth(2).click();
-			await audit('money finance');
+			await audit('money details');
 			await closeVisibleDialog(page);
 
 			await barButtons.nth(0).click();
