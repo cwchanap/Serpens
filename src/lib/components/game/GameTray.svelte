@@ -49,17 +49,19 @@
 	tabindex="-1"
 	{@attach focusNonModalShell}
 >
-	<header class="game-tray-header">
-		<h2 id={`${titleId}-title`}>{title}</h2>
-		<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
-			<svg aria-hidden="true" viewBox="0 0 24 24">
-				<path d="M5 5l14 14M19 5L5 19" />
-			</svg>
-		</button>
-	</header>
-	{#if tabs.length > 1}
-		<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
-	{/if}
+	<div class="game-tray-top">
+		<header class="game-tray-header">
+			<h2 id={`${titleId}-title`}>{title}</h2>
+			<button type="button" class="game-shell-close" aria-label={closeLabel} onclick={onClose}>
+				<svg aria-hidden="true" viewBox="0 0 24 24">
+					<path d="M5 5l14 14M19 5L5 19" />
+				</svg>
+			</button>
+		</header>
+		{#if tabs.length > 1}
+			<GameShellTabs {tabs} {activeTab} label={tabsLabel ?? title} onSelect={onSelectTab} />
+		{/if}
+	</div>
 	<div class="game-tray-body" bind:this={body}>
 		{@render children()}
 	</div>
@@ -104,6 +106,10 @@
 		width: auto;
 		max-width: none;
 		transform: none;
+	}
+
+	.game-tray-top {
+		display: contents;
 	}
 
 	.game-tray-header {
@@ -191,6 +197,26 @@
 		.game-tray {
 			bottom: var(--frame-float-bottom);
 			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+			gap: 0.25rem;
+			padding: 0.25rem 0.75rem;
+		}
+
+		.game-tray-top {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+		}
+
+		.game-tray-header {
+			flex: 0 0 auto;
+			padding-right: 0;
+		}
+
+		.game-tray-top :global(.game-shell-tabs) {
+			flex: 1 1 auto;
+			flex-wrap: nowrap;
+			min-width: 0;
+			overflow-x: auto;
 		}
 	}
 </style>

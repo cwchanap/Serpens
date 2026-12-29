@@ -159,6 +159,43 @@ describe('GameTray', () => {
 		}
 	});
 
+	it('keeps the Supply body usable in short landscape windows', async () => {
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		for (const [width, height] of [
+			[740, 360],
+			[740, 320]
+		] as const) {
+			await page.viewport(width, height);
+			const { unmount } = render(GameTray, {
+				...baseProps({
+					tabs: [
+						{ id: 'chains', label: 'Chains' },
+						{ id: 'routes', label: 'Routes' },
+						{ id: 'advisor', label: 'Advisor' }
+					],
+					activeTab: 'chains',
+					tabsLabel: 'Supply sections',
+					children: tallContent
+				}),
+				variant: 'wide'
+			});
+			const dialog = page.getByRole('dialog', { name: 'Supply' }).element();
+			const header = dialog.querySelector('.game-tray-header')!.getBoundingClientRect();
+			const tabs = dialog.querySelector('nav')!.getBoundingClientRect();
+			const body = dialog.querySelector('.game-tray-body')!.getBoundingClientRect();
+
+			// The title and tabs share one row so the body keeps room for a 40px action.
+			expect(tabs.top).toBeLessThanOrEqual(header.top);
+			expect(tabs.bottom).toBeGreaterThanOrEqual(header.bottom);
+			expect(header.right).toBeLessThanOrEqual(tabs.left);
+			expect(body.height).toBeGreaterThanOrEqual(40);
+			expect(body.bottom).toBeLessThanOrEqual(dialog.getBoundingClientRect().bottom);
+			await unmount();
+		}
+	});
+
 	it('spans wider in the wide variant', async () => {
 		await page.viewport(1440, 900);
 		const { unmount } = render(GameTray, baseProps({ variant: 'wide' }));
