@@ -11,7 +11,11 @@
 	import LoanCard from './LoanCard.svelte';
 	import LoanOffers from './LoanOffers.svelte';
 	import LoanReview from './LoanReview.svelte';
-	import { loanActionConfirmed, type CashFlowWindow } from './moneyLedger';
+	import {
+		loanActionConfirmed,
+		type CashFlowWindow,
+		type LoanActionAvailability
+	} from './moneyLedger';
 
 	interface Props {
 		game: GameState;
@@ -20,6 +24,7 @@
 		windowDays: CashFlowWindow;
 		focusedLoanId?: string | null;
 		mutationPending?: boolean;
+		available: LoanActionAvailability;
 		onSelectWindow: (days: CashFlowWindow) => void;
 		onLoanAction: (action: LoanAction) => Promise<GameRouteCommitResult>;
 	}
@@ -31,6 +36,7 @@
 		windowDays,
 		focusedLoanId = null,
 		mutationPending = false,
+		available,
 		onSelectWindow,
 		onLoanAction
 	}: Props = $props();
@@ -48,7 +54,7 @@
 	// The clock can close a loan, and a running command disables buttons, while one has focus.
 	keepDrawerFocus(
 		() => ledger,
-		() => [loans, mutationPending]
+		() => [loans, mutationPending, available]
 	);
 
 	function startReview(action: LoanAction): void {
@@ -74,7 +80,7 @@
 			{game}
 			{i18n}
 			action={reviewed}
-			busy={mutationPending}
+			busy={mutationPending || !available[reviewed.kind]}
 			onConfirm={onLoanAction}
 			onDone={finishReview}
 			onCancel={endReview}
@@ -98,6 +104,7 @@
 				{loan}
 				focused={loan.id === focusedLoanId}
 				busy={mutationPending}
+				{available}
 				review={reviewed && reviewed.kind !== 'borrow' && reviewed.loanId === loan.id
 					? review
 					: null}
@@ -109,6 +116,7 @@
 			{i18n}
 			creditAssessments={metrics.creditAssessments}
 			busy={mutationPending}
+			available={available.borrow}
 			review={reviewed?.kind === 'borrow' ? review : null}
 			onReview={startReview}
 		/>

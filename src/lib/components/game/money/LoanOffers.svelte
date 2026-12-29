@@ -13,12 +13,14 @@
 		i18n: I18nBundle;
 		creditAssessments: FinanceMetrics['creditAssessments'];
 		busy: boolean;
+		/** Whether the game lets the player borrow at all. */
+		available: boolean;
 		/** Shown in place of the amount form while the borrowing is being reviewed. */
 		review: Snippet | null;
 		onReview: (action: LoanAction) => void;
 	}
 
-	let { game, i18n, creditAssessments, busy, review, onReview }: Props = $props();
+	let { game, i18n, creditAssessments, busy, available, review, onReview }: Props = $props();
 
 	const formId = $props.id();
 	let selectedTerm = $state<LoanTermDays | null>(null);
@@ -72,7 +74,7 @@
 					term: i18n.labels.loanTerm(termDays),
 					apr: i18n.format.apr(annualInterestRateBps)
 				})}
-				disabled={busy || review !== null || !isOpen(termDays)}
+				disabled={busy || !available || review !== null || !isOpen(termDays)}
 				onclick={() => select(termDays)}
 			>
 				<HudIcon name="bank" />
@@ -97,7 +99,7 @@
 					id={`${formId}-amount`}
 					inputmode="numeric"
 					autocomplete="off"
-					disabled={busy}
+					disabled={busy || !available}
 					aria-invalid={failure !== null}
 					aria-describedby={failure ? `${formId}-failure` : undefined}
 					bind:value={amountText}
@@ -106,7 +108,7 @@
 				<button
 					type="button"
 					class="money-button go"
-					disabled={busy}
+					disabled={busy || !available}
 					aria-label={i18n.t('financePanel.ui.reviewBorrowing')}
 					onclick={() => reviewBorrowing(termDays)}
 				>
@@ -130,7 +132,11 @@
 			{/if}
 		</div>
 	{/if}
-	{#if limits.length > 0}<p>{limits.join(' · ')}</p>{/if}
+	{#if !available && !busy}
+		<p>{i18n.t('financePanel.decisionAvailability.unavailable')}</p>
+	{:else if limits.length > 0}
+		<p>{limits.join(' · ')}</p>
+	{/if}
 </MoneyCard>
 
 <style>

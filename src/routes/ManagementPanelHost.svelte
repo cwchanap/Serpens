@@ -207,6 +207,13 @@
 		void commands.resolveDecision(decisionId, optionId);
 	}
 
+	const loanActions = $derived({
+		borrow: game !== null && availability.borrow,
+		repay: game !== null && availability.repayLoan,
+		payoff: game !== null && availability.payOffLoan,
+		refinance: game !== null && availability.refinanceLoan
+	});
+
 	function runLoanAction(action: LoanAction): Promise<GameRouteCommitResult> {
 		const unavailable = Promise.resolve<GameRouteCommitResult>({ status: 'unavailable' });
 		if (game === null) return unavailable;
@@ -417,6 +424,7 @@
 						windowDays={moneyWindowDays}
 						focusedLoanId={ui.focusedFinanceLoanId}
 						mutationPending={availability.pending}
+						available={loanActions}
 						onSelectWindow={(days) => (moneyWindowDays = days)}
 						onLoanAction={applyLoanAction}
 					/>

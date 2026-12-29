@@ -213,18 +213,19 @@ export function getScheduledPrincipalForInstallment(
 	return Math.min(scheduled, Math.max(0, loan.remainingPrincipal - loan.overduePrincipal));
 }
 
+/**
+ * What the next scheduled installment will take on its due day: its principal
+ * plus interest accrued through that day. Arrears are left out, because they
+ * are owed already; `getLoanArrearsAmount` has them.
+ */
 export function estimateNextLoanPayment(loan: LoanInstrument): number {
 	if (!isOutstandingLoan(loan) || loan.nextPaymentDay === null) return 0;
 	const isFinalInstallment = loan.installmentsProcessed === getInstallmentCount(loan.termDays) - 1;
-	const accruedInterest = isFinalInstallment
-		? Math.ceil(loan.accruedInterestMicros / 1_000_000)
-		: Math.floor(loan.accruedInterestMicros / 1_000_000);
-	return (
-		loan.overdueInterest +
-		loan.overduePrincipal +
-		accruedInterest +
-		getScheduledPrincipalForInstallment(loan, loan.installmentsProcessed)
-	);
+	const accrued = accrueLoanThroughDay(loan, loan.nextPaymentDay).loan.accruedInterestMicros;
+	const interest = isFinalInstallment
+		? Math.ceil(accrued / 1_000_000)
+		: Math.floor(accrued / 1_000_000);
+	return interest + getScheduledPrincipalForInstallment(loan, loan.installmentsProcessed);
 }
 
 function isZeroActivity(finance: FinanceState): boolean {

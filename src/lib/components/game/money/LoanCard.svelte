@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import {
 		estimateNextLoanPayment,
 		getLoanArrearsAmount,
@@ -9,7 +9,13 @@
 	import type { GameState, LoanInstrument } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
 	import HudIcon from '../HudIcon.svelte';
-	import { describeFinanceFailure, LOAN_TERMS, parseWholeDollars } from './moneyLedger';
+	import { focusDrawer } from '../drawerFocus.svelte';
+	import {
+		describeFinanceFailure,
+		LOAN_TERMS,
+		parseWholeDollars,
+		type LoanActionAvailability
+	} from './moneyLedger';
 	import MoneyCard from './MoneyCard.svelte';
 
 	interface Props {
@@ -19,12 +25,13 @@
 		/** An alert pointed at this loan: bring it into view with its actions open. */
 		focused: boolean;
 		busy: boolean;
+		available: LoanActionAvailability;
 		/** Shown in place of the actions while one of them is being reviewed. */
 		review: Snippet | null;
 		onReview: (action: LoanAction) => void;
 	}
 
-	let { game, i18n, loan, focused, busy, review, onReview }: Props = $props();
+	let { game, i18n, loan, focused, busy, available, review, onReview }: Props = $props();
 
 	const titleId = $props.id();
 	let expanded = $state(false);
@@ -34,6 +41,8 @@
 
 	const coins = $derived(getLoanCoins(loan));
 	const coinsLabel = $derived(i18n.t('moneyLedger.loan.coins', { ...coins }));
+	/** Nothing to open the actions for. A running command only disables them for a moment. */
+	const locked = $derived(!busy && !available.repay && !available.payoff && !available.refinance);
 	const arrears = $derived(getLoanArrearsAmount(loan));
 	const name = $derived(
 		`${i18n.labels.loanPurpose(loan.purpose)} · ${i18n.labels.loanStatus(loan.status)}`
@@ -41,11 +50,13 @@
 
 	function revealWhenFocused(card: HTMLElement): void {
 		if (!focused) return;
-		expanded = true;
+		const actionable = !untrack(() => locked);
+		expanded = actionable;
 		void tick().then(() => {
 			card.scrollIntoView({ block: 'nearest' });
 			// A real button, because Space on anything else pauses the game.
-			repayButton?.focus({ preventScroll: true });
+			if (actionable) repayButton?.focus({ preventScroll: true });
+			else focusDrawer(card);
 		});
 	}
 
@@ -78,25 +89,31 @@
 					{i18n.format.currency(loan.remainingPrincipal)}
 				</strong>
 			</span>
-			{#if arrears > 0}
-				<span class="due">
-					<HudIcon name="alert" />
-					{i18n.t('financePanel.ui.arrears')}
-					<strong>{i18n.format.currency(arrears)}</strong>
-				</span>
-			{:else if loan.nextPaymentDay !== null}
-				<span
-					class="due"
-					title={`${i18n.t('financePanel.metrics.nextPayment')} · ${i18n.t('financePanel.ui.day', {
-						day: i18n.format.integer(loan.nextPaymentDay)
-					})}`}
-				>
-					<HudIcon name="clock" />
-					<span class="sr-only">{i18n.t('financePanel.metrics.nextPayment')}</span>
-					{i18n.format.daysFromNow(loan.nextPaymentDay - game.day)}
-					<strong>{i18n.format.currency(estimateNextLoanPayment(loan))}</strong>
-				</span>
-			{/if}
+			<span class="dues">
+				{#if arrears > 0}
+					<span class="due">
+						<HudIcon name="alert" />
+						{i18n.t('financePanel.ui.arrears')}
+						<strong>{i18n.format.currency(arrears)}</strong>
+					</span>
+				{/if}
+				{#if loan.nextPaymentDay !== null}
+					<span
+						class="due"
+						title={`${i18n.t('financePanel.metrics.nextPayment')} · ${i18n.t(
+							'financePanel.ui.day',
+							{
+								day: i18n.format.integer(loan.nextPaymentDay)
+							}
+						)}`}
+					>
+						<HudIcon name="clock" />
+						<span class="sr-only">{i18n.t('financePanel.metrics.nextPayment')}</span>
+						{i18n.format.daysFromNow(loan.nextPaymentDay - game.day)}
+						<strong>{i18n.format.currency(estimateNextLoanPayment(loan))}</strong>
+					</span>
+				{/if}
+			</span>
 		</div>
 		<div class="row">
 			<span class="coins" role="img" aria-label={coinsLabel} title={coinsLabel}>
@@ -110,7 +127,7 @@
 				class="money-button"
 				aria-expanded={expanded}
 				aria-controls={review === null ? `loan-controls-${loan.id}` : undefined}
-				disabled={review !== null}
+				disabled={review !== null || locked}
 				onclick={() => (expanded = !expanded)}
 			>
 				<HudIcon name="check" />{i18n.t('moneyLedger.loan.repay')}
@@ -126,7 +143,7 @@
 						id={`repay-amount-${loan.id}`}
 						inputmode="numeric"
 						autocomplete="off"
-						disabled={busy}
+						disabled={busy || !available.repay}
 						aria-invalid={repayFailure !== null}
 						aria-describedby={repayFailure ? `${titleId}-failure` : undefined}
 						bind:value={repayAmount}
@@ -135,7 +152,7 @@
 					<button
 						type="button"
 						class="money-button go"
-						disabled={busy}
+						disabled={busy || !available.repay}
 						aria-label={i18n.t('financePanel.ui.reviewRepayment')}
 						onclick={reviewRepayment}
 					>
@@ -148,7 +165,7 @@
 				<button
 					type="button"
 					class="money-button"
-					disabled={busy}
+					disabled={busy || !available.payoff}
 					onclick={() => onReview({ kind: 'payoff', loanId: loan.id })}
 				>
 					{i18n.t('moneyLedger.loan.payOff', {
@@ -161,7 +178,7 @@
 						<button
 							type="button"
 							class="money-button"
-							disabled={busy || loan.status === 'delinquent'}
+							disabled={busy || !available.refinance || loan.status === 'delinquent'}
 							aria-label={`${i18n.t('financePanel.ui.refinance')} ${i18n.labels.loanTerm(termDays)}`}
 							onclick={() => onReview({ kind: 'refinance', loanId: loan.id, termDays })}
 						>
@@ -204,6 +221,12 @@
 		font-size: 1.45rem;
 		font-weight: 400;
 		line-height: 1;
+	}
+
+	.dues {
+		display: grid;
+		justify-items: end;
+		gap: 0.15rem;
 	}
 
 	.due {

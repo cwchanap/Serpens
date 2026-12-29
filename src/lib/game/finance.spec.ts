@@ -657,7 +657,47 @@ describe('finance servicing', () => {
 		expect(getScheduledPrincipalForInstallment(loan, 0)).toBe(83);
 		expect(getScheduledPrincipalForInstallment(loan, 10)).toBe(83);
 		expect(getScheduledPrincipalForInstallment(loan, 11)).toBe(87);
-		expect(estimateNextLoanPayment(loan)).toBe(83);
+		expect(estimateNextLoanPayment({ ...loan, annualInterestRateBps: 0 })).toBe(83);
+	});
+
+	it('quotes the payment the loan will really take, from the day it opens', () => {
+		const opened = borrow(
+			{ ...createNewGame('grocery', 44), cash: 50_000 },
+			{ purpose: 'workingCapital', amount: 2_000, termDays: 56 }
+		);
+		if (!opened.ok) throw new Error('expected fixture loan');
+		const loan = opened.game.finance.loans.at(-1)!;
+		const { firstPayment } = projectLoanSchedule({
+			principal: 2_000,
+			annualInterestRateBps: loan.annualInterestRateBps,
+			termDays: 56
+		});
+		let finance = createFinance([loan]);
+		let cash = 50_000;
+		const estimates: number[] = [];
+		for (let day = 1; day <= 8; day += 1) {
+			estimates.push(estimateNextLoanPayment(finance.loans[0]!));
+			({ finance, cash } = serviceFinanceForDay({ finance, cash, day }));
+			finance = resetFinanceDayActivity(finance, day + 1);
+		}
+
+		const debited = 50_000 - cash;
+		expect(debited).toBe(255);
+		expect(firstPayment).toBe(debited);
+		expect(estimates).toEqual(Array(8).fill(debited));
+	});
+
+	it('leaves arrears out of the next payment, because they are owed already', () => {
+		const loan = createLoan({ originalPrincipal: 1_000, remainingPrincipal: 1_000, termDays: 84 });
+		const payment = estimateNextLoanPayment(loan);
+		const overdue = {
+			...loan,
+			status: 'delinquent' as const,
+			overduePrincipal: 83,
+			overdueInterest: 4
+		};
+
+		expect(estimateNextLoanPayment(overdue)).toBe(payment);
 	});
 
 	it('advances zero-dollar installment checkpoints without ledger evidence or repayment counters', () => {

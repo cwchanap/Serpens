@@ -474,34 +474,38 @@ describe('ManagementPanelHost', () => {
 	it.each([
 		['borrow', 'borrowWorkingCapital'],
 		['payOffLoan', 'payOffFinanceLoan']
-	] as const)('sends a confirmed %s to its command only when allowed', async (action, command) => {
-		expect.assertions(2);
-		const game = compositionGame();
-		const confirm = async (allowed: boolean) => {
-			const props = hostProps({
-				openAt: 'ledger',
-				game: { ...game, cash: 500_000 },
-				availability: mutationAvailability({ [action]: allowed })
-			});
-			const view = render(ManagementPanelHost, props);
-			if (action === 'borrow') {
-				await page
-					.getByRole('button', { name: /^Borrow .* for/ })
-					.first()
-					.click();
-				await page.getByRole('button', { name: 'Review borrowing' }).click();
-				await page.getByRole('button', { name: 'Confirm borrowing' }).click();
-			} else {
-				await page.getByRole('button', { name: 'Repay', exact: true }).first().click();
-				await page.getByRole('button', { name: /^Pay off/ }).click();
-				await page.getByRole('button', { name: /^Confirm/ }).click();
-			}
-			await view.unmount();
-			return props.commands[command];
-		};
-		expect(await confirm(true)).toHaveBeenCalledTimes(1);
-		expect(await confirm(false)).not.toHaveBeenCalled();
-	});
+	] as const)(
+		'offers %s, and sends it once confirmed, only when allowed',
+		async (action, command) => {
+			expect.assertions(2);
+			const game = { ...compositionGame(), cash: 500_000 };
+			const open = async (allowed: boolean) => {
+				const props = hostProps({
+					openAt: 'ledger',
+					game,
+					availability: mutationAvailability({ [action]: allowed })
+				});
+				const view = render(ManagementPanelHost, props);
+				if (action === 'payOffLoan') {
+					await page.getByRole('button', { name: 'Repay', exact: true }).first().click();
+				}
+				const start = page.getByRole('button', {
+					name: action === 'borrow' ? /^Borrow .* for/ : /^Pay off/
+				});
+				return { props, view, start: start.first() };
+			};
+
+			const refused = await open(false);
+			await expect.element(refused.start).toBeDisabled();
+			await refused.view.unmount();
+
+			const { props, start } = await open(true);
+			await start.click();
+			if (action === 'borrow') await page.getByRole('button', { name: 'Review borrowing' }).click();
+			await page.getByRole('button', { name: /^Confirm/ }).click();
+			expect(props.commands[command]).toHaveBeenCalledTimes(1);
+		}
+	);
 
 	it('treats the shell close as the user close and clears the logistics handoff', async () => {
 		expect.assertions(4);
@@ -642,6 +646,26 @@ describe('ManagementPanelHost', () => {
 			.not.toBeInTheDocument();
 
 		expect(props.ui.focusedFinanceLoanId).toBe('another-loan');
+	});
+
+	it.each([
+		{ case: 'before founding', overrides: { game: null } },
+		{
+			case: 'in a challenge without loans',
+			overrides: {
+				availability: mutationAvailability({
+					borrow: false,
+					repayLoan: false,
+					payOffLoan: false,
+					refinanceLoan: false
+				})
+			}
+		}
+	])('offers no loans $case', async ({ overrides }) => {
+		expect.assertions(2);
+		render(ManagementPanelHost, hostProps({ openAt: 'ledger', ...overrides }));
+		await expect.element(page.getByText('Financing unavailable')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'for 28 days at' })).toBeDisabled();
 	});
 
 	it('returns to the loan when the same alert is opened again', async () => {
