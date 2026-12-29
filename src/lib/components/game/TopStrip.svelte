@@ -14,7 +14,7 @@
 	import type { ObjectiveEvidence, ScenarioMetricQuery } from '$lib/scenarios/types';
 	import { on } from 'svelte/events';
 	import type { Attachment } from 'svelte/attachments';
-	import { innerWidth } from 'svelte/reactivity/window';
+	import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 	import HudIcon from './HudIcon.svelte';
 
 	interface Props {
@@ -65,9 +65,13 @@
 	};
 
 	const viewportWidth = $derived(innerWidth.current ?? 1440);
+	const viewportHeight = $derived(innerHeight.current ?? 900);
 	// Below this the map buttons no longer fit beside the goals and cash, so the
-	// strip takes its phone form. Keep in step with the media query in the styles.
-	const compact = $derived(viewportWidth <= 900);
+	// strip takes its phone form. Short landscape windows reuse that form. Keep
+	// in step with the media query in the styles.
+	const compact = $derived(
+		viewportWidth <= 900 || (viewportWidth <= 1140 && viewportHeight <= 480)
+	);
 	let mapSwitchOpen = $state(false);
 
 	let medallionButton = $state<HTMLButtonElement | null>(null);
