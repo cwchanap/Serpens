@@ -129,6 +129,7 @@
 				paused={isMapPaused}
 				keyboardEnabled={railKeyboardEnabled}
 				{guidanceHeight}
+				showTracks={session.showTracks}
 				{i18n}
 			/>
 		</div>

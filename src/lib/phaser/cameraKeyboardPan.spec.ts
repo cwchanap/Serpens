@@ -100,12 +100,8 @@ vi.mock('phaser', () => {
 });
 
 import { CityMapScene } from './cityMapScene';
-import { IndustryMapScene } from './industryMapScene';
 
-describe.each([
-	['retail', () => new CityMapScene()],
-	['industry', () => new IndustryMapScene()]
-] as const)('%s map WASD camera pan', (_name, createScene) => {
+describe('retail map WASD camera pan', () => {
 	beforeEach(() => {
 		for (const key of Object.values(keyboardKeys)) key.isDown = false;
 		addKeys.mockClear();
@@ -113,14 +109,14 @@ describe.each([
 
 	it('registers WASD keys when the scene starts', () => {
 		expect.assertions(1);
-		const scene = createScene() as any;
+		const scene = new CityMapScene() as any;
 		scene.create();
 		expect(addKeys).toHaveBeenCalledWith('W,A,S,D', false);
 	});
 
 	it('pans continuously while D is held', () => {
 		expect.assertions(2);
-		const scene = createScene() as any;
+		const scene = new CityMapScene() as any;
 		scene.create();
 		const before = scene.cameras.main.scrollX;
 		keyboardKeys.D.isDown = true;

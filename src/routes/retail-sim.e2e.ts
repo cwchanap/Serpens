@@ -89,7 +89,9 @@ import {
 	storeDrawer,
 	storeLevel,
 	switchMap,
-	timeControls
+	timeControls,
+	clickCanvasTile,
+	waitForCamera
 } from './gameE2eHelpers';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
@@ -1789,51 +1791,6 @@ async function clickMapTile(page: Page, x: number, y: number) {
 	await clickCanvasTile(page, canvas, x, y);
 }
 
-// The scene re-frames the store on every load and after dialog round trips;
-// tile clicks computed from the camera attributes only land once those
-// attributes stop moving, so settle before clicking. Exhaustion fails the
-// test instead of falling through to a blind click.
-async function settleMapCamera(page: Page): Promise<void> {
-	let prev = '';
-	for (let read = 0; read < 20; read += 1) {
-		const attrs = await page.evaluate(() => {
-			const canvas = document.querySelector('.active-map-surface .map-canvas canvas');
-			if (!canvas) return null;
-			return [
-				'data-map-view-x',
-				'data-map-view-y',
-				'data-map-view-width',
-				'data-map-view-height',
-				'data-map-scroll-x',
-				'data-map-scroll-y',
-				'data-map-zoom'
-			].map((name) => canvas.getAttribute(name));
-		});
-		// Every camera attribute must EXIST, be finite numeric and carry a
-		// positive view width/height/zoom before the stability comparison: a
-		// canvas that has not booted its scene yet reports missing attributes,
-		// and a booting scene can report stable "NaN" or a zero-dimension
-		// view — none of that is a settled camera. Exhaustion fails the test
-		// instead of falling through to a blind click.
-		if (
-			attrs !== null &&
-			attrs.every((value) => {
-				const numeric = Number(value);
-				return value !== null && value.length > 0 && Number.isFinite(numeric);
-			}) &&
-			Number(attrs[2]) > 0 &&
-			Number(attrs[3]) > 0 &&
-			Number(attrs[6]) > 0 &&
-			attrs.join(',') === prev
-		) {
-			return;
-		}
-		prev = attrs?.join(',') ?? '';
-		await page.waitForTimeout(250);
-	}
-	throw new Error(`Map camera attributes never settled: ${prev || 'canvas missing'}`);
-}
-
 // Scene boot — dynamic Phaser import, atlas decode and the first sprite batch
 // — is the one genuinely slow step on this VM's software rasterizer: measured
 // 13-40s from page load/reload to the first sprite count (task-15 boot
@@ -1885,106 +1842,6 @@ async function expectMapCameraReady(canvas: Locator) {
 	await expect(canvas).toHaveAttribute('data-map-view-y', /-?\d+/);
 	await expect(canvas).toHaveAttribute('data-map-view-width', /\d+/);
 	await expect(canvas).toHaveAttribute('data-map-view-height', /\d+/);
-}
-
-async function clickCanvasTile(page: Page, canvas: Locator, x: number, y: number) {
-	const worldTileSize = 32;
-	await clickCanvasWorldPoint(
-		page,
-		canvas,
-		x * worldTileSize + worldTileSize / 2,
-		y * worldTileSize + worldTileSize / 2
-	);
-}
-
-// Clicks a world-space point (a tile centre, or a status marker), wheel-panning the view first
-// when the point is off screen.
-async function clickCanvasWorldPoint(page: Page, canvas: Locator, worldX: number, worldY: number) {
-	const initialViewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
-	const initialViewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
-	const initialViewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? 0);
-	const initialViewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? 0);
-
-	const tileVisible =
-		worldX >= initialViewX &&
-		worldX <= initialViewX + initialViewWidth &&
-		worldY >= initialViewY &&
-		worldY <= initialViewY + initialViewHeight;
-
-	if (!tileVisible) {
-		const zoomBox = await canvas.boundingBox();
-		if (!zoomBox) throw new Error('Map canvas has no bounding box');
-		await expect
-			.poll(
-				async () => {
-					const viewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
-					const viewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
-					const viewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? 0);
-					const viewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? 0);
-					const visible =
-						worldX >= viewX &&
-						worldX <= viewX + viewWidth &&
-						worldY >= viewY &&
-						worldY <= viewY + viewHeight;
-					if (!visible) {
-						await page.mouse.move(zoomBox.x + zoomBox.width / 2, zoomBox.y + zoomBox.height / 2);
-						await page.mouse.wheel(0, 5000);
-					}
-					return visible;
-				},
-				{ timeout: 60_000 }
-			)
-			.toBe(true);
-	}
-
-	const box = await canvas.boundingBox();
-
-	if (!box) {
-		throw new Error('Map canvas has no bounding box');
-	}
-
-	// Like a player: when the game frame covers the point, drag the map until it is clear.
-	for (let drags = 0; ; drags += 1) {
-		const point = await canvasClientPoint(canvas, box, worldX, worldY);
-		const clear = await canvas.evaluate(
-			(element, { x, y }) => document.elementFromPoint(x, y) === element,
-			point
-		);
-		if (clear) {
-			await page.mouse.click(point.x, point.y);
-			return;
-		}
-		if (drags === 5) throw new Error(`Map point ${worldX}, ${worldY} stays under the frame`);
-
-		const from = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.4 };
-		const limit = (delta: number, size: number) =>
-			Math.max(-size * 0.25, Math.min(size * 0.25, delta));
-		await page.mouse.move(from.x, from.y);
-		await page.mouse.down();
-		await page.mouse.move(
-			from.x + limit(from.x - point.x, box.width),
-			from.y + limit(from.y - point.y, box.height),
-			{ steps: 4 }
-		);
-		await page.mouse.up();
-		await settleMapCamera(page);
-	}
-}
-
-async function canvasClientPoint(
-	canvas: Locator,
-	box: { x: number; y: number; width: number; height: number },
-	worldX: number,
-	worldY: number
-): Promise<{ x: number; y: number }> {
-	const viewX = Number((await canvas.getAttribute('data-map-view-x')) ?? 0);
-	const viewY = Number((await canvas.getAttribute('data-map-view-y')) ?? 0);
-	const viewWidth = Number((await canvas.getAttribute('data-map-view-width')) ?? box.width);
-	const viewHeight = Number((await canvas.getAttribute('data-map-view-height')) ?? box.height);
-	return {
-		x: box.x + ((worldX - viewX) / viewWidth) * box.width,
-		y: box.y + ((worldY - viewY) / viewHeight) * box.height
-	};
 }
 
 // Store activity is only written for accepted changes, so an absent attribute reads as 0 and the
@@ -3644,7 +3501,7 @@ test('scenario hire dispatches through the permission gate and persists the assi
 	};
 	const openFoundingTileInspector = async () => {
 		for (let attempt = 0; attempt < 3; attempt += 1) {
-			await settleMapCamera(page);
+			await waitForCamera(page, activeMapCanvas(page));
 			await clickMapTile(page, foundingTile.x, foundingTile.y);
 			try {
 				await expect(inspector).toBeVisible({ timeout: 500 });
@@ -4680,66 +4537,6 @@ test('player can switch to the industry city map and back to retail', async ({ p
 	await expect(page.locator('.map-canvas canvas')).toHaveCount(2);
 	await expect(activeMapCanvas(page)).toHaveAttribute('data-store-sprite-count', '1');
 	await expect(page.getByRole('dialog', { name: /industry tile details/i })).toHaveCount(0);
-});
-
-test('a blocked industrial status dot leaves the tile beneath it selectable', async ({ page }) => {
-	test.setTimeout(480_000);
-	let game: GameState = { ...createNewGame('convenience', 20260917), cash: 100_000 };
-	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId)!;
-	const tileAt = (x: number, y: number) => city.tiles.find((tile) => tile.x === x && tile.y === y);
-	// The status dot sits just above the 2x2 footprint, so the anchor needs a plain, unlocked
-	// industrial tile above it for the click to land on an unambiguous tile.
-	const anchor = city.tiles.find((tile) => {
-		const above = tileAt(tile.x, tile.y - 1);
-		return (
-			above?.terrain === 'industrial' &&
-			!above.locked &&
-			getIndustrialPlacementBlockReason(game, tile.id, 'warehouse') === null
-		);
-	});
-	if (!anchor) throw new Error('No warehouse anchor with a plain industrial tile above it');
-	game = buildIndustrialBuilding(game, { tileId: anchor.id, buildingTypeId: 'warehouse' });
-	// Blocked is only reached through edge-case production paths, so the fixture seeds the saved
-	// status, the same way the snack factory fixture seeds its building fields.
-	game = {
-		...game,
-		industrialBuildings: game.industrialBuildings.map((building) => ({
-			...building,
-			status: 'blocked' as const,
-			blockedDays: 1
-		}))
-	};
-	await installSandboxAutoSave(page, game);
-
-	await switchMap(page, 'industry');
-	const canvas = await expectIndustryMapReady(page);
-	await expect(canvas).toHaveAttribute('data-industry-building-count', '1');
-
-	const industryInspector = page.getByRole('dialog', { name: /industry tile details/i });
-	await clickCanvasTile(page, canvas, anchor.x, anchor.y);
-	// A building tile names the building rather than the tile, so check its details region.
-	const buildingDetails = industryInspector.getByRole('region', {
-		name: /industrial building details/i
-	});
-	await expect(buildingDetails.getByRole('heading', { name: /warehouse/i })).toBeVisible();
-	await expect(buildingDetails.locator('.building-status')).toHaveText(/^Blocked$/i);
-	await closeIndustryInspectorIfOpen(page);
-
-	// The dot is centred on the footprint's top edge, 15 screen px above it, with a 12 px radius.
-	// A point 6 px left of its centre is inside the dot and over the tile above the anchor.
-	const worldTileSize = 32;
-	const zoom = Number(await canvas.getAttribute('data-map-zoom'));
-	await clickCanvasWorldPoint(
-		page,
-		canvas,
-		(anchor.x + 1) * worldTileSize - 6 / zoom,
-		anchor.y * worldTileSize - 15 / zoom
-	);
-	await expect(
-		industryInspector.getByRole('heading', {
-			name: industryTileHeadingRegex(anchor.x, anchor.y - 1)
-		})
-	).toBeVisible();
 });
 
 test('industry build menu shows construction status before founding a store', async ({ page }) => {
@@ -5803,13 +5600,13 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 
 	// Tile clicks computed from the camera attributes only land once those
 	// attributes stop moving (the scene re-frames the store on every load and
-	// after dialog round trips); settleMapCamera enforces that.
+	// after dialog round trips); waitForCamera enforces that.
 
 	const openWaterShelf = async () => {
 		// Same flow as expectStoreShelfStock: the map renders at ~1-2fps on the
 		// CI VM's software rasterizer, so the default 30s actionability budget
 		// applies (a tight timeout here just starves on the frame-rate polling).
-		await settleMapCamera(page);
+		await waitForCamera(page, activeMapCanvas(page));
 		// The anchor tile sits under the fixed top strip; click the exposed
 		// lower-right footprint cell.
 		await clickMapTile(page, tile.x + 1, tile.y + 1);
@@ -5835,7 +5632,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	};
 
 	// ---- Stock: the shelf reads through the UI exactly as persisted.
-	await settleMapCamera(page);
+	await waitForCamera(page, activeMapCanvas(page));
 	await expectStoreShelfStock(page, tile, { productId: 'bottled-water', amount: 100 });
 
 	// ---- Policy parity: the effective Lean/Par/Deep levels and the resulting
@@ -5969,7 +5766,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	expect(weekWaterUnitsSold).toBeGreaterThan(0);
 	const weekWaterStock = getSavedProductStock(getSavedProduct(afterWeek, 'bottled-water'));
 	expect(weekWaterStock).toBeGreaterThanOrEqual(parEffective.targetStock);
-	await settleMapCamera(page);
+	await waitForCamera(page, activeMapCanvas(page));
 	await expectStoreShelfStock(page, tile, {
 		productId: 'bottled-water',
 		amount: weekWaterStock
@@ -6045,7 +5842,7 @@ test('sandbox live walk: policy parity, day-7 refill, sales report, staff, upgra
 	// settle; retry like a player would (same pattern as the upgrade test). The
 	// drawer is named after its store, so a stray selection cannot pass.
 	for (let attempt = 0; attempt < 3; attempt += 1) {
-		await settleMapCamera(page);
+		await waitForCamera(page, activeMapCanvas(page));
 		await clickMapTile(page, tile.x + 1, tile.y + 1);
 		try {
 			await expect(drawer).toBeVisible({ timeout: 500 });
@@ -6226,7 +6023,7 @@ test('player upgrades a store from its drawer', async ({ page }) => {
 	// would.
 	const drawer = storeDrawer(page, 'Store #1');
 	for (let attempt = 0; attempt < 3; attempt += 1) {
-		await settleMapCamera(page);
+		await waitForCamera(page, activeMapCanvas(page));
 		await clickMapTile(page, 1, 6);
 		try {
 			await expect(drawer).toBeVisible({ timeout: 500 });

@@ -11,6 +11,8 @@ const i18n: I18nBundle = createI18n('en');
 const mockUpdateSnapshot = vi.fn();
 const mockSetEventHandler = vi.fn();
 const mockSetKeyboardEnabled = vi.fn();
+const mockSetShowTracks = vi.fn();
+const mockGameConfig = vi.fn();
 const mockSetParentSize = vi.fn();
 const mockPause = vi.fn();
 const mockResume = vi.fn();
@@ -22,7 +24,8 @@ let shouldFail = false;
 
 vi.mock('phaser', () => {
 	const mockCanvas = { dataset: {} as Record<string, string> };
-	const FakeGame = vi.fn().mockImplementation(function () {
+	const FakeGame = vi.fn().mockImplementation(function (config: unknown) {
+		mockGameConfig(config);
 		if (shouldFail) throw new Error('Phaser unavailable');
 		return {
 			scale: { setParentSize: mockSetParentSize },
@@ -46,6 +49,7 @@ vi.mock('$lib/phaser/industryMapScene', () => {
 		return {
 			setEventHandler: mockSetEventHandler,
 			setKeyboardEnabled: mockSetKeyboardEnabled,
+			setShowTracks: mockSetShowTracks,
 			updateSnapshot: mockUpdateSnapshot,
 			showMapActivity: mockShowMapActivity,
 			setReducedMotion: mockSetReducedMotion,
@@ -295,6 +299,28 @@ async function markSceneReady(sceneNumber = 1): Promise<void> {
 	sceneHandlers()[sceneNumber - 1]!({ type: 'sceneReady' });
 	flushSync();
 }
+
+describe('IndustryMap angled view', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	// With more than one texture per batch, Phaser 4.1.0 leaves black triangles in the turned ground.
+	it('draws with one texture per batch', async () => {
+		render(IndustryMap, mapProps());
+		await waitForMock(mockGameConfig);
+		expect(mockGameConfig).toHaveBeenCalledWith(
+			expect.objectContaining({ render: { maxTextures: 1 } })
+		);
+	});
+
+	it('hands Show tracks to the scene', async () => {
+		const view = await render(IndustryMap, mapProps({ showTracks: true }));
+		await expect.poll(() => mockSetShowTracks.mock.lastCall).toEqual([true]);
+		await view.rerender(mapProps({ showTracks: false }));
+		expect(mockSetShowTracks).toHaveBeenLastCalledWith(false);
+	});
+});
 
 describe('IndustryMap map activity delivery', () => {
 	beforeEach(() => {

@@ -1,21 +1,9 @@
-import {
-	expect,
-	test,
-	type Browser,
-	type BrowserContext,
-	type Locator,
-	type Page
-} from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { createI18n } from '../lib/i18n';
-import { LANGUAGE_PREFERENCE_STORAGE_KEY } from '../lib/i18n/locales';
+import { tileCenter } from '../lib/phaser/mapProjection';
 import { createNewGame, upgradeStore } from '../lib/game/state';
 import { simulateDay } from '../lib/game/simulateDay';
 import { openStoreAtTile } from '../lib/game/placement';
-import {
-	buildIndustrialBuilding,
-	getIndustrialPlacementBlockReason
-} from '../lib/game/industryPlacement';
-import type { IndustrialBuildingTypeId } from '../lib/game/types';
 import { openWorldCity, refreshWorldProgress } from '../lib/game/world';
 import { createEmptyFinanceState } from '../lib/game/finance';
 import { createInitialEventRuntime } from '../lib/game/eventSelection';
@@ -26,12 +14,8 @@ import type { GameState } from '../lib/game/types';
 import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
 import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
 import {
-	createAutoSaveRecord,
-	createEmptySaveStore,
-	validateSaveStoreSnapshot
-} from '../lib/persistence/saveCodec';
-import {
 	activeMapCanvas,
+	buildOnFirstValidTile,
 	controlDock,
 	dayReadout,
 	escapeRegExp,
@@ -46,102 +30,22 @@ import {
 	statusBar,
 	storeDrawer,
 	switchMap,
-	timeControls
+	timeControls,
+	clickCanvasTile,
+	DEFAULT_VIEWPORT,
+	dragMap,
+	locateMapPoint,
+	MAP_BOOT,
+	openGame,
+	waitIndustryReady,
+	waitForCamera
 } from './gameE2eHelpers';
-
-const MAP_BOOT = 60_000;
-const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
-
-function serializedSave(game: GameState): string {
-	return JSON.stringify(
-		validateSaveStoreSnapshot({
-			...createEmptySaveStore(),
-			autoSave: createAutoSaveRecord(game, new Date('2026-08-01T12:00:00.000Z'))
-		})
-	);
-}
-
-async function openGame(
-	browser: Browser,
-	options: {
-		game?: GameState | null;
-		locale?: 'en' | 'ja' | 'zh-Hant';
-		query?: string;
-		viewport?: { width: number; height: number };
-	} = {}
-): Promise<{ context: Awaited<ReturnType<Browser['newContext']>>; page: Page }> {
-	const { game = null, locale = 'en', query = '', viewport = DEFAULT_VIEWPORT } = options;
-	const context = await browser.newContext({ viewport });
-	const page = await context.newPage();
-	const save = game ? serializedSave(game) : null;
-	await page.addInitScript(
-		({ langKey, scenarioKey, saveKey, saveValue, lang }) => {
-			window.localStorage.setItem(langKey, lang);
-			window.localStorage.removeItem(scenarioKey);
-			if (saveValue !== null) window.localStorage.setItem(saveKey, saveValue);
-		},
-		{
-			langKey: LANGUAGE_PREFERENCE_STORAGE_KEY,
-			scenarioKey: BROWSER_SCENARIO_STORAGE_KEY,
-			saveKey: BROWSER_SAVE_STORAGE_KEY,
-			saveValue: save,
-			lang: locale
-		}
-	);
-	await page.goto('/' + query);
-	return { context, page };
-}
-
-async function waitForCamera(page: Page, canvas: Locator): Promise<void> {
-	let previous = '';
-	for (let attempt = 0; attempt < 40; attempt += 1) {
-		const attrs = await canvas.evaluate((node) =>
-			[
-				'data-map-view-x',
-				'data-map-view-y',
-				'data-map-view-width',
-				'data-map-view-height',
-				'data-map-scroll-x',
-				'data-map-scroll-y',
-				'data-map-zoom'
-			].map((name) => node.getAttribute(name))
-		);
-		if (
-			attrs.every(
-				(value) => value !== null && value.length > 0 && Number.isFinite(Number(value))
-			) &&
-			Number(attrs[2]) > 0 &&
-			Number(attrs[3]) > 0 &&
-			Number(attrs[6]) > 0 &&
-			attrs.join(',') === previous
-		) {
-			return;
-		}
-		previous = attrs.join(',');
-		await page.waitForTimeout(150);
-	}
-	throw new Error(`Camera attributes never settled: ${previous}`);
-}
 
 async function waitRetailReady(page: Page): Promise<Locator> {
 	const canvas = activeMapCanvas(page);
 	await expect(canvas).toBeVisible({ timeout: MAP_BOOT });
 	await expect(canvas).toHaveAttribute('data-store-sprite-count', /\d+/, { timeout: MAP_BOOT });
 	await expect(canvas).toHaveAttribute('data-terrain-asset-mode', 'image');
-	await expect(page.locator('#app-boot')).toHaveCount(0);
-	await waitForCamera(page, canvas);
-	return canvas;
-}
-
-async function waitIndustryReady(page: Page): Promise<Locator> {
-	const canvas = activeMapCanvas(page);
-	await expect(canvas).toBeVisible({ timeout: MAP_BOOT });
-	await expect(canvas).toHaveAttribute('data-industry-terrain-asset-mode', 'image', {
-		timeout: MAP_BOOT
-	});
-	await expect(canvas).toHaveAttribute('data-industry-building-count', /\d+/, {
-		timeout: MAP_BOOT
-	});
 	await expect(page.locator('#app-boot')).toHaveCount(0);
 	await waitForCamera(page, canvas);
 	return canvas;
@@ -243,29 +147,6 @@ async function closeVisibleDialog(page: Page): Promise<void> {
 	await expect(await visibleDialogs(page)).toHaveCount(0);
 }
 
-async function dragMap(page: Page, fromX: number, fromY: number, toX: number, toY: number) {
-	await page.mouse.move(fromX, fromY);
-	await page.mouse.down();
-	await page.mouse.move(toX, toY, { steps: 6 });
-	await page.mouse.up();
-}
-
-async function clickCanvasTile(page: Page, canvas: Locator, tileX: number, tileY: number) {
-	const box = await canvas.boundingBox();
-	if (!box) throw new Error('Map canvas has no bounding box');
-	const attrs = await canvas.evaluate((node) => ({
-		viewX: Number(node.getAttribute('data-map-view-x')),
-		viewY: Number(node.getAttribute('data-map-view-y')),
-		viewWidth: Number(node.getAttribute('data-map-view-width')),
-		viewHeight: Number(node.getAttribute('data-map-view-height'))
-	}));
-	const worldX = tileX * 32 + 16;
-	const worldY = tileY * 32 + 16;
-	const clientX = box.x + ((worldX - attrs.viewX) / attrs.viewWidth) * box.width;
-	const clientY = box.y + ((worldY - attrs.viewY) / attrs.viewHeight) * box.height;
-	await page.mouse.click(clientX, clientY);
-}
-
 async function canvasCamera(canvas: Locator): Promise<string> {
 	return canvas.evaluate((node) =>
 		[
@@ -299,19 +180,6 @@ function twoStoreGame(): GameState {
 		}
 	}
 	throw new Error('No second store tile found');
-}
-
-function buildOnFirstValidTile(
-	game: GameState,
-	buildingTypeId: IndustrialBuildingTypeId
-): GameState {
-	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId);
-	if (!city) throw new Error('Starter industry city missing');
-	const tile = city.tiles.find(
-		(candidate) => getIndustrialPlacementBlockReason(game, candidate.id, buildingTypeId) === null
-	);
-	if (!tile) throw new Error(`No valid tile for ${buildingTypeId}`);
-	return buildIndustrialBuilding(game, { tileId: tile.id, buildingTypeId });
 }
 
 function twoIndustryGame(): GameState {
@@ -1008,7 +876,7 @@ test('live drawer and tray keep the map usable and time running', async ({ brows
 		await expect.poll(() => readDay(retail.page)).toBe(dayWithDrawer + 1);
 
 		const cameraBeforeDrag = await canvasCamera(canvas);
-		await dragMap(retail.page, 300, 250, 200, 180);
+		await dragMap(retail.page, { x: 300, y: 250 }, { x: 200, y: 180 });
 		await expect.poll(() => canvasCamera(canvas), { timeout: 60_000 }).not.toBe(cameraBeforeDrag);
 
 		await clickCanvasTile(retail.page, canvas, 9, 4);
@@ -1043,7 +911,7 @@ test('live drawer and tray keep the map usable and time running', async ({ brows
 		await expect.poll(() => readDay(page), { timeout: 60_000 }).toBeGreaterThan(dayWithInspector);
 
 		const cameraBeforeDrag = await canvasCamera(canvas);
-		await dragMap(page, 300, 250, 200, 180);
+		await dragMap(page, { x: 300, y: 250 }, { x: 200, y: 180 });
 		await expect.poll(() => canvasCamera(canvas), { timeout: 60_000 }).not.toBe(cameraBeforeDrag);
 
 		await clickCanvasTile(page, canvas, 3, 11);
@@ -1065,7 +933,7 @@ test('live drawer and tray keep the map usable and time running', async ({ brows
 		// Pan the map down-right so the tile used after the drag stays in view.
 		const dragY = trayBox.y - 90;
 		const dragX = canvasBox.x + canvasBox.width / 2;
-		await dragMap(page, dragX, dragY, dragX + 120, dragY + 40);
+		await dragMap(page, { x: dragX, y: dragY }, { x: dragX + 120, y: dragY + 40 });
 		await expect
 			.poll(() => canvasCamera(canvas), { timeout: 60_000 })
 			.not.toBe(cameraBeforeTrayDrag);
@@ -1552,50 +1420,81 @@ async function panToWorldEdge(
 	});
 }
 
-for (const view of ['retail', 'industry'] as const) {
-	test(`${view} map edges stop at the visible area with and without the guidance card`, async ({
-		browser
-	}) => {
-		test.slow();
-		const { context, page } = await openGame(browser, { game: createNewGame('convenience', 42) });
-		try {
-			await waitRetailReady(page);
-			await pauseActiveSimulation(page);
-			const guidance = page.getByTestId('opening-guidance');
-			await expect(guidance).toBeVisible();
-			if (view === 'industry') {
-				await switchMap(page, view);
-				await waitIndustryReady(page);
-			}
+test('retail map edges stop at the visible area with and without the guidance card', async ({
+	browser
+}) => {
+	test.slow();
+	const { context, page } = await openGame(browser, { game: createNewGame('convenience', 42) });
+	try {
+		await waitRetailReady(page);
+		await pauseActiveSimulation(page);
+		const guidance = page.getByTestId('opening-guidance');
+		await expect(guidance).toBeVisible();
 
-			// Desktop: the last row can always be panned out from under the card.
-			for (const viewport of [DEFAULT_VIEWPORT, { width: 683, height: 720 }]) {
-				await page.setViewportSize(viewport);
-				await waitForCamera(page, activeMapCanvas(page));
-				await panToWorldEdge(page, 'w');
-				const { bottom } = await panToWorldEdge(page, 's');
-				const card = (await guidance.boundingBox())!;
-				expect.soft(bottom, `${viewport.width}px`).toBeLessThanOrEqual(card.y + 1);
-				expect.soft(bottom, `${viewport.width}px`).toBeGreaterThan(card.y - 32);
-			}
-
-			// Phone: the canvas is already inset, so no empty band opens past the edges.
-			await page.setViewportSize({ width: 390, height: 844 });
-			await dismissGuidance(page);
+		// Desktop: the last row can always be panned out from under the card.
+		for (const viewport of [DEFAULT_VIEWPORT, { width: 683, height: 720 }]) {
+			await page.setViewportSize(viewport);
 			await waitForCamera(page, activeMapCanvas(page));
-			// Up first: the camera may already rest on the bottom edge, where `s` cannot move it.
-			const { top } = await panToWorldEdge(page, 'w');
-			const canvas = (await activeMapCanvas(page).boundingBox())!;
-			expect.soft(Math.abs(top - canvas.y), 'phone top').toBeLessThanOrEqual(2);
+			await panToWorldEdge(page, 'w');
 			const { bottom } = await panToWorldEdge(page, 's');
-			const time = (await timeControls(page).boundingBox())!;
-			expect.soft(bottom, 'phone bottom').toBeLessThanOrEqual(time.y + 1);
-			expect.soft(bottom, 'phone bottom').toBeGreaterThan(time.y - 32);
-		} finally {
-			await context.close();
+			const card = (await guidance.boundingBox())!;
+			expect.soft(bottom, `${viewport.width}px`).toBeLessThanOrEqual(card.y + 1);
+			expect.soft(bottom, `${viewport.width}px`).toBeGreaterThan(card.y - 32);
 		}
-	});
-}
+
+		// Phone: the canvas is already inset, so no empty band opens past the edges.
+		await page.setViewportSize({ width: 390, height: 844 });
+		await dismissGuidance(page);
+		await waitForCamera(page, activeMapCanvas(page));
+		// Up first: the camera may already rest on the bottom edge, where `s` cannot move it.
+		const { top } = await panToWorldEdge(page, 'w');
+		const canvas = (await activeMapCanvas(page).boundingBox())!;
+		expect.soft(Math.abs(top - canvas.y), 'phone top').toBeLessThanOrEqual(2);
+		const { bottom } = await panToWorldEdge(page, 's');
+		const time = (await timeControls(page).boundingBox())!;
+		expect.soft(bottom, 'phone bottom').toBeLessThanOrEqual(time.y + 1);
+		expect.soft(bottom, 'phone bottom').toBeGreaterThan(time.y - 32);
+	} finally {
+		await context.close();
+	}
+});
+
+test('industry map corners come out from under the frame with and without the guidance card', async ({
+	browser
+}) => {
+	test.slow();
+	const game = createNewGame('convenience', 42);
+	const { width, height } = game.industryCities[0]!;
+	const { context, page } = await openGame(browser, { game });
+	try {
+		await waitRetailReady(page);
+		await pauseActiveSimulation(page);
+		const guidance = page.getByTestId('opening-guidance');
+		await expect(guidance).toBeVisible();
+		await switchMap(page, 'industry');
+		const canvas = await waitIndustryReady(page);
+		const isExposed = async (x: number, y: number) =>
+			(await locateMapPoint(canvas, tileCenter(x, y))).exposed;
+
+		for (const viewport of [
+			DEFAULT_VIEWPORT,
+			{ width: 683, height: 720 },
+			{ width: 390, height: 844 }
+		]) {
+			await page.setViewportSize(viewport);
+			if (viewport.width === 390) await dismissGuidance(page);
+			await waitForCamera(page, canvas);
+			await panToWorldEdge(page, 'w');
+			expect.soft(await isExposed(0, 0), `back corner, ${viewport.width}px`).toBe(true);
+			await panToWorldEdge(page, 's');
+			expect
+				.soft(await isExposed(width - 1, height - 1), `front corner, ${viewport.width}px`)
+				.toBe(true);
+		}
+	} finally {
+		await context.close();
+	}
+});
 
 test('challenge objectives stay readable in short windows with guidance showing', async ({
 	browser

@@ -28,6 +28,8 @@
 		keyboardEnabled?: boolean;
 		/** Measured height of the guidance card over the map, 0 when none shows. */
 		guidanceHeight?: number;
+		/** Tints the rail tracks and lets clicks reach the ground behind buildings. */
+		showTracks?: boolean;
 		/** Latest route batch. Each new seq is consumed once and forwarded only to an eligible scene. */
 		activity?: MapActivityBatch;
 		i18n: I18nBundle;
@@ -43,6 +45,7 @@
 		paused = false,
 		keyboardEnabled = true,
 		guidanceHeight = 0,
+		showTracks = false,
 		activity = NO_ACTIVITY,
 		i18n
 	}: Props = $props();
@@ -118,9 +121,13 @@
 		scene?.setKeyboardEnabled(keyboardEnabled);
 	});
 
-	// Follows the OS reduced-motion setting live. The scene stops its perpetual bob and draws
-	// static rings instead of animated ones. Teardown removes the listener when the scene
-	// changes or the view is destroyed; an absent matchMedia keeps normal motion.
+	$effect(() => {
+		scene?.setShowTracks(showTracks);
+	});
+
+	// Follows the OS reduced-motion setting live. The scene draws static rings instead of
+	// animated ones. Teardown removes the listener when the scene changes or the view is
+	// destroyed; an absent matchMedia keeps normal motion.
 	$effect(() => {
 		const currentScene = scene;
 		if (!currentScene) {
@@ -212,6 +219,9 @@
 				// Right-click cancels an in-progress rail build; suppress the
 				// native browser context menu so it does not flash on top.
 				disableContextMenu: true,
+				// The turned ground shows black triangles at some zooms when Phaser puts
+				// several textures into one batch (seen with Phaser 4.1.0).
+				render: { maxTextures: 1 },
 				scale: {
 					mode: Phaser.Scale.RESIZE,
 					autoCenter: Phaser.Scale.CENTER_BOTH

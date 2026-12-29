@@ -961,7 +961,8 @@ export const zhHant = {
 		cityMapAriaLabel: '城市地圖',
 		industryMapAriaLabel: '工業地圖',
 		cityMapUnavailable: '地圖渲染器無法使用。',
-		industryMapUnavailable: '工業地圖渲染器無法使用。'
+		industryMapUnavailable: '工業地圖渲染器無法使用。',
+		showTracks: '顯示軌道'
 	},
 	atlas: {
 		categoryIndex: {
