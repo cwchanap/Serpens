@@ -249,7 +249,10 @@ export async function locateMapPoint(
 	}, point);
 }
 
-/** The drag between two uncovered parts of the map that brings a page point nearest its middle. */
+/**
+ * The drag between two uncovered parts of the map that brings a page point nearest its middle.
+ * It is always longer than the few pixels that still count as a tap on the map.
+ */
 async function findDrag(canvas: Locator, target: MapPoint): Promise<[MapPoint, MapPoint]> {
 	return canvas.evaluate((node, { x, y }) => {
 		const box = node.getBoundingClientRect();
@@ -268,15 +271,16 @@ async function findDrag(canvas: Locator, target: MapPoint): Promise<[MapPoint, M
 			Math.hypot(left.x - right.x, left.y - right.y);
 		free.sort((left, right) => distance(left, middle) - distance(right, middle));
 		const goal = free[0];
-		if (!goal) throw new Error('The whole map is covered');
-		let best: [typeof middle, typeof middle] = [goal, goal];
+		let best: [typeof middle, typeof middle] | null = null;
 		let bestMiss = Infinity;
 		for (const from of free) {
 			for (const to of free) {
+				if (distance(from, to) <= 8) continue;
 				const miss = distance({ x: x + to.x - from.x, y: y + to.y - from.y }, goal);
 				if (miss < bestMiss) [best, bestMiss] = [[from, to], miss];
 			}
 		}
+		if (!best) throw new Error('Too much of the map is covered to drag it');
 		return best;
 	}, target);
 }

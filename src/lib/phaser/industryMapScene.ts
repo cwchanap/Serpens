@@ -384,19 +384,21 @@ export class IndustryMapScene extends Phaser.Scene {
 	}
 
 	private getPictures(snapshot: IndustryMapSnapshot): MapPicture[] {
+		const placement = snapshot.placementPreview;
 		return [
 			...getVisibleResources(snapshot).map(({ x, y, resource }) => ({
 				textureKey: industryTextureKey(INDUSTRY_RESOURCE_ART[resource]),
 				footprint: { x, y, width: 1, height: 1 },
 				castsShadow: false,
-				// While placing, the picture is what a player clicks to use the resource.
-				seeThrough: this.showTracks
+				// While placing, a player clicks the picture of the resource that the building needs.
+				seeThrough:
+					this.showTracks || (placement !== null && placement.requiredResource !== resource)
 			})),
 			...snapshot.buildings.map((building) => ({
 				textureKey: getBuildingTextureKey(building),
 				footprint: getBuildingFootprint(building),
 				castsShadow: true,
-				seeThrough: this.showTracks || snapshot.placementPreview !== null
+				seeThrough: this.showTracks || placement !== null
 			}))
 		];
 	}

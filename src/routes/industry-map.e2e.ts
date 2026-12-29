@@ -9,11 +9,13 @@ import type { MapPoint } from '../lib/phaser/mapProjection';
 import {
 	clickCanvasTile,
 	clickMapPoint,
+	closePanel,
 	dragMap,
 	exposeMapPoint,
 	locateMapPoint,
 	openBuildMenu,
 	openGame,
+	openPanel,
 	readAutoSave,
 	resumeAutoSave,
 	switchMap,
@@ -284,6 +286,24 @@ test('Show tracks turns off when a build starts and when a game loads', async ({
 	await expect(showTracks).toHaveAttribute('aria-pressed', 'false');
 	await switchMap(page, 'retail');
 	await expect(showTracks).toHaveCount(0);
+	await context.close();
+});
+
+test('Show tracks never lies under an open drawer', async ({ browser }) => {
+	const { context, page, showTracks } = await openIndustryMap(browser, industryGame());
+	for (const meaning of ['stores', 'staff'] as const) {
+		const drawer = await openPanel(page, meaning);
+		await expect(drawer).toBeVisible();
+		for (const viewport of [601, 650, 700, 701, 760]) {
+			await page.setViewportSize({ width: viewport, height: 900 });
+			await expect(showTracks).toHaveCount(viewport > 700 ? 1 : 0);
+			if (viewport <= 700) continue;
+			const button = (await showTracks.boundingBox())!;
+			expect(button.x + button.width).toBeLessThan((await drawer.boundingBox())!.x);
+		}
+		await page.setViewportSize(DESKTOP);
+		await closePanel(page, meaning);
+	}
 	await context.close();
 });
 

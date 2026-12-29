@@ -90,7 +90,7 @@ From bottom to top: ground, rail, build previews, shadows, standing pictures, th
 | State | A click or hover means |
 | --- | --- |
 | Normal, and routing rail | The front-most building or resource with a visible pixel under the pointer, otherwise the ground tile |
-| `placementPreview` is set | A resource with a visible pixel under the pointer, otherwise the ground tile. Existing buildings are drawn half see-through |
+| `placementPreview` is set | A resource that the building needs, if it has a visible pixel under the pointer, otherwise the ground tile. Existing buildings and the other resources are drawn half see-through |
 | Show tracks is on | Always the ground tile. Buildings and resources are drawn half see-through |
 
 One rule covers all three rows: a solid picture takes the click, and a see-through one lets it pass.

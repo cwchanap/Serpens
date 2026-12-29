@@ -188,8 +188,10 @@
 		.placement-status {
 			left: 0.5rem;
 		}
+	}
 
-		/* The drawer is a bottom sheet here and needs the whole width. */
+	/* The drawer leaves no room beside it here, or is a bottom sheet over the whole width. */
+	@media (max-width: 700px) {
 		.show-tracks.drawer-open {
 			display: none;
 		}

@@ -9,7 +9,7 @@ import {
 } from './mapProjection';
 import type { MapFootprint, MapPoint } from './mapProjection';
 import { createMapSceneMock, createMeasuredPicture } from './mapSceneMock';
-import { MapView, MAP_VIEW_DEPTH, SEE_THROUGH_ALPHA } from './mapView';
+import { MapView, MAP_VIEW_DEPTH, measurePicture, SEE_THROUGH_ALPHA } from './mapView';
 import type { MapPicture, MapViewOptions, MeasuredPicture } from './mapView';
 
 type Mock = ReturnType<typeof createMapSceneMock>;
@@ -184,6 +184,16 @@ describe('standing pictures', () => {
 		expect(oneShadow).toBeGreaterThan(0);
 		view.setPictures([building(4, 4)]);
 		expect(shadows.drawn('fillRect')).toHaveLength(oneShadow);
+	});
+
+	test('a missing picture has no shadow', () => {
+		const { view, shadows } = setup();
+		view.setPictures([building(4, 4, { textureKey: 'missing' })]);
+		expect(shadows.drawn('fillRect')).toEqual([]);
+	});
+
+	test('an image without a size has nothing to measure', () => {
+		expect(measurePicture({ width: 0, height: 0 } as HTMLImageElement)).toBeNull();
 	});
 });
 
@@ -643,5 +653,17 @@ describe('bringing a site into view', () => {
 		view.revealOnce(null, []);
 		view.update(16);
 		expect(mock.center()).toEqual(before);
+	});
+
+	test('forgets a site when another building without any site takes over', () => {
+		const { mock, view } = setup();
+		const before = mock.center();
+		view.revealOnce('pump', [far]);
+		view.revealOnce('salt mine', []);
+		view.update(16);
+		expect(mock.center()).toEqual(before);
+		view.revealOnce('pump', [far]);
+		view.update(16);
+		expect(mock.center()).toEqual(footprintCenter(far));
 	});
 });
