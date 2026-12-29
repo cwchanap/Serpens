@@ -15,6 +15,8 @@
 		guidanceVisible: boolean;
 		/** True while a side drawer owns the right edge: the plaque stays clear of it. */
 		drawerOpen: boolean;
+		/** True while the challenge objectives are open: they can reach down to the plaque's slot. */
+		objectivesExpanded: boolean;
 		showTracks: boolean;
 		onToggleTracks(): void;
 		onOpenAdvisor(productId?: ProductId): void;
@@ -26,6 +28,7 @@
 		view,
 		guidanceVisible,
 		drawerOpen,
+		objectivesExpanded,
 		showTracks,
 		onToggleTracks,
 		onOpenAdvisor
@@ -61,7 +64,7 @@
 			{i18n.t('route.placement.cancel')}
 		</button>
 	</div>
-{:else if view === 'industry' && !ui.isMenuOpen}
+{:else if view === 'industry' && !ui.isMenuOpen && !objectivesExpanded}
 	<button
 		type="button"
 		class="plaque-slot show-tracks z-[26]"

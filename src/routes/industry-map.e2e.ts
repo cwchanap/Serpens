@@ -263,6 +263,72 @@ test('a click on the top of the spring picture builds the pump', async ({ browse
 	await context.close();
 });
 
+test('a waypoint lands on the ground under the pointer, also on a resource picture', async ({
+	browser
+}) => {
+	const game = industryGame(['salt-mine', 3, 11], ['pulpwood-grove', 12, 19]);
+	const [origin, destination] = game.industrialBuildings;
+	const { context, page, canvas, tapPoint, status } = await openIndustryMap(browser, game);
+	const roof = async (id: string) => {
+		const { x, pictureTop } = await readMarker(canvas, id);
+		return { x, y: pictureTop + 40 };
+	};
+	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
+	await tapPoint(await roof(origin!.id));
+	await expect(status).toContainText(/then the destination building/i);
+	// On the spring picture, over the ground of (2,18). The picture belongs to the only pump site.
+	const front = tileToMap(4, 20);
+	await tapPoint({ x: front.x, y: front.y - 40 });
+	await tapPoint(await roof(destination!.id));
+	await expect(status).toContainText(/new cells/i);
+	await tapPoint(await roof(destination!.id));
+	await expect(canvas).toHaveAttribute('data-rail-cell-count', /^[1-9]\d*$/);
+
+	const readRails = async () => {
+		const saved = await readAutoSave(page);
+		const city = saved.industryCities.find(({ id }) => id === saved.activeIndustryCityId)!;
+		return city.rails.map(({ x, y }) => `${x},${y}`);
+	};
+	await expect.poll(readRails).toContain('2,18');
+	const site = ['3,19', '4,19', '3,20', '4,20'];
+	expect((await readRails()).filter((cell) => site.includes(cell))).toEqual([]);
+	await context.close();
+});
+
+test('a proposed track behind a building is visible before it is confirmed', async ({
+	browser
+}) => {
+	const game = industryGame(['packaging-plant', 26, 6], ['packaging-plant', 29, 6]);
+	const [origin, destination] = game.industrialBuildings;
+	const { context, page, canvas, status } = await openIndustryMap(browser, game);
+	const hidden = await exposeMapPoint(page, canvas, tileCenter(28, 6));
+	const locateRoof = async (id: string) => {
+		const { x, pictureTop } = await readMarker(canvas, id);
+		const point = await locateMapPoint(canvas, { x, y: pictureTop + 40 });
+		expect(point.exposed).toBe(true);
+		return point;
+	};
+	const start = await locateRoof(origin!.id);
+	const target = await locateRoof(destination!.id);
+	const readPixels = () =>
+		page.screenshot({ clip: { x: hidden.x - 4, y: hidden.y - 4, width: 8, height: 8 } });
+
+	// The pointer is on the destination both times, so the hover outline is the same.
+	await page.mouse.move(target.x, target.y);
+	const before = await readPixels();
+	expect((await readPixels()).equals(before)).toBe(true);
+	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
+	await page.mouse.click(start.x, start.y);
+	await expect(status).toContainText(/then the destination building/i);
+	await page.mouse.click(target.x, target.y);
+	await expect(status).toContainText('1 new cells');
+	await expect.poll(async () => (await readPixels()).equals(before)).toBe(false);
+
+	await page.mouse.click(target.x, target.y);
+	await expect(canvas).toHaveAttribute('data-rail-cell-count', '1');
+	await context.close();
+});
+
 test('Show tracks turns off when a build starts and when a game loads', async ({ browser }) => {
 	const { context, page, showTracks, status } = await openIndustryMap(browser, hiddenTrackGame());
 	await showTracks.click();

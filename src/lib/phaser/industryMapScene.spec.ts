@@ -107,6 +107,7 @@ function setup(
 		ground: layer(MAP_VIEW_DEPTH.ground),
 		rails: layer(MAP_VIEW_DEPTH.ground + 1),
 		preview: layer(MAP_VIEW_DEPTH.ground + 2).children[0]!,
+		railPreview: layer(MAP_VIEW_DEPTH.pictures + 1).children[0]!,
 		tracks: layer(MAP_VIEW_DEPTH.outlines - 2).children[0]!,
 		footprints: atDepth(MAP_VIEW_DEPTH.outlines - 1, 'graphics')[0]!,
 		outlines: atDepth(MAP_VIEW_DEPTH.outlines, 'graphics')[0]!,
@@ -566,8 +567,8 @@ describe('placing', () => {
 });
 
 describe('rail routing', () => {
-	test('fills new and reused cells in different colours', () => {
-		const { preview } = setup(
+	test('fills new and reused cells in different colours, above the buildings', () => {
+		const { railPreview, preview } = setup(
 			makeSnapshot({
 				railPreview: {
 					cells: [
@@ -577,10 +578,19 @@ describe('rail routing', () => {
 				}
 			})
 		);
-		expect([...filledTiles(preview)]).toEqual([
+		expect([...filledTiles(railPreview)]).toEqual([
 			['1,1', PREVIEW_VALID],
 			['2,1', 0x94a3b8]
 		]);
+		expect(filledTiles(preview).size).toBe(0);
+	});
+
+	test('lets a waypoint pass through a resource picture', () => {
+		const { tapTile, events } = setup(
+			withTiles({ 't-4-4': { resource: 'water-source' } }, { railPreview: { cells: [] } })
+		);
+		tapTile(3, 3);
+		expect(events).toEqual([{ type: 'tileSelected', tileId: 't-3-3' }]);
 	});
 
 	test('keeps buildings solid, so that a route can end on a roof', () => {

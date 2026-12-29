@@ -95,6 +95,8 @@ const TRACK_EDGE_COLOR = 0xbfe8fb;
 
 const RAIL_DEPTH = MAP_VIEW_DEPTH.ground + 1;
 const PREVIEW_DEPTH = RAIL_DEPTH + 1;
+// A path behind a building would be invisible below the pictures.
+const RAIL_PREVIEW_DEPTH = MAP_VIEW_DEPTH.pictures + 1;
 const TRACK_DEPTH = MAP_VIEW_DEPTH.outlines - 2;
 const FOOTPRINT_DEPTH = MAP_VIEW_DEPTH.outlines - 1;
 const MARKER_DEPTH = MAP_VIEW_DEPTH.outlines + 1;
@@ -150,8 +152,10 @@ interface SceneObjects {
 	view: MapView;
 	ground: Phaser.GameObjects.Container;
 	rails: Phaser.GameObjects.Container;
-	/** Fills of the placement and rail previews, in tiles. */
+	/** Fills of the placement preview, in tiles. */
 	preview: Phaser.GameObjects.Graphics;
+	/** The proposed rail path, in tiles. */
+	railPreview: Phaser.GameObjects.Graphics;
 	/** The tint of Show tracks, in tiles. */
 	tracks: Phaser.GameObjects.Graphics;
 	/** Outlines of footprints while placing. */
@@ -218,6 +222,7 @@ export class IndustryMapScene extends Phaser.Scene {
 			ground: view.addTileLayer(MAP_VIEW_DEPTH.ground),
 			rails: view.addTileLayer(RAIL_DEPTH),
 			preview: view.addTileGraphics(PREVIEW_DEPTH),
+			railPreview: view.addTileGraphics(RAIL_PREVIEW_DEPTH),
 			tracks: view.addTileGraphics(TRACK_DEPTH),
 			footprints: this.add.graphics().setDepth(FOOTPRINT_DEPTH),
 			markers: this.add.graphics().setDepth(MARKER_DEPTH)
@@ -385,14 +390,18 @@ export class IndustryMapScene extends Phaser.Scene {
 
 	private getPictures(snapshot: IndustryMapSnapshot): MapPicture[] {
 		const placement = snapshot.placementPreview;
+		const isRouting = snapshot.railPreview !== null;
 		return [
 			...getVisibleResources(snapshot).map(({ x, y, resource }) => ({
 				textureKey: industryTextureKey(INDUSTRY_RESOURCE_ART[resource]),
 				footprint: { x, y, width: 1, height: 1 },
 				castsShadow: false,
 				// While placing, a player clicks the picture of the resource that the building needs.
+				// While routing rail, a waypoint is the ground tile, also behind a resource.
 				seeThrough:
-					this.showTracks || (placement !== null && placement.requiredResource !== resource)
+					this.showTracks ||
+					isRouting ||
+					(placement !== null && placement.requiredResource !== resource)
 			})),
 			...snapshot.buildings.map((building) => ({
 				textureKey: getBuildingTextureKey(building),
@@ -406,18 +415,19 @@ export class IndustryMapScene extends Phaser.Scene {
 	// ---- Build previews --------------------------------------------------------
 
 	private drawPreviews(snapshot: IndustryMapSnapshot): void {
-		const { view, preview, footprints } = this.objects!;
+		const { view, preview, railPreview, footprints } = this.objects!;
 		const placement = snapshot.placementPreview;
 		preview.clear();
+		railPreview.clear();
 		footprints.clear();
 		this.placementAnchors.clear();
 
 		for (const cell of snapshot.railPreview?.cells ?? []) {
-			preview.fillStyle(
+			railPreview.fillStyle(
 				cell.isNew ? PLACEMENT_PREVIEW_VALID_COLOR : RAIL_PREVIEW_REUSED_COLOR,
 				RAIL_PREVIEW_ALPHA
 			);
-			preview.fillRect(cell.x + 0.19, cell.y + 0.19, 0.62, 0.62);
+			railPreview.fillRect(cell.x + 0.19, cell.y + 0.19, 0.62, 0.62);
 		}
 
 		this.publish({

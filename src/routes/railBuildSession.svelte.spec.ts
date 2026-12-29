@@ -120,6 +120,7 @@ function mountedConstruction(fixture: RailFixture, commands: ConstructionUiComma
 		view: 'industry',
 		guidanceVisible: false,
 		drawerOpen: false,
+		objectivesExpanded: false,
 		showTracks: false,
 		onToggleTracks: vi.fn(),
 		onOpenAdvisor: () => {}
