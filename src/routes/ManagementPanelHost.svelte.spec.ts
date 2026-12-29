@@ -646,14 +646,14 @@ describe('ManagementPanelHost', () => {
 
 	it('returns to the loan when the same alert is opened again', async () => {
 		const game = compositionGame();
-		const card = `finance-loan-${game.finance.loans[0]!.id}`;
 		const props = hostProps({ openAt: 'ledger', game });
 		props.ui.focusFinance(game.finance.loans[0]!.id);
 		render(ManagementPanelHost, props);
-		await vi.waitFor(() => expect(document.activeElement?.id).toBe(card));
+		const repay = page.getByRole('button', { name: 'Repay', exact: true });
+		await expect.element(repay).toHaveFocus();
 		await page.getByRole('button', { name: '7 days', exact: true }).click();
 		props.ui.openEntry({ destination: 'money', tab: 'ledger' });
-		await vi.waitFor(() => expect(document.activeElement?.id).toBe(card));
+		await expect.element(repay).toHaveFocus();
 	});
 
 	it('sends company rules from the stores list', async () => {

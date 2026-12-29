@@ -86,6 +86,7 @@ describe('GameDrawer', () => {
 			GameDrawer,
 			baseProps({
 				lead: createRawSnippet(() => ({ render: () => '<strong>$5,000</strong>' })),
+				titleHidden: true,
 				tabs: [
 					{ id: 'ledger', label: 'Ledger', icon: 'bank' },
 					{ id: 'details', label: 'Details', icon: 'chart' }
@@ -101,6 +102,9 @@ describe('GameDrawer', () => {
 		expect(title.getBoundingClientRect().width).toBeLessThanOrEqual(1);
 		await expect.element(page.getByText('$5,000')).toBeVisible();
 		expect(document.querySelectorAll('nav')).toHaveLength(1);
+		const lead = page.getByText('$5,000').element().getBoundingClientRect();
+		const tabs = document.querySelector('nav')!.getBoundingClientRect();
+		expect(tabs.left).toBeGreaterThanOrEqual(lead.right);
 
 		const details = page.getByRole('button', { name: 'Details', exact: true });
 		await expect.element(details).toHaveAttribute('title', 'Details');

@@ -27,8 +27,7 @@
 		const peak = Math.max(1, ...history);
 		return history
 			.map(
-				(value, index) =>
-					`${2 + (index * 136) / Math.max(1, history.length - 1)},${24 - (value / peak) * 22}`
+				(value, index) => `${2 + (index * 136) / (history.length - 1)},${24 - (value / peak) * 22}`
 			)
 			.join(' ');
 	}
@@ -46,12 +45,17 @@
 						role="img"
 						aria-label={`${i18n.t('reportsPanel.metrics.revenue')} · ${i18n.format.days(windowDays)}`}
 					>
-						<polyline
-							points={trendPoints(history)}
-							fill="none"
-							stroke="var(--action-green)"
-							stroke-width="2"
-						/>
+						{#if history.length === 1}
+							<!-- A line needs two points, so the first day is a dot. -->
+							<circle cx="6" cy="13" r="6" fill="var(--action-green)" />
+						{:else}
+							<polyline
+								points={trendPoints(history)}
+								fill="none"
+								stroke="var(--action-green)"
+								stroke-width="2"
+							/>
+						{/if}
 					</svg>
 					<strong>{i18n.format.currency(revenue)}</strong>
 				</li>

@@ -357,12 +357,24 @@ describe('MoneyLedger loans', () => {
 	it('opens and focuses the loan an alert points at', async () => {
 		expect.assertions(3);
 		const game = gameWithLoan();
-		const { loanId } = renderLedger({ game, focusedLoanId: game.finance.loans[0]!.id });
-		await expect.element(document.getElementById(`finance-loan-${loanId}`)).toHaveFocus();
-		await expect
-			.element(page.getByRole('button', { name: 'Repay', exact: true }))
-			.toHaveAttribute('aria-expanded', 'true');
+		renderLedger({ game, focusedLoanId: game.finance.loans[0]!.id });
+		const repay = page.getByRole('button', { name: 'Repay', exact: true });
+		// A real button, because Space on anything else pauses the game.
+		await expect.element(repay).toHaveFocus();
+		await expect.element(repay).toHaveAttribute('aria-expanded', 'true');
 		await expect.element(page.getByLabelText('Repay amount')).toBeVisible();
+	});
+
+	it('only says that Repay controls the loan actions while they are there', async () => {
+		expect.assertions(3);
+		renderLedger({ game: gameWithLoan() });
+		const repay = page.getByRole('button', { name: 'Repay', exact: true });
+		await repay.click();
+		const controls = repay.element().getAttribute('aria-controls');
+		expect(document.getElementById(controls!)).not.toBeNull();
+		await page.getByRole('button', { name: /^Pay off/ }).click();
+		await expect.element(button('Confirm payoff')).toBeVisible();
+		await expect.element(repay).not.toHaveAttribute('aria-controls');
 	});
 
 	it('disables every loan command while another one runs', async () => {
