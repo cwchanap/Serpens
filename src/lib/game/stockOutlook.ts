@@ -1,12 +1,7 @@
 import { applyProductInventoryAging } from './productDynamics';
 import { getProductDefinition } from './products';
 import { REPLENISHMENT_INTERVAL_DAYS } from './retailSupply';
-import {
-	addStoreProductStockLot,
-	consumeStoreProductStock,
-	getStoreProductStock,
-	type StoreProductStatus
-} from './stock';
+import { addStoreProductStockLot, consumeStoreProductStock, getStoreProductStock } from './stock';
 import type { StockRecoveryView } from './stockRecovery';
 import type { StoreProduct } from './types';
 
@@ -125,12 +120,26 @@ function countDaysLeft(product: StoreProduct, cycleCap: number, currentDay: numb
 	return days;
 }
 
-/** Stock that all spoils before today's sales is on the shelf, but not healthy. */
-export function getShelfStatus(
-	status: StoreProductStatus,
-	outlook: StockOutlook
-): StoreProductStatus {
-	return status === 'Healthy' && outlook.days[0]!.spoiled ? 'At risk' : status;
+/**
+ * Spoilage leaves too little on the shelf for a day's sales on or before the
+ * next check day. Without demand it takes an empty shelf, which is certain.
+ */
+export function spoilsBeforeRefill(
+	product: StoreProduct,
+	cycleCap: number | null,
+	currentDay: number,
+	nextCheckDay: number
+): boolean {
+	let shelf = product;
+	let spoiled = false;
+	for (let day = currentDay; day <= nextCheckDay; day += 1) {
+		const sales = cycleCap === null ? 0 : getDailySales(cycleCap, day - currentDay);
+		const projected = projectDay(shelf, day, sales);
+		spoiled ||= projected.wasteUnits > 0;
+		if (spoiled && (projected.available <= 0 || projected.available < sales)) return true;
+		shelf = projected.shelf;
+	}
+	return false;
 }
 
 /** Plus/minus step for reorder and target controls, scaled to the product's target. */

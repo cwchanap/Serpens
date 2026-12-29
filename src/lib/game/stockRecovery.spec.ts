@@ -695,3 +695,72 @@ describe('cycle risk read model', () => {
 		expect(generous.effectiveLevels.targetStock).toBe(100);
 	});
 });
+
+describe('stock that spoils before the refill', () => {
+	// Produce keeps for ten days: a lot from day 1 is gone on day 11, and the
+	// refill after day 7 comes on day 14.
+	function produceGame(
+		lots: StoreProduct['lots'],
+		{ day = 9, soldPerDay = 2 }: { day?: number; soldPerDay?: number | null } = {}
+	): GameState {
+		const reports =
+			soldPerDay === null
+				? []
+				: [
+						salesReport(day - 1, 'store-1', [
+							{
+								productId: 'produce',
+								unitsSold: soldPerDay,
+								stockoutLostDemand: 0,
+								demandMissed: 0
+							}
+						])
+					];
+		const game = createNewGame('grocery', 292_601);
+		return {
+			...game,
+			day,
+			reports,
+			stores: [{ ...game.stores[0]!, products: [product('produce', { lots })] }]
+		};
+	}
+
+	function riskOf(game: GameState): boolean {
+		const viewRisk = viewFor(game, 'produce').atRisk;
+		const alertRisk =
+			buildStockRiskStatusContexts(game, game.stores[0]!.id).get('produce')?.atRisk ?? false;
+		expect(alertRisk).toBe(viewRisk);
+		return viewRisk;
+	}
+
+	test('warns days ahead although the units would cover the demand', () => {
+		expect(riskOf(produceGame([{ receivedDay: 1, quantity: 60 }]))).toBe(true);
+	});
+
+	test('warns without sales reports, because the spoil day is certain', () => {
+		expect(riskOf(produceGame([{ receivedDay: 1, quantity: 60 }], { soldPerDay: null }))).toBe(
+			true
+		);
+	});
+
+	test('warns when the younger units left over are too few', () => {
+		const lots = [
+			{ receivedDay: 1, quantity: 60 },
+			{ receivedDay: 7, quantity: 5 }
+		];
+		expect(riskOf(produceGame(lots))).toBe(true);
+	});
+
+	test('stays quiet when younger units cover the days to the refill', () => {
+		const lots = [
+			{ receivedDay: 1, quantity: 60 },
+			{ receivedDay: 7, quantity: 20 }
+		];
+		expect(riskOf(produceGame(lots))).toBe(false);
+	});
+
+	test('stays quiet when the refill comes before the spoil day', () => {
+		expect(riskOf(produceGame([{ receivedDay: 7, quantity: 60 }]))).toBe(false);
+		expect(riskOf(produceGame([{ receivedDay: 1, quantity: 60 }], { day: 7 }))).toBe(false);
+	});
+});

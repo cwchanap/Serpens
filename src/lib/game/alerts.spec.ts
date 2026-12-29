@@ -531,6 +531,19 @@ describe('collectGameAlerts', () => {
 		expect(alerts[0]).toMatchObject({ kind: 'store-stock-risk', storeId: 'store-1' });
 	});
 
+	it('flags a well-stocked store whose produce spoils before the next refill', () => {
+		expect.assertions(1);
+		const produce = product({
+			productId: 'produce',
+			lots: [{ receivedDay: 1, quantity: 60 }]
+		});
+		const game = baseGame({ day: 9, stores: [store({ products: [produce] })] });
+
+		expect(collectGameAlerts(game)).toMatchObject([
+			{ kind: 'store-stock-risk', storeId: 'store-1' }
+		]);
+	});
+
 	it('selection and localization agree on risk-only stores under the shared context map', () => {
 		expect.assertions(2);
 		const game = riskOnlyGame();

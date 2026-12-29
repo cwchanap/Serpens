@@ -6,6 +6,7 @@ import {
 	REPLENISHMENT_INTERVAL_DAYS,
 	resolveRetailSupplyContext
 } from './retailSupply';
+import { spoilsBeforeRefill } from './stockOutlook';
 import {
 	getEffectiveStockLevels,
 	getStoreProductStock,
@@ -17,7 +18,8 @@ import type {
 	GameState,
 	ProductId,
 	RetailReplenishmentContext,
-	RetailReplenishmentOutcome
+	RetailReplenishmentOutcome,
+	StoreProduct
 } from './types';
 
 export type StockRecoveryEligibility =
@@ -52,9 +54,10 @@ export interface StockRecoveryView {
 	 */
 	cycleCap: number | null;
 	/**
-	 * Precomputed cycle risk from the read model: known history AND current
-	 * stock under ceil(cap × days / 7). Target sizing does not clear the
-	 * immediate risk — a large target cannot sell units that are not on shelf.
+	 * Precomputed risk that the shelf runs out before the refill: known history
+	 * AND current stock under ceil(cap × days / 7), or stock that spoils first
+	 * (`spoilsBeforeRefill`). Target sizing does not clear the immediate risk —
+	 * a large target cannot sell units that are not on shelf.
 	 */
 	atRisk: boolean;
 	supplyContext: RetailReplenishmentContext;
@@ -81,17 +84,21 @@ export function getProjectedCycleNeed(cycleCap: number, salesDaysUntilRefill: nu
 	return Math.ceil((cycleCap * salesDaysUntilRefill) / REPLENISHMENT_INTERVAL_DAYS);
 }
 
-/** The truthful cycle-risk rule, shared verbatim by the views and the lightweight alert contexts. */
-function isCycleRisk(
+/** The truthful risk rule, shared verbatim by the views and the lightweight alert contexts. */
+function isShelfAtRisk(
+	product: StoreProduct,
 	cycleCap: number | null,
-	currentStock: number,
-	salesDaysUntilRefill: number,
+	currentDay: number,
 	replenishable: boolean
 ): boolean {
-	return (
+	const shortOfDemand =
 		replenishable &&
 		cycleCap !== null &&
-		currentStock < getProjectedCycleNeed(cycleCap, salesDaysUntilRefill)
+		getStoreProductStock(product) <
+			getProjectedCycleNeed(cycleCap, getSalesDaysUntilRefill(currentDay));
+	return (
+		shortOfDemand ||
+		spoilsBeforeRefill(product, cycleCap, currentDay, getNextReplenishmentCheckDay(currentDay))
 	);
 }
 
@@ -175,10 +182,10 @@ export function buildStoreStockRecoveryViews(
 		// stock under the inclusive projected need. No history means coverage is
 		// unverified — never certified.
 		const cycleCap = getSellableDemandCap(game, storeId, product.productId);
-		const atRisk = isCycleRisk(
+		const atRisk = isShelfAtRisk(
+			product,
 			cycleCap,
-			currentStock,
-			salesDaysUntilRefill,
+			game.day,
 			startingProductIds.includes(product.productId)
 		);
 
@@ -218,15 +225,14 @@ export function buildStockRiskStatusContexts(
 	if (!store) {
 		return new Map();
 	}
-	const salesDaysUntilRefill = getSalesDaysUntilRefill(game.day);
 	const startingProductIds = getArchetype(store.archetypeId).startingProductIds;
 	return new Map(
 		store.products.map((product) => {
 			const effective = getEffectiveStockLevels(product, inventoryPolicy);
-			const atRisk = isCycleRisk(
+			const atRisk = isShelfAtRisk(
+				product,
 				getSellableDemandCap(game, storeId, product.productId),
-				getStoreProductStock(product),
-				salesDaysUntilRefill,
+				game.day,
 				startingProductIds.includes(product.productId)
 			);
 			return [
