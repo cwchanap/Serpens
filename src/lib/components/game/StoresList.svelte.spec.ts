@@ -70,6 +70,23 @@ const supplySelect = (cityName: string) =>
 	page.getByLabelText(`Local supply source for ${cityName}`);
 
 describe('StoresList', () => {
+	it('marks a store whose produce spoils before the next refill', async () => {
+		expect.assertions(1);
+		const grocery = createNewGame('grocery', 2).stores[0]!;
+		const products = grocery.products
+			.filter((product) => product.productId === 'produce')
+			.map((product) => ({
+				...product,
+				reorderThreshold: 30,
+				lots: [{ receivedDay: 1, quantity: 76 }]
+			}));
+		renderList({ ...base, day: 9, stores: [{ ...grocery, id: 'store-1', products }] });
+
+		await expect
+			.element(page.getByTestId('store-row-store-1').getByRole('button', { name: /At risk/ }))
+			.toBeVisible();
+	});
+
 	it('shows a row per store with its figures and opens it', async () => {
 		expect.assertions(4);
 		const { props } = renderList(

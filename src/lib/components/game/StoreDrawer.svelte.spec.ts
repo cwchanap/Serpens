@@ -143,7 +143,7 @@ describe('StoreDrawer', () => {
 			.toHaveTextContent('Soft Drinks unlocks at level 4');
 	});
 
-	it('marks a product whose whole stock spoils before the sales of the day', async () => {
+	it('marks a product whose whole stock spoils before the next refill', async () => {
 		expect.assertions(3);
 		const grocery = createNewGame('grocery', 2).stores[0]!;
 		const products = grocery.products
@@ -154,11 +154,11 @@ describe('StoreDrawer', () => {
 				lots: [{ receivedDay: 1, quantity: 76 }]
 			}));
 		const store = { ...grocery, id: 'store-1', products };
-		const { rerender } = renderDrawer(gameWith([store], { day: 10 }));
+		const { rerender } = renderDrawer(gameWith([store], { day: 7 }));
 		const card = page.getByTestId('product-card-produce');
 		await expect.element(card).toHaveAttribute('data-stock-status', 'Healthy');
 
-		await rerender(drawerProps(gameWith([store], { day: 11 })));
+		await rerender(drawerProps(gameWith([store], { day: 8 })));
 		await expect.element(card).toHaveAttribute('data-stock-status', 'At risk');
 		await expect.element(card).toHaveAccessibleName(/76 in stock, At risk/);
 	});

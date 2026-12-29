@@ -50,7 +50,7 @@ export function resolveStoreInventoryPolicy(
 /**
  * Caller-owned read model for the alert pipeline (HPA-1199 UAT #1, fix round
  * 1): resolve every store's effective inventory policy exactly once and
- * precompute its cycle-risk flag, so alert selection (collectGameAlerts) and
+ * precompute its risk flag, so alert selection (collectGameAlerts) and
  * localization (localizeAlert) consume the same derived contexts and cannot
  * drift — including risk-only products above their reorder threshold. The
  * lightweight risk contexts keep the all-store path off the full-history
