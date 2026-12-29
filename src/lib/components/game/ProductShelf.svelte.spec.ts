@@ -393,18 +393,22 @@ describe('ProductShelf', () => {
 	});
 
 	it('warns days before the stock spoils without claiming a sales shortage', async () => {
-		expect.assertions(3);
-		renderShelf(
-			gameWith(shelfProduct('produce', 72), {
-				day: 9,
-				reports: salesHistory('produce', [2, 2])
-			})
-		);
+		expect.assertions(4);
+		const game = gameWith(shelfProduct('produce', 72), {
+			day: 9,
+			reports: salesHistory('produce', [2, 2])
+		});
+		// Only a grocery store restocks produce and shows the refill details.
+		renderShelf({
+			...game,
+			stores: game.stores.map((store) => ({ ...store, archetypeId: 'grocery' as const }))
+		});
 
 		await expect.element(page.getByTestId('stock-status')).toHaveTextContent('At risk');
 		await expect
 			.element(page.getByRole('listitem', { name: 'Day 11: stock spoils before sales' }))
 			.toBeVisible();
+		await expect.element(page.getByTestId('recovery-eligibility')).toBeInTheDocument();
 		await expect.element(page.getByTestId('recovery-cycle')).not.toBeInTheDocument();
 	});
 
