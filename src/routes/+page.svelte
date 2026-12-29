@@ -988,6 +988,7 @@
 			view={session.activeMapView}
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
 			drawerOpen={sideDrawerOpen}
+			objectivesExpanded={scenarios.showProgress && scenarios.objectivesExpanded}
 			showTracks={session.showTracks}
 			onToggleTracks={() => session.setShowTracks(!session.showTracks)}
 			onOpenAdvisor={(productId) => planner.open(productId)}

@@ -1547,6 +1547,36 @@ test('challenge objectives stay readable in short windows with guidance showing'
 	}
 });
 
+test('Show tracks never covers the challenge objectives', async ({ browser }) => {
+	test.slow();
+	const { context, page } = await openGame(browser, { viewport: { width: 1440, height: 900 } });
+	await startFirstProfit(page);
+	await pauseActiveSimulation(page);
+	await switchMap(page, 'industry');
+	await expect(page.getByTestId('opening-guidance')).toBeVisible();
+	const showTracks = page.getByRole('button', { name: 'Show tracks', exact: true });
+	const strip = page.locator('.scenario-progress');
+	const lastLine = page.locator('#scenario-objective-panel .contributors').last();
+	for (const viewport of [
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 }
+	]) {
+		await page.setViewportSize(viewport);
+		await expect(showTracks).toBeVisible();
+		await page.getByRole('button', { name: 'Show objective details', exact: true }).click();
+		await strip.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+		const coveredPoints = await lastLine.evaluate((node) => {
+			const { x, y, width, height } = node.getBoundingClientRect();
+			return Array.from({ length: 21 }, (_, step) => x + 1 + ((width - 2) * step) / 20).filter(
+				(pointX) => !node.contains(document.elementFromPoint(pointX, y + height / 2))
+			);
+		});
+		expect(coveredPoints, `${viewport.width}x${viewport.height}`).toEqual([]);
+		await page.getByRole('button', { name: 'Hide objective details', exact: true }).click();
+	}
+	await context.close();
+});
+
 test('challenge world list reserves clickable city cards without opening guidance', async ({
 	browser
 }) => {

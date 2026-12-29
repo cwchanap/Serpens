@@ -165,6 +165,7 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		view: live.view,
 		guidanceVisible: false,
 		drawerOpen: false,
+		objectivesExpanded: false,
 		showTracks: false,
 		onToggleTracks: vi.fn(),
 		onOpenAdvisor: () => {}

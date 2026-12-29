@@ -9,9 +9,19 @@ import ConstructionControls from './ConstructionControls.svelte';
 type ConstructionUi = ReturnType<typeof createConstructionUi>;
 
 function renderControls(
-	overrides: { view?: MapViewId; placing?: boolean; showTracks?: boolean } = {}
+	overrides: {
+		view?: MapViewId;
+		placing?: boolean;
+		showTracks?: boolean;
+		objectivesExpanded?: boolean;
+	} = {}
 ) {
-	const { view = 'industry', placing = false, showTracks = false } = overrides;
+	const {
+		view = 'industry',
+		placing = false,
+		showTracks = false,
+		objectivesExpanded = false
+	} = overrides;
 	const onToggleTracks = vi.fn();
 	render(ConstructionControls, {
 		ui: {
@@ -24,6 +34,7 @@ function renderControls(
 		view,
 		guidanceVisible: false,
 		drawerOpen: false,
+		objectivesExpanded,
 		showTracks,
 		onToggleTracks,
 		onOpenAdvisor: vi.fn()
@@ -46,6 +57,11 @@ describe('Show tracks button', () => {
 
 	it.each(['retail', 'world'] as const)('is not on the %s map', async (view) => {
 		const { button } = renderControls({ view });
+		await expect.element(button).not.toBeInTheDocument();
+	});
+
+	it('makes room for expanded challenge objectives', async () => {
+		const { button } = renderControls({ objectivesExpanded: true });
 		await expect.element(button).not.toBeInTheDocument();
 	});
 

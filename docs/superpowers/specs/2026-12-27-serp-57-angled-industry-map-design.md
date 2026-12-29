@@ -75,7 +75,7 @@ There is no height limit. Of the 36 pictures before SERP-55, 35 were at most abo
 
 Draw order follows the centre of the footprint, from back to front. This is correct for the 1×1 and 2×2 footprints that the game has. A resource under a building is not drawn. Each building gets one soft shadow on the ground, and the bobbing is removed.
 
-From bottom to top: ground, rail, build previews, shadows, standing pictures, then outlines, activity and status markers.
+From bottom to top: ground, rail, placement preview, shadows, standing pictures, rail preview, then outlines, activity and status markers.
 
 ### Build previews
 
@@ -83,17 +83,18 @@ From bottom to top: ground, rail, build previews, shadows, standing pictures, th
 - **Resource land:** the few valid anchors keep their brighter colour and also get a 2×2 outline.
 - **Hover while placing** outlines the 2×2 footprint that the click will use. For each new preview, the industry scene works out the anchor of every tile once, with the same order as `resolveIndustryPlacementAnchorTileId`: the tile itself when it is a valid anchor, then the first valid anchor in preview order that covers it, then the tile itself. For example, the only pump site in the starter city is (3,19), so pointing at (4,20) outlines (3,19) to (4,20). The map view only gets the footprint to draw. The click still reports the ground tile under the pointer, and the existing resolver decides.
 - **Existing buildings** keep their teal outline while placing, now as a diamond, because the half see-through picture alone does not show where the footprint ends.
-- **Rail** keeps one smaller diamond per cell.
+- **Rail** keeps one smaller diamond per cell. The path lies above the standing pictures, because a building can hide all of it.
 
 ### Picking
 
 | State | A click or hover means |
 | --- | --- |
-| Normal, and routing rail | The front-most building or resource with a visible pixel under the pointer, otherwise the ground tile |
+| Normal | The front-most building or resource with a visible pixel under the pointer, otherwise the ground tile |
+| Routing rail | The front-most building with a visible pixel under the pointer, otherwise the ground tile. Resources are drawn half see-through |
 | `placementPreview` is set | A resource that the building needs, if it has a visible pixel under the pointer, otherwise the ground tile. Existing buildings and the other resources are drawn half see-through |
 | Show tracks is on | Always the ground tile. Buildings and resources are drawn half see-through |
 
-One rule covers all three rows: a solid picture takes the click, and a see-through one lets it pass.
+One rule covers all four rows: a solid picture takes the click, and a see-through one lets it pass.
 
 - A building is reported as its own anchor tile through the existing `tileSelected` event. Selection and rail routing already accept any tile of a footprint.
 - A resource picture stands for its own tile. About half of it rises in front of the tiles behind, so without this rule a click on the top of the spring would be refused while placing a pump.
@@ -106,7 +107,7 @@ Buildings can hide a whole rail segment. With packaging plants at (26,6) and (29
 
 - **Show tracks** is an on and off button, off at first. While it is on, buildings and resources are half see-through, every rail cell gets a light tint, and a click means the ground tile. Clicking a track opens today's rail card with its upgrade and demolish buttons. The tint is needed because track has little contrast with the industrial ground.
 - It stays on until the player turns it off, so several segments can be checked in a row. Time keeps running, and Escape does nothing here, because it is a way of looking and not a build step.
-- The button sits in the slot of the placement plaque and is only shown on the industry map while nothing is being placed or routed. Starting a placement or a route, or loading or restarting a game, turns it off. Routing therefore keeps its roof clicks.
+- The button sits in the slot of the placement plaque and is only shown on the industry map while nothing is being placed or routed, and while the challenge objectives are closed, because the open list can reach down to that slot. Starting a placement or a route, or loading or restarting a game, turns it off. Routing therefore keeps its roof clicks.
 - It stays usable when building rail is blocked, because looking at a segment is always allowed. The card already disables what isn't allowed.
 - It is a normal button with a text label and the existing rail icon, so it works the same with mouse, touch and keyboard. The label is added in all three languages.
 
