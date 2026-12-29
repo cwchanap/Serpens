@@ -1557,7 +1557,9 @@ describe('MoneyDetails', () => {
 			stores: [],
 			summary: { ...summary, latest: undefined }
 		});
-		expect(document.querySelector('.product-pressure-evidence')).toBeNull();
+		await expect
+			.element(page.getByRole('region', { name: 'Product pressure evidence' }))
+			.not.toBeInTheDocument();
 	});
 
 	it('falls back to the store id in pressure rows when the store is not in the stores prop', async () => {

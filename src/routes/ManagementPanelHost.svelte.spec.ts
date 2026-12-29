@@ -622,6 +622,28 @@ describe('ManagementPanelHost', () => {
 		expect(props.ui.focusedFinanceLoanId).toBeNull();
 	});
 
+	it('keeps a loan that an alert asked for while another action was saving', async () => {
+		const game = compositionGame();
+		const props = hostProps({ openAt: 'ledger', game });
+		let finishSaving!: (result: { status: 'sandbox-committed'; changed: true }) => void;
+		const saving = new Promise<{ status: 'sandbox-committed'; changed: true }>((resolve) => {
+			finishSaving = resolve;
+		});
+		props.commands.payOffFinanceLoan = vi.fn().mockReturnValue(saving);
+		props.ui.focusFinance(game.finance.loans[0]!.id);
+		render(ManagementPanelHost, props);
+
+		await page.getByRole('button', { name: /^Pay off/ }).click();
+		await page.getByRole('button', { name: 'Confirm payoff' }).click();
+		props.ui.focusFinance('another-loan');
+		finishSaving({ status: 'sandbox-committed', changed: true });
+		await expect
+			.element(page.getByRole('button', { name: 'Confirm payoff' }))
+			.not.toBeInTheDocument();
+
+		expect(props.ui.focusedFinanceLoanId).toBe('another-loan');
+	});
+
 	it('returns to the loan when the same alert is opened again', async () => {
 		const game = compositionGame();
 		const card = `finance-loan-${game.finance.loans[0]!.id}`;
