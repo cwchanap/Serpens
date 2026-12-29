@@ -415,7 +415,7 @@
 
 	/* Inside the page's positioned map surface the world map fills the phone
 	   inset instead of keeping the standalone 34rem floor. */
-	@media (max-width: 600px) {
+	@media (max-width: 600px), (max-width: 1140px) and (max-height: 480px) {
 		:global(.map-surface) .world-map {
 			min-height: 0;
 		}

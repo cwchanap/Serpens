@@ -135,6 +135,30 @@ describe('GameTray', () => {
 		await unmount();
 	});
 
+	it('clears the compact time row in short landscape windows', async () => {
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		for (const [width, height] of [
+			[844, 390],
+			[1024, 400]
+		] as const) {
+			await page.viewport(width, height);
+			const { unmount } = render(GameTray, {
+				...baseProps({ children: tallContent }),
+				variant: 'wide'
+			});
+			const rect = page.getByRole('dialog', { name: 'Supply' }).element().getBoundingClientRect();
+
+			// Compact time row top: edge-bottom 90 + 6 + time-height 48 = 144;
+			// the tray stops at the float clearance 152px above the bottom.
+			expect(rect.bottom).toBeCloseTo(height - 152, 0);
+			expect(rect.bottom).toBeLessThanOrEqual(height - 144);
+			expect(rect.top).toBeGreaterThanOrEqual(70);
+			await unmount();
+		}
+	});
+
 	it('spans wider in the wide variant', async () => {
 		await page.viewport(1440, 900);
 		const { unmount } = render(GameTray, baseProps({ variant: 'wide' }));
