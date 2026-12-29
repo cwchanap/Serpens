@@ -1190,6 +1190,33 @@
 		--strip-list-reserve: calc(var(--world-list-reserve) + var(--frame-gap));
 	}
 
+	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+		.app[data-active-map-view='world'] .map-layout {
+			--world-list-width: min(14rem, 36vw);
+		}
+
+		.app[data-active-map-view='world'] .scenario-progress {
+			left: calc(var(--frame-edge-left) + var(--world-list-width) + var(--frame-gap));
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+		}
+
+		.app[data-active-map-view='world'] .map-layout.opening-guidance-visible .scenario-progress {
+			max-height: calc(
+				(100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--frame-gap)) / 2
+			);
+		}
+
+		.app[data-active-map-view='world'] .map-layout.opening-guidance-visible .opening-guidance {
+			position: fixed;
+			top: calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px));
+			right: var(--frame-edge-right);
+			bottom: var(--frame-float-bottom);
+			left: calc(var(--frame-edge-left) + var(--world-list-width) + var(--frame-gap));
+			margin: 0;
+			overflow: auto;
+		}
+	}
+
 	/* The guidance card is in flow at the bottom of the layout (the only
 	   in-flow child; margin-top auto bottom-anchors it in the flex column).
 	   --frame-float-bottom lifts the whole card clear of both bottom-edge frame

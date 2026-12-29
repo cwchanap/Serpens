@@ -454,6 +454,16 @@
 		}
 	}
 
+	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+		:global(.map-surface) .world-node-list,
+		:global(.map-layout.opening-guidance-visible .map-surface) .world-node-list {
+			--world-list-top: var(--frame-edge-top);
+			top: var(--world-list-top);
+			bottom: var(--frame-float-bottom);
+			width: var(--world-list-width, min(14rem, 36vw));
+		}
+	}
+
 	.world-city-group .world-node-card {
 		position: relative;
 		padding-left: 3.6rem;

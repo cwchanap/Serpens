@@ -746,7 +746,7 @@
 		outline-offset: 2px;
 	}
 
-	@media (max-width: 600px) {
+	@media (max-width: 600px), (max-width: 1140px) and (max-height: 480px) {
 		.alert-column {
 			gap: 12px;
 		}
