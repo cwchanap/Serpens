@@ -40,10 +40,11 @@ import {
 	menuTrigger,
 	openAlertList,
 	openMenu,
-	openStoreDetail,
+	openShelf,
 	pauseActiveSimulation,
+	productShelf,
 	statusBar,
-	storeDetail,
+	storeDrawer,
 	switchMap,
 	timeControls
 } from './gameE2eHelpers';
@@ -612,11 +613,11 @@ const REACH_ROWS: ReachRow[] = [
 			await expect(dialog.locator('.build-menu h2')).toHaveText(/Build Retail/i);
 		}
 	},
-	movedDestinationRow('stores.stores', 'Stores', 'stores', 't', async (dialog) => {
-		await expect(dialog.locator('#stores-heading')).toHaveText('Stores');
+	movedDestinationRow('stores.stores', 'Stores', null, 't', async (dialog) => {
+		await expect(dialog.getByTestId('stores-list')).toBeVisible();
 	}),
-	movedDestinationRow('stores.rules', 'Stores', 'rules', 'p', async (dialog) => {
-		await expect(dialog.locator('#policy-heading')).toHaveText('Policies');
+	movedDestinationRow('stores.rules', 'Stores', null, 'p', async (dialog) => {
+		await expect(dialog.getByRole('group', { name: 'Company rules' })).toBeVisible();
 	}),
 	movedDestinationRow('staff', 'Staff', 'staff', 'h', async (dialog) => {
 		await expect(
@@ -948,13 +949,12 @@ test('typing a stock field keeps text and blocks map keys until the drawer close
 	try {
 		const canvas = await waitRetailReady(page);
 		await startRunningClock(page);
-		await page.getByRole('button', { name: /open details/i }).click();
-		const detail = page.getByRole('dialog').filter({
-			has: page.getByRole('tab', { name: /^stock$/i })
-		});
+		const detail = storeDrawer(page, 'Store #1');
 		await expect(detail).toBeVisible();
+		const shelf = await openShelf(page, 'bottled-water');
+		await expect(shelf).toBeVisible();
 
-		const stockField = page.getByRole('spinbutton', {
+		const stockField = shelf.getByRole('spinbutton', {
 			name: /reorder threshold for bottled water/i
 		});
 		await stockField.focus();
@@ -1013,10 +1013,10 @@ test('live drawer and tray keep the map usable and time running', async ({ brows
 
 		await clickCanvasTile(retail.page, canvas, 9, 4);
 		await expect(storesDialog).toHaveCount(0);
-		const tileDialog = retail.page.getByRole('dialog', { name: /tile details/i });
-		await expect(tileDialog).toBeVisible();
+		const storeDetail = storeDrawer(retail.page, 'Store #2');
+		await expect(storeDetail).toBeVisible();
 		await expect(await visibleDialogs(retail.page)).toHaveCount(1);
-		await expect(tileDialog).toContainText('Store #2');
+		await expect(storeDetail).toContainText('Store #2');
 		const dayAfterSwap = await readDay(retail.page);
 		await retail.page.clock.fastForward(1_000);
 		await expect.poll(() => readDay(retail.page)).toBe(dayAfterSwap + 1);
@@ -1316,24 +1316,20 @@ test('one-panel transitions keep destinations, placements, rail and store detail
 	});
 	try {
 		const retailCanvas = await waitRetailReady(page);
-		const tileCard = page.getByRole('dialog', { name: 'Tile details', exact: true });
-		await expect(tileCard).toBeVisible();
+		const detail = storeDrawer(page, 'Store #1');
+		await expect(detail).toBeVisible();
 		await expect(await visibleDialogs(page)).toHaveCount(1);
 
 		// Store detail closes on a map switch; returning and clicking the store
-		// shows its tile card, not the stale store detail.
-		const detail = await openStoreDetail(page);
-		await expect(detail).toBeVisible();
-		await expect(await visibleDialogs(page)).toHaveCount(1);
+		// reopens it instead of restoring a stale selection.
 		await statusBar(page).getByRole('button', { name: 'Industry City Map', exact: true }).click();
 		await waitIndustryReady(page);
-		await expect(storeDetail(page)).toHaveCount(0);
+		await expect(detail).toHaveCount(0);
 		await expect(await visibleDialogs(page)).toHaveCount(0);
 		await statusBar(page).getByRole('button', { name: 'Retail City Map', exact: true }).click();
 		await waitRetailReady(page);
 		await clickCanvasTile(page, retailCanvas, store.mapX + 1, store.mapY + 1);
-		await expect(tileCard).toBeVisible();
-		await expect(storeDetail(page)).toHaveCount(0);
+		await expect(detail).toBeVisible();
 		await expect(await visibleDialogs(page)).toHaveCount(1);
 		await page.keyboard.press('Escape');
 		await expect(await visibleDialogs(page)).toHaveCount(0);
@@ -1404,12 +1400,12 @@ test('Escape closes surfaces in the spec order (modal, placement/rail, drawer/tr
 		const main = page.locator('main.app');
 		await expect(await visibleDialogs(page)).toHaveCount(0);
 
-		// Selection: Escape clears the tile card and does not open the menu.
+		// Selection: Escape clears the store drawer and does not open the menu.
 		await clickCanvasTile(page, canvas, store.mapX + 1, store.mapY + 1);
-		const tileCard = page.getByRole('dialog', { name: 'Tile details', exact: true });
-		await expect(tileCard).toBeVisible();
+		const storeDetail = storeDrawer(page, 'Store #1');
+		await expect(storeDetail).toBeVisible();
 		await page.keyboard.press('Escape');
-		await expect(tileCard).toHaveCount(0);
+		await expect(storeDetail).toHaveCount(0);
 		await expect(await visibleDialogs(page)).toHaveCount(0);
 
 		// Drawer and tray: Escape closes each and does not open the menu.
@@ -1947,21 +1943,17 @@ test('grouped stock alert shares one picture, lists both stores, and counts two 
 		await expect(rows.nth(1)).toHaveAttribute('aria-label', 'Store #2: Bottled Water and Snacks');
 
 		await rows.nth(0).click();
-		const firstDetail = page
-			.getByRole('dialog')
-			.filter({ has: page.getByRole('tab', { name: /^stock$/i }) });
+		const firstDetail = storeDrawer(page, 'Store #1');
 		await expect(firstDetail).toBeVisible();
-		await expect(firstDetail).toContainText('Store #1');
+		await expect(productShelf(page)).toHaveAttribute('data-product-id', 'bottled-water');
 		await expect(await visibleDialogs(page)).toHaveCount(1);
 		await closeVisibleDialog(page);
 
 		await stockPicture.click();
 		await rows.nth(1).click();
-		const secondDetail = page
-			.getByRole('dialog')
-			.filter({ has: page.getByRole('tab', { name: /^stock$/i }) });
+		const secondDetail = storeDrawer(page, 'Store #2');
 		await expect(secondDetail).toBeVisible();
-		await expect(secondDetail).toContainText('Store #2');
+		await expect(productShelf(page)).toHaveAttribute('data-product-id', 'bottled-water');
 		await expect(await visibleDialogs(page)).toHaveCount(1);
 	} finally {
 		await context.close();
@@ -2397,16 +2389,13 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 		};
 		try {
 			const canvas = await waitRetailReady(page);
-			// Selection cards: bootstrap store tile card and store detail.
-			let dialog = page.getByRole('dialog');
+			// Selection cards: bootstrap store drawer and product shelf.
+			const dialog = storeDrawer(page);
 			await expect(dialog).toBeVisible();
-			await audit('tile card');
-			await dialog.getByRole('button', { name: i18n.t('tileInspector.openDetails') }).click();
-			dialog = page.getByRole('dialog');
-			await expect(
-				dialog.getByRole('tab', { name: i18n.t('storeDetail.tabs.stock'), exact: true })
-			).toBeVisible();
-			await audit('store detail');
+			await audit('store drawer');
+			await openShelf(page, 'bottled-water');
+			await expect(productShelf(page)).toBeVisible();
+			await audit('product shelf');
 			await closeVisibleDialog(page);
 
 			// Frame controls.
@@ -2448,8 +2437,6 @@ for (const locale of ['en', 'ja', 'zh-Hant'] as const) {
 				expectedStoresClose
 			);
 			await audit('stores');
-			await stores.locator('.game-shell-tab').nth(1).click();
-			await audit('stores rules');
 			await closeVisibleDialog(page);
 
 			await barButtons.nth(2).click();
