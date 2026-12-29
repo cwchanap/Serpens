@@ -1151,7 +1151,9 @@
 		right: var(--frame-edge-right);
 		left: var(--frame-edge-left);
 		z-index: 9;
-		max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+		max-height: calc(
+			100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--strip-list-reserve, 0px)
+		);
 		overflow: auto;
 	}
 

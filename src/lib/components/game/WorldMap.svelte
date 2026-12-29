@@ -290,7 +290,7 @@
 	}
 
 	.world-node-list {
-		--world-list-top: min(calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px)), 50%);
+		--world-list-top: calc(var(--frame-edge-top) + var(--scenario-strip-space, 0px));
 		position: absolute;
 		left: var(--frame-edge-left);
 		/* Below the challenge strip when the page shows one. */
@@ -400,12 +400,8 @@
 			--world-list-bottom-reserve: calc(
 				var(--frame-float-bottom) + var(--og-card-h, 0px) + var(--frame-gap)
 			);
-			/* If the narrow-layout midpoint start would consume the reserved card
-			   band, lift the list only enough to preserve its minimum height. */
-			top: min(
-				var(--world-list-top),
-				calc(100% - var(--world-list-bottom-reserve) - var(--world-list-reserve))
-			);
+			/* The reserve is only a preference in short windows: the top stays below
+			   the challenge strip and the scrollable list shrinks instead. */
 			bottom: var(--world-list-bottom-reserve);
 		}
 	}
