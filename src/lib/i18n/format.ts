@@ -3,6 +3,8 @@ import type { SupportedLocale } from './locales';
 export interface LocaleFormatters {
 	currency(value: number): string;
 	signedCurrency(value: number): string;
+	/** Shows cents where whole dollars would read as zero and hide the sign. */
+	signedUnitCurrency(value: number): string;
 	integer(value: number): string;
 	decimal(value: number): string;
 	percent(value: number): string;
@@ -24,6 +26,12 @@ export function createLocaleFormatters(locale: SupportedLocale): LocaleFormatter
 		currencyDisplay: 'narrowSymbol',
 		signDisplay: 'exceptZero',
 		maximumFractionDigits: 0
+	});
+	const signedCentsFormatter = new Intl.NumberFormat(locale, {
+		style: 'currency',
+		currency: 'USD',
+		currencyDisplay: 'narrowSymbol',
+		signDisplay: 'exceptZero'
 	});
 	const integerFormatter = new Intl.NumberFormat(locale, {
 		maximumFractionDigits: 0
@@ -52,6 +60,11 @@ export function createLocaleFormatters(locale: SupportedLocale): LocaleFormatter
 	return {
 		currency: (value) => currencyFormatter.format(value),
 		signedCurrency: (value) => signedCurrencyFormatter.format(value),
+		signedUnitCurrency: (value) =>
+			(value !== 0 && Math.abs(value) < 0.5
+				? signedCentsFormatter
+				: signedCurrencyFormatter
+			).format(value),
 		integer: (value) => integerFormatter.format(value),
 		decimal: (value) => decimalFormatter.format(value),
 		percent: (value) => percentFormatter.format(value),

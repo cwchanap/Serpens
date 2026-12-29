@@ -683,7 +683,8 @@ export const en = {
 			stockout: 'Last-day stockout loss: {units} units',
 			liveStockout: 'Out of stock now',
 			liveReorder: 'Needs import now',
-			liveAtRisk: 'At risk before refill'
+			liveAtRisk: 'At risk before refill',
+			liveSpoiled: 'All of it spoils before today’s sales'
 		},
 		evidence: {
 			shelfPrice: 'Shelf price: {price}',

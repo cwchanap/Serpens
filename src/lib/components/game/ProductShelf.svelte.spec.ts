@@ -335,17 +335,21 @@ describe('ProductShelf', () => {
 	});
 
 	it.each([
-		['discount', '-$2', true],
-		['standard', '+$2', false]
-	] as const)('shows what a unit earns under the %s rule', async (pricing, amount, loss) => {
-		expect.assertions(2);
+		['discount', 34, '-$2', true],
+		['discount', 36, '-$0.32', true],
+		['standard', 34, '+$2', false],
+		['standard', 32, '$0', false]
+	] as const)('shows what a unit earns under the %s rule at $%i', async (...row) => {
+		expect.assertions(3);
+		const [pricing, sellingPrice, amount, loss] = row;
 		const base = createNewGame('electronics', 292_507);
 		const games = base.stores[0]!.products.find((product) => product.productId === 'games')!;
-		renderShelf(gameWith({ ...games, sellingPrice: 34 }, { policy: { ...base.policy, pricing } }));
+		renderShelf(gameWith({ ...games, sellingPrice }, { policy: { ...base.policy, pricing } }));
 
 		const margin = page.getByTestId('unit-margin');
 		await expect.element(margin).toHaveTextContent(amount);
 		expect(margin.element().classList.contains('loss')).toBe(loss);
+		expect(margin.element().getAttribute('title')).toContain(amount);
 	});
 
 	it('shows the days left beside the stock', async () => {
@@ -368,13 +372,20 @@ describe('ProductShelf', () => {
 	});
 
 	it('says that stock spoils before it can be sold', async () => {
-		expect.assertions(1);
+		expect.assertions(4);
 		renderShelf(
 			gameWith(shelfProduct('produce', 72), {
 				day: 11,
 				reports: salesHistory('produce', [5, 5])
 			})
 		);
+
+		// The units are still on the shelf, but they are no healthy stock.
+		await expect.element(page.getByTestId('shelf-stock')).toHaveTextContent('72');
+		await expect.element(page.getByTestId('stock-status')).toHaveTextContent('At risk');
+		await expect
+			.element(page.getByTestId('product-pressure'))
+			.toHaveTextContent('All of it spoils before today’s sales');
 
 		await expect
 			.element(page.getByRole('listitem', { name: 'Day 11: stock spoils before sales' }))

@@ -675,7 +675,8 @@ export const zhHant = {
 			stockout: '最近已完成日的缺貨損失：{units} 單位',
 			liveStockout: '目前缺貨',
 			liveReorder: '目前需要補貨',
-			liveAtRisk: '補充前有缺貨風險'
+			liveAtRisk: '補充前有缺貨風險',
+			liveSpoiled: '全部在今日銷售前過期'
 		},
 		evidence: {
 			shelfPrice: '貨架價格：{price}',

@@ -1,7 +1,12 @@
 import { applyProductInventoryAging } from './productDynamics';
 import { getProductDefinition } from './products';
 import { REPLENISHMENT_INTERVAL_DAYS } from './retailSupply';
-import { addStoreProductStockLot, consumeStoreProductStock, getStoreProductStock } from './stock';
+import {
+	addStoreProductStockLot,
+	consumeStoreProductStock,
+	getStoreProductStock,
+	type StoreProductStatus
+} from './stock';
 import type { StockRecoveryView } from './stockRecovery';
 import type { StoreProduct } from './types';
 
@@ -118,6 +123,14 @@ function countDaysLeft(product: StoreProduct, cycleCap: number, currentDay: numb
 		days += 1;
 	}
 	return days;
+}
+
+/** Stock that all spoils before today's sales is on the shelf, but not healthy. */
+export function getShelfStatus(
+	status: StoreProductStatus,
+	outlook: StockOutlook
+): StoreProductStatus {
+	return status === 'Healthy' && outlook.days[0]!.spoiled ? 'At risk' : status;
 }
 
 /** Plus/minus step for reorder and target controls, scaled to the product's target. */

@@ -17,7 +17,7 @@
 	} from '$lib/game/staffing';
 	import { getStoreOrdinal, previewStoreUpgrade, type StoreUpgradePreview } from '$lib/game/state';
 	import { getStoreProductStatus } from '$lib/game/stock';
-	import { buildStockOutlook } from '$lib/game/stockOutlook';
+	import { buildStockOutlook, getShelfStatus } from '$lib/game/stockOutlook';
 	import { buildStoreStockRecoveryViews } from '$lib/game/stockRecovery';
 	import type { DailyStoreReport, GameState, ProductId, Store } from '$lib/game/types';
 	import type { I18nBundle } from '$lib/i18n';
@@ -84,7 +84,7 @@
 		store.products.map((product) => {
 			const view = recoveryViews.get(product.productId)!;
 			const outlook = buildStockOutlook(product, view, game.day);
-			const status = getStoreProductStatus(product, view);
+			const status = getShelfStatus(getStoreProductStatus(product, view), outlook);
 			return {
 				id: product.productId,
 				name: i18n.labels.productCategory(product.productId),

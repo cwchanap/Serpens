@@ -1073,7 +1073,7 @@ function groceryProductPressureGame(): GameState {
 						...product,
 						lots: [
 							{ receivedDay: 1, quantity: 4 },
-							{ receivedDay: 2, quantity: 1_000 }
+							{ receivedDay: 3, quantity: 1_000 }
 						],
 						reorderThreshold: 0,
 						targetStock: 1_000,
