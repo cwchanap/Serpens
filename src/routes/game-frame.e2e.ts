@@ -1682,28 +1682,32 @@ test('normal world list keeps the last city tappable after rotating to a landsca
 	}
 });
 
-test('trays keep the map visible and time controls clickable from phone to desktop', async ({
-	browser
-}) => {
-	test.slow();
-	const { context, page } = await openGame(browser, {
-		game: createNewGame('convenience', 42)
-	});
-	try {
-		await waitRetailReady(page);
-		await dismissGuidance(page);
-		for (const viewport of [
-			{ width: 1440, height: 900 },
-			{ width: 1024, height: 640 },
-			{ width: 1024, height: 400 },
-			{ width: 844, height: 390 },
-			{ width: 740, height: 360 },
-			{ width: 740, height: 320 },
-			{ width: 390, height: 844 },
-			{ width: 320, height: 568 }
-		]) {
-			await page.setViewportSize(viewport);
-			for (const label of ['Build', 'Supply'] as const) {
+for (const label of ['Build', 'Supply'] as const) {
+	test(`${label} tray keeps the map visible and time controls clickable from phone to desktop`, async ({
+		browser
+	}) => {
+		test.slow();
+		test.setTimeout(900_000);
+		const { context, page } = await openGame(browser, {
+			game: createNewGame('convenience', 42)
+		});
+		try {
+			await waitRetailReady(page);
+			await dismissGuidance(page);
+			for (const viewport of [
+				{ width: 1440, height: 900 },
+				{ width: 1024, height: 640 },
+				{ width: 1280, height: 400 },
+				{ width: 1024, height: 500 },
+				{ width: 1024, height: 481 },
+				{ width: 1024, height: 400 },
+				{ width: 844, height: 390 },
+				{ width: 740, height: 360 },
+				{ width: 740, height: 320 },
+				{ width: 390, height: 844 },
+				{ width: 320, height: 568 }
+			]) {
+				await page.setViewportSize(viewport);
 				await barButton(page, label).click();
 				const tray = page.locator('[data-shell="tray"]');
 				await expect(tray).toBeVisible();
@@ -1763,11 +1767,11 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 				await tray.locator('.game-shell-close').click();
 				await expect(tray).toHaveCount(0);
 			}
+		} finally {
+			await context.close();
 		}
-	} finally {
-		await context.close();
-	}
-});
+	});
+}
 
 test('compact map switch stays clickable above an open drawer or tray', async ({ browser }) => {
 	test.slow();

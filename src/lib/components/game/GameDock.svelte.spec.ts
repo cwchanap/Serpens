@@ -252,7 +252,8 @@ describe('Tray layout', () => {
 		// compact time row starts 174px above the viewport bottom (y=466).
 		expect(rect.bottom).toBeCloseTo(640 - 194, 0);
 		expect(rect.bottom).toBeLessThanOrEqual(640 - 174);
-		expect(rect.top).toBeGreaterThanOrEqual(104 + 20);
+		// One gap below the strip; the float clearance already holds the gap below the tray.
+		expect(rect.top).toBeCloseTo(104 + 20, 0);
 		await unmount();
 	});
 
@@ -315,6 +316,41 @@ describe('Tray layout', () => {
 			expect(body.bottom).toBeLessThanOrEqual(dialog.getBoundingClientRect().bottom);
 			await unmount();
 		}
+	});
+
+	it.each([
+		[740, 481],
+		[1024, 481],
+		[1024, 500],
+		[1024, 560],
+		[1024, 561],
+		[1280, 400],
+		[1280, 481]
+	] as const)('leaves the Supply body room for an action at %ix%i', async (width, height) => {
+		await page.viewport(width, height);
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		const { unmount } = render(GameDock, {
+			...baseProps('tray', {
+				tabs: [
+					{ id: 'chains', label: 'Chains' },
+					{ id: 'routes', label: 'Routes' },
+					{ id: 'advisor', label: 'Advisor' }
+				],
+				activeTab: 'chains',
+				tabsLabel: 'Supply sections',
+				children: tallContent
+			}),
+			variant: 'wide'
+		});
+		const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
+		const body = dialog.querySelector('.game-dock-body')!.getBoundingClientRect();
+
+		expect(body.height).toBeGreaterThanOrEqual(40);
+		// Stays below the top strip (14 + 68 + 22).
+		expect(dialog.getBoundingClientRect().top).toBeGreaterThanOrEqual(104);
+		await unmount();
 	});
 
 	it('spans wider in the wide variant', async () => {
