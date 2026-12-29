@@ -122,4 +122,11 @@
 		border-left: 3px solid var(--wax-red);
 		padding: 0.35rem 0.5rem;
 	}
+
+	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+		.summary button {
+			order: -1;
+			margin-left: 0;
+		}
+	}
 </style>

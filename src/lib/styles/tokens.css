@@ -115,7 +115,7 @@
 	}
 }
 
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-width: 1140px) and (max-height: 480px) {
 	:root {
 		--frame-strip-top: 12px;
 		--frame-strip-height: 58px;

@@ -1686,6 +1686,57 @@ test('challenge world list reserves clickable city cards without opening guidanc
 	}
 });
 
+for (const scenario of [
+	{ name: 'Two-City Supply Run', guidance: false },
+	{ name: 'First Profit', guidance: true }
+] as const) {
+	test(`challenge controls and world cities stay tappable after phone rotation: ${scenario.name}`, async ({
+		browser
+	}) => {
+		test.slow();
+		test.setTimeout(900_000);
+		const { context, page } = await openGame(browser, {
+			viewport: { width: 390, height: 844 }
+		});
+		try {
+			await startChallenge(page, scenario.name);
+			await pauseActiveSimulation(page);
+			await switchMap(page, 'world');
+			await page.setViewportSize({ width: 844, height: 390 });
+
+			const strip = page.locator('.scenario-progress');
+			const worldList = page.locator('.world-node-list');
+			const toggle = strip.locator('button[aria-controls="scenario-objective-panel"]');
+			const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
+			const stripBox = (await strip.boundingBox())!;
+			const worldListBox = (await worldList.boundingBox())!;
+			expect(stripBox.height, 'challenge strip height').toBeGreaterThan(0);
+			expect(worldListBox.height, 'world city list height').toBeGreaterThan(0);
+			expect(boxesOverlap(stripBox, worldListBox), 'strip/list overlap').toBe(false);
+
+			const guidance = page.getByTestId('opening-guidance');
+			if (scenario.guidance) {
+				await expect(guidance).toBeVisible();
+				const guidanceBox = (await guidance.boundingBox())!;
+				expect(boxesOverlap(stripBox, guidanceBox), 'strip/guidance overlap').toBe(false);
+				expect(boxesOverlap(worldListBox, guidanceBox), 'list/guidance overlap').toBe(false);
+			} else {
+				await expect(guidance).toHaveCount(0);
+			}
+
+			expect(await ownsHitPoint(toggle), 'objective toggle hit point').toBe(true);
+			await scrollWorldCardCenterIntoList(harborCity);
+			expect(await ownsHitPoint(harborCity), 'city hit point').toBe(true);
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await harborCity.click();
+			await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'retail');
+		} finally {
+			await context.close();
+		}
+	});
+}
+
 test('trays keep the map visible and time controls clickable from phone to desktop', async ({
 	browser
 }) => {

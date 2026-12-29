@@ -751,7 +751,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 900px), (max-width: 1140px) and (max-height: 480px) {
 		.top-strip {
 			top: var(--frame-strip-top);
 			left: 10px;

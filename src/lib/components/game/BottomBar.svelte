@@ -424,7 +424,7 @@
 		}
 	}
 
-	@media (max-width: 600px) {
+	@media (max-width: 600px), (max-width: 1140px) and (max-height: 480px) {
 		.bottom-bar {
 			left: 8px;
 			right: 8px;
