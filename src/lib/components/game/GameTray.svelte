@@ -186,4 +186,11 @@
 			border-width: 2px;
 		}
 	}
+
+	@media (min-width: 601px) and (max-width: 1140px) and (max-height: 480px) {
+		.game-tray {
+			bottom: var(--frame-float-bottom);
+			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
+		}
+	}
 </style>

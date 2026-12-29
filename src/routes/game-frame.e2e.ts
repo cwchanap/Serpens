@@ -1698,31 +1698,43 @@ for (const scenario of [
 			await startChallenge(page, scenario.name);
 			await pauseActiveSimulation(page);
 			await switchMap(page, 'world');
-			await page.setViewportSize({ width: 844, height: 390 });
 
 			const strip = page.locator('.scenario-progress');
 			const worldList = page.locator('.world-node-list');
 			const toggle = strip.locator('button[aria-controls="scenario-objective-panel"]');
 			const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
-			const stripBox = (await strip.boundingBox())!;
-			const worldListBox = (await worldList.boundingBox())!;
-			expect(stripBox.height, 'challenge strip height').toBeGreaterThan(0);
-			expect(worldListBox.height, 'world city list height').toBeGreaterThan(0);
-			expect(boxesOverlap(stripBox, worldListBox), 'strip/list overlap').toBe(false);
-
+			const quarryWorks = page.getByRole('button', { name: 'Quarry Works', exact: true });
 			const guidance = page.getByTestId('opening-guidance');
-			if (scenario.guidance) {
-				await expect(guidance).toBeVisible();
-				const guidanceBox = (await guidance.boundingBox())!;
-				expect(boxesOverlap(stripBox, guidanceBox), 'strip/guidance overlap').toBe(false);
-				expect(boxesOverlap(worldListBox, guidanceBox), 'list/guidance overlap').toBe(false);
-			} else {
-				await expect(guidance).toHaveCount(0);
+			for (const viewport of [
+				{ width: 844, height: 390 },
+				{ width: 812, height: 375 }
+			]) {
+				await page.setViewportSize(viewport);
+				const size = `${viewport.width}x${viewport.height}`;
+				const stripBox = (await strip.boundingBox())!;
+				const worldListBox = (await worldList.boundingBox())!;
+				expect(stripBox.height, `${size} challenge strip height`).toBeGreaterThan(0);
+				expect(worldListBox.height, `${size} world city list height`).toBeGreaterThan(0);
+				expect(boxesOverlap(stripBox, worldListBox), `${size} strip/list overlap`).toBe(false);
+
+				if (scenario.guidance) {
+					await expect(guidance).toBeVisible();
+					const guidanceBox = (await guidance.boundingBox())!;
+					expect(boxesOverlap(stripBox, guidanceBox), `${size} strip/guidance overlap`).toBe(false);
+					expect(boxesOverlap(worldListBox, guidanceBox), `${size} list/guidance overlap`).toBe(
+						false
+					);
+				} else {
+					await expect(guidance).toHaveCount(0);
+				}
+
+				expect(await ownsHitPoint(toggle), `${size} objective toggle hit point`).toBe(true);
+				await scrollWorldCardCenterIntoList(harborCity);
+				expect(await ownsHitPoint(harborCity), `${size} first city hit point`).toBe(true);
+				await scrollWorldCardCenterIntoList(quarryWorks);
+				expect(await ownsHitPoint(quarryWorks), `${size} last city hit point`).toBe(true);
 			}
 
-			expect(await ownsHitPoint(toggle), 'objective toggle hit point').toBe(true);
-			await scrollWorldCardCenterIntoList(harborCity);
-			expect(await ownsHitPoint(harborCity), 'city hit point').toBe(true);
 			await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 			await harborCity.click();
@@ -1732,6 +1744,33 @@ for (const scenario of [
 		}
 	});
 }
+
+test('normal world list keeps the last city tappable after rotating to a landscape phone', async ({
+	browser
+}) => {
+	test.slow();
+	test.setTimeout(900_000);
+	const { context, page } = await openGame(browser, {
+		game: createNewGame('convenience', 42),
+		viewport: { width: 390, height: 844 }
+	});
+	try {
+		await waitRetailReady(page);
+		await dismissGuidance(page);
+		await switchMap(page, 'world');
+		await page.setViewportSize({ width: 812, height: 375 });
+
+		const worldList = page.locator('.world-node-list');
+		const quarryWorks = page.getByRole('button', { name: 'Quarry Works', exact: true });
+		await expect(worldList).toBeVisible();
+		await scrollWorldCardCenterIntoList(quarryWorks);
+		expect(await ownsHitPoint(quarryWorks), 'last city hit point').toBe(true);
+		await quarryWorks.click();
+		await expect(page.locator('#world-city-quarry-works-inspector')).toBeVisible();
+	} finally {
+		await context.close();
+	}
+});
 
 test('trays keep the map visible and time controls clickable from phone to desktop', async ({
 	browser
@@ -1747,6 +1786,8 @@ test('trays keep the map visible and time controls clickable from phone to deskt
 		for (const viewport of [
 			{ width: 1440, height: 900 },
 			{ width: 1024, height: 640 },
+			{ width: 1024, height: 400 },
+			{ width: 844, height: 390 },
 			{ width: 390, height: 844 },
 			{ width: 320, height: 568 }
 		]) {
