@@ -39,7 +39,6 @@ import {
 	menuDialog,
 	menuTrigger,
 	openAlertList,
-	openChallengeCatalog,
 	openMenu,
 	openStoreDetail,
 	pauseActiveSimulation,
@@ -175,6 +174,35 @@ async function ownsHitPoint(control: Locator): Promise<boolean> {
 		const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
 		return hit === node || (hit !== null && node.contains(hit));
 	});
+}
+
+async function scrollWorldCardCenterIntoList(card: Locator): Promise<void> {
+	await card.evaluate((node) => {
+		const list = node.closest('.world-node-list');
+		if (!(list instanceof HTMLElement)) throw new Error('World city list missing');
+		const listBox = list.getBoundingClientRect();
+		const cardBox = node.getBoundingClientRect();
+		list.scrollTop += cardBox.y + cardBox.height / 2 - (listBox.y + listBox.height / 2);
+	});
+}
+
+async function expectWorldListBelowStrip(
+	strip: Locator,
+	worldList: Locator,
+	minimumHeight = 1
+): Promise<void> {
+	await expect
+		.poll(async () => {
+			const stripBox = await strip.boundingBox();
+			const listBox = await worldList.boundingBox();
+			return (
+				stripBox !== null &&
+				listBox !== null &&
+				listBox.height >= minimumHeight &&
+				stripBox.y + stripBox.height <= listBox.y + 1
+			);
+		})
+		.toBe(true);
 }
 
 async function dismissGuidance(page: Page): Promise<void> {
@@ -508,7 +536,7 @@ function financeReviewGame(): GameState {
 	};
 }
 
-async function startFirstProfit(page: Page): Promise<void> {
+async function startChallenge(page: Page, name: string): Promise<void> {
 	await page.locator('#app-boot').waitFor({ state: 'detached', timeout: MAP_BOOT });
 	await openMenu(page);
 	await menuDialog(page).getByRole('button', { name: 'Challenge catalog', exact: true }).click();
@@ -516,12 +544,16 @@ async function startFirstProfit(page: Page): Promise<void> {
 	await expect(catalog).toBeVisible();
 	await catalog
 		.getByRole('article')
-		.filter({ has: page.getByRole('heading', { name: 'First Profit', exact: true }) })
-		.getByRole('button', { name: 'Start First Profit', exact: true })
+		.filter({ has: page.getByRole('heading', { name, exact: true }) })
+		.getByRole('button', { name: `Start ${name}`, exact: true })
 		.click();
 	await expect(page.locator('main.app')).toHaveAttribute('data-play-mode', 'scenario');
 	await expect(page.locator('main.app')).toHaveAttribute('data-scenario-command-pending', 'false');
 	await waitRetailReady(page);
+}
+
+async function startFirstProfit(page: Page): Promise<void> {
+	await startChallenge(page, 'First Profit');
 }
 
 // ---- Reachability table ---------------------------------------------------
@@ -586,8 +618,14 @@ const REACH_ROWS: ReachRow[] = [
 	movedDestinationRow('stores.rules', 'Stores', 'rules', 'p', async (dialog) => {
 		await expect(dialog.locator('#policy-heading')).toHaveText('Policies');
 	}),
-	movedDestinationRow('staff', 'Staff', null, 'h', async (dialog) => {
-		await expect(dialog.locator('#staff-heading')).toHaveText('Staff');
+	movedDestinationRow('staff', 'Staff', 'staff', 'h', async (dialog) => {
+		await expect(
+			dialog.locator('.game-shell-tab[data-tab-id="staff"][aria-pressed="true"]')
+		).toBeVisible();
+		await expect(dialog.getByRole('region', { name: 'Candidates' })).toBeVisible();
+	}),
+	movedDestinationRow('staff.managers', 'Staff', 'managers', undefined, async (dialog) => {
+		await expect(dialog.locator('.managers-panel')).toBeVisible();
 	}),
 	movedDestinationRow('supply.chains', 'Supply', 'chains', 'g', async (dialog) => {
 		await expect(dialog.locator('section.product-chains-panel')).toBeVisible();
@@ -1570,9 +1608,7 @@ test('challenge objectives stay readable in short windows with guidance showing'
 	test.setTimeout(900_000);
 	const { context, page } = await openGame(browser, { viewport: { width: 1280, height: 640 } });
 	try {
-		await waitRetailReady(page);
-		await openChallengeCatalog(page);
-		await page.getByRole('button', { name: 'Start First Profit', exact: true }).click();
+		await startFirstProfit(page);
 		await pauseActiveSimulation(page);
 		const guidance = page.getByTestId('opening-guidance');
 		await expect(guidance).toBeVisible();
@@ -1597,6 +1633,48 @@ test('challenge objectives stay readable in short windows with guidance showing'
 			const box = (await strip.boundingBox())!;
 			expect.soft(box.height, `${view} strip at 540px`).toBeGreaterThanOrEqual(64);
 		}
+
+		const worldList = page.locator('.world-node-list');
+		const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
+		await expectWorldListBelowStrip(strip, worldList);
+		await scrollWorldCardCenterIntoList(harborCity);
+		expect(await ownsHitPoint(harborCity)).toBe(true);
+		await harborCity.click();
+		await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'retail');
+	} finally {
+		await context.close();
+	}
+});
+
+test('challenge world list reserves clickable city cards without opening guidance', async ({
+	browser
+}) => {
+	test.slow();
+	test.setTimeout(900_000);
+	const { context, page } = await openGame(browser, { viewport: { width: 1024, height: 640 } });
+	try {
+		await startChallenge(page, 'Two-City Supply Run');
+		await pauseActiveSimulation(page);
+		await expect(page.getByTestId('opening-guidance')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Show objective details', exact: true }).click();
+		await switchMap(page, 'world');
+
+		const strip = page.locator('.scenario-progress');
+		const worldList = page.locator('.world-node-list');
+		const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
+		for (const viewport of [
+			{ width: 1024, height: 640 },
+			{ width: 390, height: 844 },
+			{ width: 320, height: 568 }
+		]) {
+			await page.setViewportSize(viewport);
+			await expectWorldListBelowStrip(strip, worldList, 104);
+			await scrollWorldCardCenterIntoList(harborCity);
+			expect(await ownsHitPoint(harborCity), `${viewport.width}x${viewport.height}`).toBe(true);
+		}
+
+		await harborCity.click();
+		await expect(page.locator('main.app')).toHaveAttribute('data-active-map-view', 'retail');
 	} finally {
 		await context.close();
 	}
