@@ -185,6 +185,20 @@ describe('buildStockOutlook for perishable stock', () => {
 		expect(outlook.days.some((day) => day.spoiled)).toBe(false);
 	});
 
+	it('loses whole units to shrink, like the simulation', () => {
+		// Two percent of ten units is nothing, so one sale a day leaves exactly the
+		// reorder level on the check day.
+		const levels = { reorderThreshold: 3, targetStock: 20 };
+		const outlook = buildStockOutlook(
+			shelf(10, 'produce'),
+			view({ cycleCap: 7, effectiveLevels: levels }),
+			1
+		);
+
+		expect(outlook.daysLeft).toBe(10);
+		expect(outlook.days.some((day) => day.delivery)).toBe(false);
+	});
+
 	it('agrees with the simulation on the day the stock spoils', () => {
 		let game = createNewGame('grocery', 292_507);
 		const [store, ...others] = game.stores;

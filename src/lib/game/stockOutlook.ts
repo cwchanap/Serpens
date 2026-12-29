@@ -33,13 +33,27 @@ export interface StockOutlook {
 /** Longer coverage reads as "99+ days", so counting stops here. */
 const MAX_DAYS_LEFT = 100;
 
-/** The day's spoilage and shrink, by the rules of the daily simulation. */
-function ageShelf(product: StoreProduct, day: number) {
-	return applyProductInventoryAging({
-		product,
-		definition: getProductDefinition(product.productId),
+/**
+ * Whole units sold on the nth day from today at a flat weekly demand. The parts
+ * add up to the exact demand after every seven days.
+ */
+function getDailySales(cycleCap: number, offset: number): number {
+	const soldBefore = (days: number) => Math.ceil((cycleCap * days) / REPLENISHMENT_INTERVAL_DAYS);
+	return soldBefore(offset + 1) - soldBefore(offset);
+}
+
+/** One projected day: the simulation's spoilage and shrink, then flat sales. */
+function projectDay(shelf: StoreProduct, day: number, sales: number) {
+	const aging = applyProductInventoryAging({
+		product: shelf,
+		definition: getProductDefinition(shelf.productId),
 		closingDay: day
 	});
+	return {
+		available: getStoreProductStock(aging.product),
+		wasteUnits: aging.wasteUnits,
+		shelf: consumeStoreProductStock(aging.product, sales)
+	};
 }
 
 /**
@@ -54,38 +68,30 @@ export function buildStockOutlook(
 	currentDay: number
 ): StockOutlook {
 	const stock = getStoreProductStock(product);
-	const week = REPLENISHMENT_INTERVAL_DAYS;
 	const { cycleCap } = view;
 	const { reorderThreshold, targetStock } = view.effectiveLevels;
 	const replenishable = view.eligibility !== 'not-replenishable-product';
 
-	// Counted in sevenths of a unit: a day then sells exactly the weekly demand,
-	// and no rounding error can tip a comparison. Without demand the projection
-	// sells nothing: the shelf holds at most this much, so a shelf that is empty
-	// or due for a refill is certain and anything else is unknown.
-	const scale = cycleCap === null ? 1 : week;
-	const opening: StoreProduct = {
-		...product,
-		lots: product.lots.map((lot) => ({ ...lot, quantity: lot.quantity * scale }))
-	};
-
-	let shelf = opening;
+	// Without demand the projection sells nothing: the shelf holds at most this
+	// much, so a shelf that is empty or due for a refill is certain and anything
+	// else is unknown.
+	let shelf = product;
 	let known = true;
-	const days = Array.from({ length: week }, (_, offset) => {
+	const days = Array.from({ length: REPLENISHMENT_INTERVAL_DAYS }, (_, offset) => {
 		const day = currentDay + offset;
-		const aging = ageShelf(shelf, day);
-		const available = getStoreProductStock(aging.product);
-		shelf = consumeStoreProductStock(aging.product, cycleCap ?? 0);
+		const sales = cycleCap === null ? 0 : getDailySales(cycleCap, offset);
+		const projected = projectDay(shelf, day, sales);
+		const { available } = projected;
+		shelf = projected.shelf;
 		const closing = getStoreProductStock(shelf);
 		const state: StockOutlookState =
 			available <= 0 ? 'empty' : !known ? 'unknown' : closing <= 0 ? 'last' : 'stocked';
-		const spoiled = known && available <= 0 && aging.wasteUnits > 0;
-		const delivery =
-			replenishable && day === view.nextCheckDay && closing < reorderThreshold * scale;
+		const spoiled = known && available <= 0 && projected.wasteUnits > 0;
+		const delivery = replenishable && day === view.nextCheckDay && closing < reorderThreshold;
 		if (delivery) {
 			shelf = addStoreProductStockLot(shelf, {
 				receivedDay: day,
-				quantity: targetStock * scale - closing
+				quantity: targetStock - closing
 			});
 		}
 		known = cycleCap !== null || delivery;
@@ -94,20 +100,21 @@ export function buildStockOutlook(
 
 	return {
 		stock,
-		dailyDemand: cycleCap === null ? null : cycleCap / week,
-		daysLeft: stock <= 0 ? 0 : cycleCap ? countDaysLeft(opening, cycleCap, currentDay) : null,
+		dailyDemand: cycleCap === null ? null : cycleCap / REPLENISHMENT_INTERVAL_DAYS,
+		daysLeft: stock <= 0 ? 0 : cycleCap ? countDaysLeft(product, cycleCap, currentDay) : null,
 		days
 	};
 }
 
-/** Days in a row that open with enough unspoiled stock for the whole day. */
-function countDaysLeft(opening: StoreProduct, dailySales: number, currentDay: number): number {
-	let shelf = opening;
+/** Days in a row that open with enough unspoiled stock for all of the day's sales. */
+function countDaysLeft(product: StoreProduct, cycleCap: number, currentDay: number): number {
+	let shelf = product;
 	let days = 0;
 	while (days < MAX_DAYS_LEFT) {
-		shelf = ageShelf(shelf, currentDay + days).product;
-		if (getStoreProductStock(shelf) < dailySales) break;
-		shelf = consumeStoreProductStock(shelf, dailySales);
+		const sales = getDailySales(cycleCap, days);
+		const projected = projectDay(shelf, currentDay + days, sales);
+		if (projected.available <= 0 || projected.available < sales) break;
+		shelf = projected.shelf;
 		days += 1;
 	}
 	return days;
