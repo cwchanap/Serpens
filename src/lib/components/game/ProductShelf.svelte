@@ -103,12 +103,6 @@
 		buildStoreStockRecoveryViews(game, store.id, inventoryPolicy).get(productId)!
 	);
 	const levels = $derived(recovery.effectiveLevels);
-	// Units the sales until the refill ask for; null without completed reports.
-	const cycleNeed = $derived(
-		recovery.cycleCap === null
-			? null
-			: getProjectedCycleNeed(recovery.cycleCap, recovery.salesDaysUntilRefill)
-	);
 	const outlook = $derived(buildStockOutlook(product, recovery, game.day));
 	const status = $derived<StoreProductStatus>(getStoreProductStatus(product, recovery));
 
@@ -679,11 +673,13 @@ and the next Space would pause the game. -->
 						<p data-testid="recovery-coverage">
 							{i18n.t('productShelf.recovery.coverageUnverified')}
 						</p>
-					{:else if cycleNeed !== null && outlook.stock < cycleNeed}
+					{:else if recovery.shortOfDemand}
 						<p data-testid="recovery-cycle">
 							{i18n.t('productShelf.recovery.cycleRisk', {
 								cap: i18n.format.integer(recovery.cycleCap),
-								need: i18n.format.integer(cycleNeed),
+								need: i18n.format.integer(
+									getProjectedCycleNeed(recovery.cycleCap, recovery.salesDaysUntilRefill)
+								),
 								days: i18n.format.integer(recovery.salesDaysUntilRefill),
 								day: i18n.format.integer(recovery.nextCheckDay)
 							})}

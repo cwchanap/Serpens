@@ -12,6 +12,7 @@ function view(overrides: Partial<StockRecoveryView> = {}): StockRecoveryView {
 		effectiveLevels: { reorderThreshold: 20, targetStock: 60 },
 		salesDaysUntilRefill: 5,
 		cycleCap: 70,
+		shortOfDemand: false,
 		atRisk: false,
 		supplyContext: {
 			retailCityId: 'harbor-city',

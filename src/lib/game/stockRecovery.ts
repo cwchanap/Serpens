@@ -54,11 +54,12 @@ export interface StockRecoveryView {
 	 */
 	cycleCap: number | null;
 	/**
-	 * Precomputed risk that the shelf runs out before the refill: known history
-	 * AND current stock under ceil(cap × days / 7), or stock that spoils first
-	 * (`spoilsBeforeRefill`). Target sizing does not clear the immediate risk —
-	 * a large target cannot sell units that are not on shelf.
+	 * Known history AND current stock under ceil(cap × days / 7). Target sizing
+	 * does not clear the immediate risk — a large target cannot sell units that
+	 * are not on shelf.
 	 */
+	shortOfDemand: boolean;
+	/** The shelf runs out before the refill: short of demand, or it spoils first. */
 	atRisk: boolean;
 	supplyContext: RetailReplenishmentContext;
 	supplyMode: StockRecoverySupplyMode;
@@ -85,21 +86,21 @@ export function getProjectedCycleNeed(cycleCap: number, salesDaysUntilRefill: nu
 }
 
 /** The truthful risk rule, shared verbatim by the views and the lightweight alert contexts. */
-function isShelfAtRisk(
+function resolveShelfRisk(
 	product: StoreProduct,
 	cycleCap: number | null,
 	currentDay: number,
 	replenishable: boolean
-): boolean {
+): Pick<StockRecoveryView, 'shortOfDemand' | 'atRisk'> {
 	const shortOfDemand =
 		replenishable &&
 		cycleCap !== null &&
 		getStoreProductStock(product) <
 			getProjectedCycleNeed(cycleCap, getSalesDaysUntilRefill(currentDay));
-	return (
+	const atRisk =
 		shortOfDemand ||
-		spoilsBeforeRefill(product, cycleCap, currentDay, getNextReplenishmentCheckDay(currentDay))
-	);
+		spoilsBeforeRefill(product, cycleCap, currentDay, getNextReplenishmentCheckDay(currentDay));
+	return { shortOfDemand, atRisk };
 }
 
 /**
@@ -182,7 +183,7 @@ export function buildStoreStockRecoveryViews(
 		// stock under the inclusive projected need. No history means coverage is
 		// unverified — never certified.
 		const cycleCap = getSellableDemandCap(game, storeId, product.productId);
-		const atRisk = isShelfAtRisk(
+		const risk = resolveShelfRisk(
 			product,
 			cycleCap,
 			game.day,
@@ -195,7 +196,7 @@ export function buildStoreStockRecoveryViews(
 			effectiveLevels: effective,
 			salesDaysUntilRefill,
 			cycleCap,
-			atRisk,
+			...risk,
 			supplyContext: context,
 			supplyMode,
 			lastReceipt: findLastReceipt(game, storeId, product.productId)
@@ -229,7 +230,7 @@ export function buildStockRiskStatusContexts(
 	return new Map(
 		store.products.map((product) => {
 			const effective = getEffectiveStockLevels(product, inventoryPolicy);
-			const atRisk = isShelfAtRisk(
+			const { atRisk } = resolveShelfRisk(
 				product,
 				getSellableDemandCap(game, storeId, product.productId),
 				game.day,

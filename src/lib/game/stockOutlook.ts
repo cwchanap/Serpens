@@ -130,6 +130,9 @@ export function spoilsBeforeRefill(
 	currentDay: number,
 	nextCheckDay: number
 ): boolean {
+	// Most products keep forever, and every alert check comes through here.
+	if (getProductDefinition(product.productId).dynamics.shelfLifeDays === undefined) return false;
+
 	let shelf = product;
 	let spoiled = false;
 	for (let day = currentDay; day <= nextCheckDay; day += 1) {
