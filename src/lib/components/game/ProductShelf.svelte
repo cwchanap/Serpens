@@ -9,7 +9,12 @@
 	import { resolveEffectivePolicy } from '$lib/game/policyInheritance';
 	import { getProductDefinition, getProductFreshnessPercent } from '$lib/game/products';
 	import { getStoreProductStatus, type StoreProductStatus } from '$lib/game/stock';
-	import { buildStockOutlook, getStockStep, type StockOutlookDay } from '$lib/game/stockOutlook';
+	import {
+		buildStockOutlook,
+		getShelfStatus,
+		getStockStep,
+		type StockOutlookDay
+	} from '$lib/game/stockOutlook';
 	import {
 		buildStoreStockRecoveryViews,
 		getProjectedCycleNeed,
@@ -78,13 +83,16 @@
 	const productName = $derived(i18n.labels.productCategory(productId));
 	const definition = $derived(getProductDefinition(productId));
 	const unitCost = $derived(resolveBrandEconomics(definition, product.brandId).unitCost);
+	// In whole cents, so that rounding noise never reads as a loss.
 	const unitMargin = $derived(
-		getUnitMargin(
-			store,
-			product,
-			resolveEffectivePolicy(game, { kind: 'store', storeId: store.id }).values.pricing,
-			game.day
-		)
+		Math.round(
+			getUnitMargin(
+				store,
+				product,
+				resolveEffectivePolicy(game, { kind: 'store', storeId: store.id }).values.pricing,
+				game.day
+			) * 100
+		) / 100
 	);
 	const report = $derived(
 		latestReport?.productReports.find((candidate) => candidate.productId === productId) ?? null
@@ -100,10 +108,13 @@
 		buildStoreStockRecoveryViews(game, store.id, inventoryPolicy).get(productId)!
 	);
 	const levels = $derived(recovery.effectiveLevels);
-	const status = $derived<StoreProductStatus>(
-		getStoreProductStatus(product, { effectiveLevels: levels, atRisk: recovery.atRisk })
-	);
 	const outlook = $derived(buildStockOutlook(product, recovery, game.day));
+	const status = $derived<StoreProductStatus>(
+		getShelfStatus(
+			getStoreProductStatus(product, { effectiveLevels: levels, atRisk: recovery.atRisk }),
+			outlook
+		)
+	);
 
 	const meterMax = $derived(Math.max(1, levels.targetStock, outlook.stock));
 	const reorderAt = $derived((levels.reorderThreshold / meterMax) * 100);
@@ -146,6 +157,7 @@
 	}
 
 	type PressureKind =
+		| 'live-spoiled'
 		| 'stockout'
 		| 'waste'
 		| 'shrink'
@@ -158,6 +170,7 @@
 		| 'neutral';
 
 	const pressureKind = $derived.by<PressureKind>(() => {
+		if (outlook.days[0]!.spoiled) return 'live-spoiled';
 		if (report) {
 			if (report.stockoutLostDemand > 0) return 'stockout';
 			if (report.wasteUnits > 0) return 'waste';
@@ -179,6 +192,8 @@
 	});
 	const pressureText = $derived.by(() => {
 		switch (pressureKind) {
+			case 'live-spoiled':
+				return i18n.t('productShelf.pressure.liveSpoiled');
 			case 'live-stockout':
 				return i18n.t('productShelf.pressure.liveStockout');
 			case 'live-reorder':
@@ -383,10 +398,10 @@ and the next Space would pause the game. -->
 						class={['margin', { loss: unitMargin < 0 }]}
 						data-testid="unit-margin"
 						title={i18n.t('productShelf.margin', {
-							amount: i18n.format.signedCurrency(unitMargin)
+							amount: i18n.format.signedUnitCurrency(unitMargin)
 						})}
 					>
-						<HudIcon name="coin" />{i18n.format.signedCurrency(unitMargin)}
+						<HudIcon name="coin" />{i18n.format.signedUnitCurrency(unitMargin)}
 					</span>
 				</div>
 			</div>

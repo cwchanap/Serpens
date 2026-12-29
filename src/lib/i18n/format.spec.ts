@@ -9,10 +9,14 @@ describe('createLocaleFormatters', () => {
 	});
 
 	it('formats signed currency with an explicit sign except at zero', () => {
-		expect.assertions(9);
+		expect.assertions(13);
 		expect(createLocaleFormatters('en').signedCurrency(120)).toBe('+$120');
 		expect(createLocaleFormatters('en').signedCurrency(-45)).toBe('-$45');
 		expect(createLocaleFormatters('en').signedCurrency(0)).toBe('$0');
+		expect(createLocaleFormatters('en').signedUnitCurrency(-2.08)).toBe('-$2');
+		expect(createLocaleFormatters('en').signedUnitCurrency(-0.32)).toBe('-$0.32');
+		expect(createLocaleFormatters('en').signedUnitCurrency(0.4)).toBe('+$0.40');
+		expect(createLocaleFormatters('en').signedUnitCurrency(0)).toBe('$0');
 		expect(createLocaleFormatters('ja').signedCurrency(120)).toBe('+$120');
 		expect(createLocaleFormatters('ja').signedCurrency(-45)).toBe('-$45');
 		expect(createLocaleFormatters('ja').signedCurrency(0)).toBe('$0');

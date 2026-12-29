@@ -679,7 +679,8 @@ export const ja = {
 			stockout: '直近確定日の在庫切れ損失: {units} 単位',
 			liveStockout: '現在在庫切れ',
 			liveReorder: '現在補充が必要',
-			liveAtRisk: '補充前に在庫リスク'
+			liveAtRisk: '補充前に在庫リスク',
+			liveSpoiled: '本日の販売前にすべて期限切れ'
 		},
 		evidence: {
 			shelfPrice: '棚価格: {price}',
