@@ -90,6 +90,16 @@ describe('RuleButtons', () => {
 		await expect.element(page.getByRole('button', { name: /^Pricing:/ })).toHaveFocus();
 	});
 
+	it('keeps the tap area of the restore mark off the next rule', async () => {
+		expect.assertions(1);
+		renderRules(STORE, [{ scope: STORE, values: { pricing: 'premium' } }]);
+		const next = document.querySelector<HTMLElement>('[data-rule="inventory"]')!;
+		const { left, top } = next.getBoundingClientRect();
+
+		// Just inside the card's left edge, below its rounded corner.
+		expect(document.elementFromPoint(left + 1, top + 11)?.closest('button')).toBe(next);
+	});
+
 	it('returns a store to its city where the city has its own rule', async () => {
 		expect.assertions(1);
 		renderRules(STORE, [
