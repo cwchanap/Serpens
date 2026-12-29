@@ -8,6 +8,9 @@ import { storeDisplayName } from '$lib/i18n/gameCopy';
 export const CASH_FLOW_WINDOWS = [7, 14, 30] as const;
 export type CashFlowWindow = (typeof CASH_FLOW_WINDOWS)[number];
 
+/** Which loan actions the game accepts right now, leaving aside a command that is running. */
+export type LoanActionAvailability = Record<LoanAction['kind'], boolean>;
+
 export const LOAN_TERMS: readonly LoanTermDays[] = [28, 56, 84];
 
 /** Whole positive dollars typed by the player, or null when the text is anything else. */

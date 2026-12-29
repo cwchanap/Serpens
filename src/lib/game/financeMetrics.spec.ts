@@ -70,7 +70,7 @@ describe('finance metrics', () => {
 
 		expect(metrics.outstandingPrincipal).toBe(1_100);
 		expect(metrics.amountDue).toBe(1_122);
-		expect(metrics.nextLoanPayment).toEqual({ loanId: 'loan-1', day: 12, amount: 154 });
+		expect(metrics.nextLoanPayment).toEqual({ loanId: 'loan-1', day: 12, amount: 84 });
 	});
 
 	it('uses only the trailing seven explicit operating-cash-flow reports', () => {

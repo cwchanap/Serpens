@@ -8,7 +8,21 @@ import { simulateDay } from '$lib/game/simulateDay';
 import { createNewGame } from '$lib/game/state';
 import type { GameState, LoanInstrument } from '$lib/game/types';
 import { createI18n, type I18nBundle } from '$lib/i18n';
+import type { LoanActionAvailability } from './moneyLedger';
 import MoneyLedger from './MoneyLedger.svelte';
+
+const ALL_ACTIONS: LoanActionAvailability = {
+	borrow: true,
+	repay: true,
+	payoff: true,
+	refinance: true
+};
+const NO_ACTIONS: LoanActionAvailability = {
+	borrow: false,
+	repay: false,
+	payoff: false,
+	refinance: false
+};
 
 const COMMITTED: GameRouteCommitResult = { status: 'sandbox-committed', changed: true };
 
@@ -34,6 +48,7 @@ function renderLedger(
 		i18n: I18nBundle;
 		metrics: FinanceMetrics;
 		mutationPending: boolean;
+		available: LoanActionAvailability;
 		focusedLoanId: string | null;
 		onSelectWindow: (days: number) => void;
 		onLoanAction: (action: LoanAction) => Promise<GameRouteCommitResult>;
@@ -45,6 +60,7 @@ function renderLedger(
 		metrics: getFinanceMetrics(game),
 		i18n: createI18n('en'),
 		windowDays: 14 as const,
+		available: ALL_ACTIONS,
 		onSelectWindow: vi.fn(),
 		onLoanAction: vi.fn().mockResolvedValue(COMMITTED),
 		...overrides
@@ -250,7 +266,7 @@ describe('MoneyLedger loans', () => {
 		await expect.element(loan.getByRole('img', { name: '3 of 8 coins repaid' })).toBeVisible();
 		await expect.element(loan).toHaveTextContent('Remaining principal $1,250');
 		await expect.element(loan.getByText('in 7 days')).toBeVisible();
-		await expect.element(loan.getByText('$250', { exact: true })).toBeVisible();
+		await expect.element(loan.getByText('$253', { exact: true })).toBeVisible();
 	});
 
 	it('says today for a payment due on the current day', async () => {
@@ -348,6 +364,35 @@ describe('MoneyLedger loans', () => {
 		await expect.element(button('Refinance 28 days')).toBeDisabled();
 	});
 
+	it('shows the next payment beside the arrears of a loan that is still running', async () => {
+		expect.assertions(3);
+		const game = gameWithLoan({
+			status: 'delinquent',
+			overduePrincipal: 250,
+			overdueInterest: 5,
+			installmentsProcessed: 1,
+			lastInterestAccrualDay: 12,
+			nextPaymentDay: 15,
+			arrearsSinceDay: 8
+		});
+		renderLedger({ game: { ...game, day: 12 } });
+		const loan = page.getByRole('group', { name: 'Working capital · Delinquent' });
+		await expect.element(loan.getByText('Arrears')).toHaveTextContent('Arrears $255');
+		await expect.element(loan.getByText('in 3 days')).toBeVisible();
+		await expect.element(loan.getByText('in 3 days')).toHaveTextContent('$252');
+	});
+
+	it('promises the same first payment in the review and on the new loan', async () => {
+		expect.assertions(2);
+		const game = { ...creditworthyGame(), finance: { ...creditworthyGame().finance, loans: [] } };
+		const { update } = renderLedger({ game });
+		await offer(56).click();
+		await reviewBorrowing('2000');
+		await expect.element(review('borrowing')).toHaveTextContent(/First payment\s*\$255/);
+		await update(gameWithLoan());
+		await expect.element(page.getByText('in 7 days')).toHaveTextContent('$255');
+	});
+
 	it('leaves closed loans to the details page', async () => {
 		expect.assertions(1);
 		renderLedger({ game: gameWithLoan({ status: 'paid', remainingPrincipal: 0 }) });
@@ -375,6 +420,50 @@ describe('MoneyLedger loans', () => {
 		await page.getByRole('button', { name: /^Pay off/ }).click();
 		await expect.element(button('Confirm payoff')).toBeVisible();
 		await expect.element(repay).not.toHaveAttribute('aria-controls');
+	});
+
+	it('offers no loan action that the game does not allow', async () => {
+		expect.assertions(4);
+		renderLedger({ available: NO_ACTIONS });
+		await expect.element(offer(28)).toBeDisabled();
+		await expect.element(offer(84)).toBeDisabled();
+		await expect.element(page.getByText('Financing unavailable')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Repay', exact: true })).toBeDisabled();
+	});
+
+	it('keeps focus on a real button when the loan of an alert has no action to offer', async () => {
+		expect.assertions(1);
+		const game = gameWithLoan();
+		const shell = document.createElement('div');
+		shell.dataset.shell = 'drawer';
+		shell.innerHTML = '<button class="game-shell-tab" aria-pressed="true">Ledger</button>';
+		document.body.append(shell);
+		render(
+			MoneyLedger,
+			{
+				game,
+				metrics: getFinanceMetrics(game),
+				i18n: createI18n('en'),
+				windowDays: 14,
+				available: NO_ACTIONS,
+				focusedLoanId: game.finance.loans[0]!.id,
+				onSelectWindow: vi.fn(),
+				onLoanAction: vi.fn()
+			},
+			{ baseElement: shell }
+		);
+		await expect.element(button('Ledger')).toHaveFocus();
+		shell.remove();
+	});
+
+	it('disables only the loan actions that are not allowed', async () => {
+		expect.assertions(4);
+		renderLedger({ available: { ...ALL_ACTIONS, payoff: false, refinance: false } });
+		await expect.element(offer(28)).toBeEnabled();
+		await button('Repay').click();
+		await expect.element(button('Review repayment')).toBeEnabled();
+		await expect.element(button('Pay off $2,000')).toBeDisabled();
+		await expect.element(button('Refinance 28 days')).toBeDisabled();
 	});
 
 	it('disables every loan command while another one runs', async () => {

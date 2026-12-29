@@ -5045,6 +5045,28 @@ test('grouped loan alert expands and follows the second loan in the group', asyn
 	).toBeVisible();
 });
 
+test('Money offers no loan before founding or in a challenge without loans', async ({ page }) => {
+	const expectNoLoans = async () => {
+		const money = await openPanel(page, 'money');
+		await expect(money.getByText('Financing unavailable')).toBeVisible();
+		const offers = money.getByRole('button', { name: /^Borrow .* for \d+ days/ });
+		await expect(offers).toHaveCount(3);
+		for (const offer of await offers.all()) await expect(offer).toBeDisabled();
+		await closePanel(page, 'money');
+	};
+
+	await page.goto('/');
+	await expectNoLoans();
+
+	await openChallengeCatalog(page);
+	await challengeCard(page, 'First Profit')
+		.getByRole('button', { name: 'Start First Profit', exact: true })
+		.click();
+	await pauseActiveSimulation(page);
+	await expectChallengeReady(page, { day: 1, eligibility: 'Ranked' });
+	await expectNoLoans();
+});
+
 test('followAlert follows an alert inside an already-open nested +N group', async ({ page }) => {
 	await page.setContent(`
 		<aside class="alert-column" aria-label="Alerts" data-frame-part="alert-column">
