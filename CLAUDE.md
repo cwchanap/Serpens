@@ -118,7 +118,13 @@ Two parallel renderers follow the same pattern:
 - `CityMap.svelte` + `src/lib/phaser/cityMapScene.ts` — the retail city.
 - `IndustryMap.svelte` + `src/lib/phaser/industryMapScene.ts` — the industry city.
 
-Each scene is **snapshot-driven**: it never reaches into game state, only renders the latest snapshot and emits `tileSelected` events back to the Svelte component. Tile size is `32` px (used by both the scene and e2e tile-click math). When adding map features that apply to both maps, mirror the change across both scenes.
+Each scene is **snapshot-driven**: it never reaches into game state, only renders the latest snapshot and emits `tileSelected` events back to the Svelte component. An angled map sets `data-map-projection="isometric"` on its canvas; the flat one has no such attribute.
+
+- **Industry map: angled** (2:1 isometric, one tile = 64×32 map px). `src/lib/phaser/mapProjection.ts` holds the tile maths, and `src/lib/phaser/mapView.ts` holds everything a map needs that is not about industry: camera, pan and zoom, picking, hover and selection outlines, draw order, standing pictures and the jump to a covered site. The scene only says what to draw. Put new shared map code in `mapView.ts`, never in a scene.
+- **Shops map: still flat** (one tile = 32×32 map px), with its own camera and input code in `cityMapScene.ts`. It moves onto `mapView.ts` in SERP-58. Until then a change to shared behavior needs both.
+- **Picking on the angled map**: a visible pixel of a solid picture (building or resource) selects it, anything else selects the ground. The scene marks pictures as see-through, and clicks pass through those: buildings while one is placed, and buildings and resources with Show tracks on.
+- `IndustryMap.svelte` sets `render.maxTextures: 1`. With more, Phaser 4.1.0 leaves black triangles in the turned ground at some zooms.
+- Node tests of the angled map use `src/lib/phaser/mapSceneMock.ts`.
 
 - `src/lib/assets/gameArt.ts` enumerates terrain/store image assets and is the single place to register new sprites; tests in `gameArt.spec.ts` enforce that every asset path under `static/assets/game/` is wired up.
 - **Image assets must be created with image-generation tools, not drawing/generation scripts.** Do not create terrain, road, river, building, storefront, icon, or other game art by scripting pixels/shapes with Node/Python/canvas/PNG libraries. Use the available image-generation/editing workflow for raster art, then register and test the finished files in `gameArt.ts`.
@@ -149,7 +155,7 @@ When introducing a new persisted field, update `saveCodec.ts` and the repository
 
 - Unit specs live next to their source as `<name>.spec.ts`.
 - Svelte component specs use the `.svelte.spec.ts` suffix and run in the `client` (browser) Vitest project; non-Svelte specs run in `server` (node).
-- E2e specs use the `*.e2e.ts` suffix and live alongside the route they exercise (`src/routes/retail-sim.e2e.ts`, `src/routes/time-flow.e2e.ts`, `src/routes/recovery-guidance.e2e.ts`, `src/routes/game-frame.e2e.ts`). Playwright awaits the canvas's `data-*` attributes before clicking — preserve that pattern when adding map-related e2e tests. Shared layout/navigation helpers live in `src/routes/gameE2eHelpers.ts` (meaning-based `panel`, `openPanel`, `panelCloseButton`, `followAlert`, `switchMap`, `openMenu`, `openSaves`, frame-part locators); frame parts expose `data-frame-part`, shells `data-shell`/`data-variant`.
+- E2e specs use the `*.e2e.ts` suffix and live alongside the route they exercise (`src/routes/retail-sim.e2e.ts`, `src/routes/time-flow.e2e.ts`, `src/routes/recovery-guidance.e2e.ts`, `src/routes/game-frame.e2e.ts`, `src/routes/industry-map.e2e.ts`). Playwright awaits the canvas's `data-*` attributes before clicking — preserve that pattern when adding map-related e2e tests. To click a tile, call `clickCanvasTile` from the shared helpers: it knows both projections and drags the map until the click reaches the canvas. Shared layout/navigation helpers live in `src/routes/gameE2eHelpers.ts` (meaning-based `panel`, `openPanel`, `panelCloseButton`, `followAlert`, `switchMap`, `openMenu`, `openSaves`, frame-part locators); frame parts expose `data-frame-part`, shells `data-shell`/`data-variant`.
 - Because runes mode is forced (`svelte.config.js`), component code and `.svelte.spec.ts` tests must use `$state` / `$derived` / `$effect` rather than legacy `let` reactivity. Client specs that measure frame geometry import `$lib/styles/tokens.css`; route-level client specs mock Phaser (drawers/trays no longer pause the map).
 
 ## Svelte MCP tools (mandatory for Svelte work)

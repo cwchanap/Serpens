@@ -228,7 +228,10 @@
 			clock.pause();
 		},
 		onMenuOpen: () => closeOtherPanels(),
-		onStartPlacement: () => closeOtherPanels({ clearManagementFocus: true })
+		onStartPlacement: () => {
+			session.setShowTracks(false);
+			closeOtherPanels({ clearManagementFocus: true });
+		}
 	});
 	let allowedProductIds = $derived.by(() => {
 		const productIds = [
@@ -618,6 +621,7 @@
 		session.clearSelection('industryTile');
 		session.clearSelection('worldCity');
 		session.clearSelection('logisticsRoute');
+		session.setShowTracks(false);
 		retail.closeShelf();
 		construction.hideMenu();
 		// Pause the auto-tick whenever the active play mode or scenario run
@@ -674,6 +678,7 @@
 		session.clearSelection('industryTile');
 		session.clearSelection('worldCity');
 		session.clearSelection('logisticsRoute');
+		session.setShowTracks(false);
 		construction.cancel();
 		retail.closeShelf();
 		// Only a successful load re-arms the sandbox opening and cash guidance.
@@ -983,6 +988,8 @@
 			view={session.activeMapView}
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
 			drawerOpen={sideDrawerOpen}
+			showTracks={session.showTracks}
+			onToggleTracks={() => session.setShowTracks(!session.showTracks)}
 			onOpenAdvisor={(productId) => planner.open(productId)}
 		/>
 		<MapInspectorHost

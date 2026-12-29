@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BuildMenu from '$lib/components/game/BuildMenu.svelte';
 	import GameTray from '$lib/components/game/GameTray.svelte';
+	import HudIcon from '$lib/components/game/HudIcon.svelte';
 	import type { ProductId } from '$lib/game/types';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 	import type { I18nBundle } from '$lib/i18n';
@@ -14,10 +15,21 @@
 		guidanceVisible: boolean;
 		/** True while a side drawer owns the right edge: the plaque stays clear of it. */
 		drawerOpen: boolean;
+		showTracks: boolean;
+		onToggleTracks(): void;
 		onOpenAdvisor(productId?: ProductId): void;
 	}
 
-	let { ui, i18n, view, guidanceVisible, drawerOpen, onOpenAdvisor }: Props = $props();
+	let {
+		ui,
+		i18n,
+		view,
+		guidanceVisible,
+		drawerOpen,
+		showTracks,
+		onToggleTracks,
+		onOpenAdvisor
+	}: Props = $props();
 
 	let statusElement = $state<HTMLElement | null>(null);
 	let statusHeight = $state(0);
@@ -38,7 +50,7 @@
 	<div
 		bind:this={statusElement}
 		bind:clientHeight={statusHeight}
-		class="placement-status plaque z-[26]"
+		class="plaque-slot placement-status plaque z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
 		class:drawer-open={drawerOpen}
 		role="status"
@@ -49,6 +61,18 @@
 			{i18n.t('route.placement.cancel')}
 		</button>
 	</div>
+{:else if view === 'industry' && !ui.isMenuOpen}
+	<button
+		type="button"
+		class="plaque-slot show-tracks z-[26]"
+		class:opening-guidance-visible={guidanceVisible}
+		class:drawer-open={drawerOpen}
+		aria-pressed={showTracks}
+		onclick={onToggleTracks}
+	>
+		<HudIcon name="rail" />
+		{i18n.t('mapRenderer.showTracks')}
+	</button>
 {/if}
 {#if ui.isMenuOpen && view !== 'world'}
 	<GameTray
@@ -83,13 +107,16 @@
 {/if}
 
 <style>
-	.placement-status {
+	.plaque-slot {
 		position: absolute;
 		left: 6rem;
 		bottom: var(--frame-float-bottom);
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
+	}
+
+	.placement-status {
 		max-width: min(32rem, calc(100vw - var(--frame-edge-left) - var(--frame-edge-right)));
 		padding: 0.65rem 0.8rem;
 	}
@@ -98,7 +125,7 @@
 	   non-overlapping slot directly above the measured card. --frame-float-bottom
 	   is the same clearance the card uses above the bottom bar and time controls;
 	   the measured card height is inherited through --og-card-h from the root layout. */
-	.placement-status.opening-guidance-visible {
+	.plaque-slot.opening-guidance-visible {
 		bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px) + 0.5rem);
 	}
 
@@ -122,9 +149,49 @@
 		font-style: italic;
 	}
 
+	.show-tracks {
+		min-height: 48px;
+		padding: 0 16px 0 10px;
+		border: 2px solid var(--frame-outline);
+		border-radius: 14px;
+		background: linear-gradient(var(--frame-wood-light), var(--frame-wood-deep));
+		box-shadow:
+			inset 0 0 0 2px var(--frame-brass),
+			0 4px 0 var(--frame-outline),
+			0 8px 14px rgb(0 0 0 / 0.35);
+		color: var(--frame-cream);
+		font-family: var(--font-ui);
+		font-size: 14px;
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.show-tracks:hover,
+	.show-tracks:focus-visible {
+		color: #fff;
+	}
+
+	.show-tracks[aria-pressed='true'] {
+		background: #2c1a0d;
+		box-shadow:
+			inset 0 0 0 3px var(--frame-brass-light),
+			0 4px 0 var(--frame-outline);
+	}
+
+	.show-tracks :global(svg),
+	.show-tracks :global(img) {
+		width: 28px;
+		height: 28px;
+	}
+
 	@media (max-width: 600px) {
 		.placement-status {
 			left: 0.5rem;
+		}
+
+		/* The drawer is a bottom sheet here and needs the whole width. */
+		.show-tracks.drawer-open {
+			display: none;
 		}
 	}
 </style>

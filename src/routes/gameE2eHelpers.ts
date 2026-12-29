@@ -1,4 +1,19 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import {
+	buildIndustrialBuilding,
+	getIndustrialPlacementBlockReason
+} from '../lib/game/industryPlacement';
+import type { GameState, IndustrialBuildingTypeId } from '../lib/game/types';
+import { LANGUAGE_PREFERENCE_STORAGE_KEY } from '../lib/i18n/locales';
+import { BROWSER_SAVE_STORAGE_KEY } from '../lib/persistence/browserSaveRepository';
+import { BROWSER_SCENARIO_STORAGE_KEY } from '../lib/persistence/browserScenarioRepository';
+import {
+	createAutoSaveRecord,
+	createEmptySaveStore,
+	validateSaveStoreSnapshot
+} from '../lib/persistence/saveCodec';
+import { tileCenter } from '../lib/phaser/mapProjection';
+import type { MapPoint } from '../lib/phaser/mapProjection';
 
 /**
  * Shared layout helpers for the game E2E specs. They name player meanings
@@ -59,6 +74,96 @@ const MAP_VIEW_LABELS: Record<GameMapView, RegExp> = {
 	world: /world map/i
 };
 
+// ---- Fixtures -------------------------------------------------------------
+
+export function buildOnFirstValidTile(
+	game: GameState,
+	buildingTypeId: IndustrialBuildingTypeId
+): GameState {
+	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId);
+	if (!city) throw new Error('Starter industry city missing');
+	const tile = city.tiles.find(
+		(candidate) => getIndustrialPlacementBlockReason(game, candidate.id, buildingTypeId) === null
+	);
+	if (!tile) throw new Error(`No valid tile for ${buildingTypeId}`);
+	return buildIndustrialBuilding(game, { tileId: tile.id, buildingTypeId });
+}
+
+// ---- Opening a game -------------------------------------------------------
+
+export const MAP_BOOT = 60_000;
+export const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
+
+function serializedSave(game: GameState): string {
+	return JSON.stringify(
+		validateSaveStoreSnapshot({
+			...createEmptySaveStore(),
+			autoSave: createAutoSaveRecord(game, new Date('2026-08-01T12:00:00.000Z'))
+		})
+	);
+}
+
+export async function openGame(
+	browser: Browser,
+	options: {
+		game?: GameState | null;
+		locale?: 'en' | 'ja' | 'zh-Hant';
+		query?: string;
+		viewport?: { width: number; height: number };
+		hasTouch?: boolean;
+	} = {}
+): Promise<{ context: Awaited<ReturnType<Browser['newContext']>>; page: Page }> {
+	const {
+		game = null,
+		locale = 'en',
+		query = '',
+		viewport = DEFAULT_VIEWPORT,
+		hasTouch = false
+	} = options;
+	const context = await browser.newContext({ viewport, hasTouch });
+	const page = await context.newPage();
+	const save = game ? serializedSave(game) : null;
+	await page.addInitScript(
+		({ langKey, scenarioKey, saveKey, saveValue, lang }) => {
+			window.localStorage.setItem(langKey, lang);
+			window.localStorage.removeItem(scenarioKey);
+			if (saveValue !== null) window.localStorage.setItem(saveKey, saveValue);
+		},
+		{
+			langKey: LANGUAGE_PREFERENCE_STORAGE_KEY,
+			scenarioKey: BROWSER_SCENARIO_STORAGE_KEY,
+			saveKey: BROWSER_SAVE_STORAGE_KEY,
+			saveValue: save,
+			lang: locale
+		}
+	);
+	await page.goto('/' + query);
+	return { context, page };
+}
+
+export async function waitIndustryReady(page: Page): Promise<Locator> {
+	const canvas = activeMapCanvas(page);
+	await expect(canvas).toBeVisible({ timeout: MAP_BOOT });
+	await expect(canvas).toHaveAttribute('data-industry-terrain-asset-mode', 'image', {
+		timeout: MAP_BOOT
+	});
+	await expect(canvas).toHaveAttribute('data-industry-building-count', /\d+/, {
+		timeout: MAP_BOOT
+	});
+	await expect(page.locator('#app-boot')).toHaveCount(0);
+	await waitForCamera(page, canvas);
+	return canvas;
+}
+
+/** The game in the browser's autosave. */
+export async function readAutoSave(page: Page): Promise<GameState> {
+	const saved = await page.evaluate(
+		(key) => window.localStorage.getItem(key),
+		BROWSER_SAVE_STORAGE_KEY
+	);
+	return JSON.parse(saved!).autoSave.game;
+}
+
 // ---- Frame parts ---------------------------------------------------------
 
 export function statusBar(page: Page): Locator {
@@ -90,6 +195,131 @@ export function mapViewButton(page: Page, view: GameMapView): Locator {
 	return statusBar(page)
 		.locator('.map-switch')
 		.getByRole('button', { name: MAP_VIEW_LABELS[view] });
+}
+
+// ---- Map clicks ----------------------------------------------------------
+
+const CAMERA_ATTRIBUTES = ['view-x', 'view-y', 'view-width', 'view-height', 'zoom'].map(
+	(name) => `data-map-${name}`
+);
+
+async function readCamera(canvas: Locator): Promise<(string | null)[]> {
+	return canvas.evaluate(
+		(node, names) => names.map((name) => node.getAttribute(name)),
+		CAMERA_ATTRIBUTES
+	);
+}
+
+/**
+ * Waits until two reads of the camera agree. A scene that is still starting reports missing
+ * attributes, "NaN" or an empty view, and none of that counts as settled.
+ */
+export async function waitForCamera(page: Page, canvas: Locator): Promise<void> {
+	let previous = '';
+	for (let attempt = 0; attempt < 40; attempt += 1) {
+		const camera = await readCamera(canvas);
+		const isReady =
+			camera.every((value) => value && Number.isFinite(Number(value))) &&
+			camera.slice(2).every((value) => Number(value) > 0);
+		if (isReady && camera.join(',') === previous) return;
+		previous = camera.join(',');
+		await page.waitForTimeout(150);
+	}
+	throw new Error(`Camera attributes never settled: ${previous}`);
+}
+
+/** The middle of a tile on the map that this canvas shows: angled or flat. */
+export async function tileMapPoint(canvas: Locator, x: number, y: number): Promise<MapPoint> {
+	return (await canvas.getAttribute('data-map-projection')) === 'isometric'
+		? tileCenter(x, y)
+		: { x: x * 32 + 16, y: y * 32 + 16 };
+}
+
+/** Where a map point is on the page now, and whether a click there reaches the canvas. */
+export async function locateMapPoint(
+	canvas: Locator,
+	point: MapPoint
+): Promise<MapPoint & { exposed: boolean }> {
+	return canvas.evaluate((node, { x, y }) => {
+		const read = (name: string) => Number(node.getAttribute(`data-map-view-${name}`));
+		const box = node.getBoundingClientRect();
+		const pageX = box.x + ((x - read('x')) / read('width')) * box.width;
+		const pageY = box.y + ((y - read('y')) / read('height')) * box.height;
+		return { x: pageX, y: pageY, exposed: document.elementFromPoint(pageX, pageY) === node };
+	}, point);
+}
+
+/** The drag between two uncovered parts of the map that brings a page point nearest its middle. */
+async function findDrag(canvas: Locator, target: MapPoint): Promise<[MapPoint, MapPoint]> {
+	return canvas.evaluate((node, { x, y }) => {
+		const box = node.getBoundingClientRect();
+		const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const free: { x: number; y: number }[] = [];
+		for (let row = 1; row < 12; row += 1) {
+			for (let column = 1; column < 12; column += 1) {
+				const spot = {
+					x: box.x + (box.width * column) / 12,
+					y: box.y + (box.height * row) / 12
+				};
+				if (document.elementFromPoint(spot.x, spot.y) === node) free.push(spot);
+			}
+		}
+		const distance = (left: typeof middle, right: typeof middle) =>
+			Math.hypot(left.x - right.x, left.y - right.y);
+		free.sort((left, right) => distance(left, middle) - distance(right, middle));
+		const goal = free[0];
+		if (!goal) throw new Error('The whole map is covered');
+		let best: [typeof middle, typeof middle] = [goal, goal];
+		let bestMiss = Infinity;
+		for (const from of free) {
+			for (const to of free) {
+				const miss = distance({ x: x + to.x - from.x, y: y + to.y - from.y }, goal);
+				if (miss < bestMiss) [best, bestMiss] = [[from, to], miss];
+			}
+		}
+		return best;
+	}, target);
+}
+
+export async function dragMap(page: Page, from: MapPoint, to: MapPoint): Promise<void> {
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(to.x, to.y, { steps: 6 });
+	await page.mouse.up();
+}
+
+/** Drags the map, as a player would, until a click on the map point reaches the canvas. */
+export async function exposeMapPoint(
+	page: Page,
+	canvas: Locator,
+	point: MapPoint,
+	drag = dragMap
+): Promise<MapPoint> {
+	await waitForCamera(page, canvas);
+	for (let attempt = 0; attempt < 10; attempt += 1) {
+		const { exposed, ...spot } = await locateMapPoint(canvas, point);
+		if (exposed) return spot;
+		const [from, to] = await findDrag(canvas, spot);
+		const before = (await readCamera(canvas)).join(',');
+		await drag(page, from, to);
+		await expect.poll(async () => (await readCamera(canvas)).join(',')).not.toBe(before);
+		await waitForCamera(page, canvas);
+	}
+	throw new Error(`Map point ${point.x}, ${point.y} stays covered`);
+}
+
+export async function clickMapPoint(page: Page, canvas: Locator, point: MapPoint): Promise<void> {
+	const { x, y } = await exposeMapPoint(page, canvas, point);
+	await page.mouse.click(x, y);
+}
+
+export async function clickCanvasTile(
+	page: Page,
+	canvas: Locator,
+	x: number,
+	y: number
+): Promise<void> {
+	await clickMapPoint(page, canvas, await tileMapPoint(canvas, x, y));
 }
 
 // ---- Panels --------------------------------------------------------------

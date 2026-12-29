@@ -79,6 +79,7 @@ export function createMapSession(options: MapSessionOptions) {
 	let selectedIndustryTileId = $state<string | null>(null);
 	let selectedWorldCityId = $state<string | null>(null);
 	let selectedLogisticsRouteId = $state<string | null>(null);
+	let showTracks = $state(false);
 
 	const activeRetailCity = $derived.by(() => {
 		const game = options.getGame();
@@ -289,6 +290,13 @@ export function createMapSession(options: MapSessionOptions) {
 		},
 		get selectedLogisticsRouteId(): string | null {
 			return selectedLogisticsRouteId;
+		},
+		/** Industry map only: tracks are tinted and a click reaches the ground behind buildings. */
+		get showTracks(): boolean {
+			return showTracks;
+		},
+		setShowTracks(show: boolean): void {
+			showTracks = show;
 		},
 		get activeRetailCity(): City {
 			return activeRetailCity;
