@@ -371,4 +371,23 @@ describe('TopStrip', () => {
 		expect(pageKeydown).not.toHaveBeenCalled();
 		window.removeEventListener('keydown', pageKeydown);
 	});
+
+	it('opens the compact map switch from the medallion in short landscape windows', async () => {
+		await page.viewport(1024, 400);
+		const onSelectView = vi.fn();
+		render(TopStrip, baseProps({ onSelectView }));
+
+		const medallion = page.getByRole('button', { name: 'Map view' });
+		await expect.element(medallion).toBeVisible();
+		const nav = document.querySelector('.map-switch')!;
+		expect(getComputedStyle(nav).display).toBe('none');
+
+		await medallion.click();
+		await expect.element(medallion).toHaveAttribute('aria-expanded', 'true');
+		expect(getComputedStyle(nav).display).toBe('flex');
+		const world = page.getByRole('button', { name: 'World Map' });
+		await expect.element(world).toBeVisible();
+		await world.click();
+		expect(onSelectView).toHaveBeenCalledWith('world');
+	});
 });
