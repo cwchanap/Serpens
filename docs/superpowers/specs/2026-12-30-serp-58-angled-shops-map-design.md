@@ -1,0 +1,181 @@
+# SERP-58: Angled shops map with a standing city design
+
+- **Ticket:** [SERP-58 - [Map] 2. Shops map at an angle with a standing city](https://app.plane.so/cwchanap/browse/SERP-58/)
+- **Parent:** [SERP-54 - Turn both maps to an angled 2.5D view](https://app.plane.so/cwchanap/browse/SERP-54/)
+- **Mockups:** `angled-shops.jpg` and `angled-placing.jpg`, attached to the ticket, and [serpens-2-5d-mockup.html](https://drive.google.com/file/d/1L5L2Oq_eVJpJ8vncUBjt8mtI_h-lVeqK/view) (Angled view, Shops map). Where the ticket and the mockup differ, the ticket wins.
+- **Builds on:** [2026-12-27-serp-57-angled-industry-map-design.md](2026-12-27-serp-57-angled-industry-map-design.md)
+- **Plan:** [2026-12-30-serp-58-angled-shops-map.md](../plans/2026-12-30-serp-58-angled-shops-map.md)
+
+## Goal
+
+The shops map is drawn at the same angle as the industry map, with stores and a city that stand up. It uses the shared map view from SERP-57, and the flat map code is gone. All art is already on `main`.
+
+## Scope
+
+In scope:
+
+- The shops map draws everything through `mapView.ts`: ground, roads, river, transit, stores, rival markers, hover, selection, activity and the placement preview.
+- City scenery by district: buildings downtown, in the mall and on the campus, houses in residential areas and suburbs, trees in parks.
+- The city fades and stores turn half see-through while a store is placed.
+- The flat drawing, camera, hover and picking code is deleted, with its helpers and tests.
+- 17 old ground tiles and tree pictures are deleted, and the map notes in `CLAUDE.md` are updated.
+
+Not in scope:
+
+- Any change to tile positions, store sizes, placement rules, balance, saves or `CityMapSnapshot`.
+- Need bubbles (SERP-48) and the best-land highlight (SERP-39). They are not on the map yet, so there is nothing to move.
+- New art, new rival pictures, people, traffic, day and night, rotation, hills, the world map.
+- A flat and angled switch, or a setting for how much scenery is shown.
+
+## One change to the ticket: three clear rows in front of a rival
+
+The ticket keeps **two** rows clear in front of a rival, and also asks that no city building hides a rival marker. With the real pictures, both can't be true. The marker lies flat on the ground, and the tallest downtown building is about 150 map pixels high, so it reaches over two rows.
+
+Measured with a trial layout of the starter city, for a rival on each of the 1,915 free tiles:
+
+| Clear rows in front | Tiles where part of the marker is hidden | Of these, downtown |
+| --- | --- | --- |
+| 2 | 71 (9 of them more than half hidden, the worst 96%) | 50 of 202 |
+| 3 | 0 | 0 |
+
+So a rival gets **three** clear rows, and the ticket's outcome holds. Stores keep the ticket's two rows, because a store picture is tall: in the same trial at least 75% of a store stays visible on each of the 1,393 possible sites, and 99% in the middle case. Without any clear rows, a downtown store would be about half hidden.
+
+## Architecture
+
+| Part | Responsibility | Knows about |
+| --- | --- | --- |
+| `src/lib/game/cityScenery.ts`, new and pure | Which piece stands where, and which pieces must go because of stores and rivals | Snapshot tiles, stores and rivals. No Phaser, no file paths |
+| `mapView.ts` | Gains one concept: scenery. The rest stays as it is | Phaser and the projection. No retail types |
+| A small shared placement and activity module next to `mapView.ts` | Placement preview, the footprint a click will use, and the activity ring. Moved out of the industry scene | The projection and footprints. No industry or retail types |
+| `cityMapScene.ts`, rewritten | What to draw for a snapshot: ground by district, stores, rivals, preview colours | The snapshot, the map view and the scenery rule |
+| `gameArt.ts` | One place that says which ground and which scenery pictures belong to a district | File paths |
+
+The city scene **owns** a map view, like the industry scene. There is no base class. Today's flat scene has 1,203 lines; most of that is camera and input code that the map view already has.
+
+Outside the map:
+
+- `CityMap.svelte` sets `render.maxTextures: 1`, as `IndustryMap.svelte` does.
+- `StoreDrawer.svelte` uses an old district tile as the background behind the store. It switches to the district's new ground from `gameArt.ts`. Otherwise the old tiles can't be deleted.
+- The flat camera helpers in `mapCameraFrame.ts` go. Only the frame margin stays, which both maps use.
+
+### Ground
+
+| District | Ground |
+| --- | --- |
+| Downtown | Downtown paving |
+| Mall | Mall paving |
+| Campus, residential, suburb, park | The current grass tiles, with their variants |
+| Transit | The current transit tile |
+
+- Roads and the river keep their pictures, connectors and rotation rules, and lie on top of the ground. Road art is natively horizontal and river art natively vertical, as today.
+- Locked edge tiles get the same dark tint as on the industry map. The thin lines around tiles go away.
+- Ground pictures of the same kind are drawn one after the other. Tiles don't overlap, so it looks the same, and it saves a lot of drawing work (see Speed).
+
+### City scenery
+
+The rule has two steps, and the order matters:
+
+1. **Lay out the whole city** from district and tile position alone. Same city, same result, always.
+2. **Take away** what is in the way of stores and rivals.
+
+Because step 1 never looks at stores, opening a store only removes pieces. Nothing else moves. The mockup does both in one pass, so there a new store can reshuffle its neighbours. That part of the mockup is not copied.
+
+**Step 1.** Free tiles are those without a road, river, transit or lock. Large pieces go first, then small ones, then trees on what is left. The shares start from the mockup and may be tuned for looks:
+
+| District | Large, 2×2 | Small, 1×1 | Trees on what is left |
+| --- | --- | --- | --- |
+| Downtown | 20% | up to 74% | 35% |
+| Mall | 30% | up to 45% | 16% |
+| Campus | 30% | about 10% | 34% |
+| Residential | - | 40% houses | 30% |
+| Suburb | - | 30% houses | 42% |
+| Park | - | - | 50% |
+
+The choice for a tile comes from a small hash of its position. It does not use the game's random numbers, because that would change the simulation.
+
+**Step 2.** A piece is removed when it touches one of these areas. "In front" means the rows along the two lower sides and the corner between them.
+
+| Around | On its own tiles | In front |
+| --- | --- | --- |
+| Store | Nothing | Two rows: trees and bushes only |
+| Rival | Nothing | Three rows: nothing at all, because one tree can cover the flat marker |
+
+Scenery is worked out in the scene from the snapshot. It is not saved and not part of `CityMapSnapshot`.
+
+### Scenery in the map view
+
+Scenery is a second set of standing pictures, next to the pictures that can be clicked. It differs in four ways:
+
+- **It never takes a click or a hover.** A click goes through it to a store behind it, or else to the ground tile. So a store can also be selected through the tree in front of it.
+- **It keeps its painted scale.** The map view stretches the visible part of a building to the width of its footprint. That is right for stores and factories, but the narrow tree would become 168 map pixels high instead of 74, taller than any building. City pieces were all painted at one scale, so the width of the whole file is the width of the footprint.
+- **It stays until it changes.** `setPictures` rebuilds every picture for each new snapshot, which is fine for 50 buildings. About 1,000 scenery pieces are only rebuilt when the city, the stores or the rivals change, not on every game day or selection.
+- **It has its own fade.** Fading changes the strength of the pieces that are there, and rebuilds nothing.
+
+Stores and scenery share one draw order, so a store is correctly in front of one building and behind another. Buildings cast the shadow that factories have. Trees don't.
+
+### Stores, rivals and activity
+
+- Stores use the placement and picking rules for buildings from SERP-57. The bobbing goes away.
+- A rival is today's orange marker, drawn flat on its tile, below everything that stands. A player's own store can stand in front of it. The ticket allows that.
+- The activity ring is the same as on the industry map, without a material picture.
+- Hover and selection use the shared outlines, also around a whole store.
+
+### Placing a store
+
+- The city fades to about 13%, as in the mockup. At the 50% that factories use, downtown is still too busy to read the colours of the land.
+- Stores turn half see-through, as the ticket says. The mockup keeps them solid.
+- Valid and invalid land keeps today's colours, with one diamond per tile. A tile is valid when any valid 2×2 site covers it, which is what a click already does. Hover outlines the site that the click will use.
+- While placing, every click is the ground tile.
+
+| State | A click or hover means |
+| --- | --- |
+| Normal | The front-most store under the pointer, also through scenery. Otherwise the ground tile |
+| Placing a store | Always the ground tile |
+
+Escape and right-click keep today's behaviour on this map: the page handles Escape, and right-click does nothing.
+
+### Camera
+
+The map view's rules apply as they are: zoom limits, first view, the player's own view kept, and the frame margin. The first view centres on the first store, or on the middle of the city when there is none.
+
+### Canvas attributes and tests
+
+- Existing attribute names stay, except the old tree count. It is replaced by the number of city pieces and by whether the city is faded.
+- The shops canvas now also says `data-map-projection="isometric"`, so the flat branch in the click helper goes away.
+
+## Speed
+
+A throwaway page with the real `mapView.ts`, Phaser 4.1.0, the real pictures, 2,688 ground tiles and 945 city pieces. It ran in headless Chromium without a graphics card, at 390×844, fully zoomed out, with the processor slowed down 4 times:
+
+| Setting | Draw calls per frame | Time to prepare a frame, middle value |
+| --- | --- | --- |
+| No city, `maxTextures: 1` | 574 | 9.3 ms |
+| City, `maxTextures: 1` | 1,371 | 17.3 ms |
+| City, `maxTextures: 1`, ground grouped by picture | 809 | 13.7 ms |
+| City, Phaser's default | 7 | 8.3 ms |
+
+- **The black triangles are back with Phaser's default**, for example in the mall paving at zoom 0.83. So the shops map needs `maxTextures: 1` too.
+- 30 frames per second leaves 33 ms for a frame, so the grouped version fits on the processor side. The page left out road connectors and the graphics card's own time, so the PR still has to measure the real map.
+- If the real map is too slow, thin out the trees first, as the ticket says. Trees are about 400 of the 1,000 pieces. If that is not enough, pack the city pictures into one texture when the map starts, because the cost follows the number of draw calls. Don't build either one in advance.
+
+## Tried before writing this
+
+The same page also showed:
+
+- The layout rule gives 975 pieces in the starter city: 64 large buildings, 515 small ones and 396 trees. That matches the ticket's estimate. The trial left out the small campus buildings.
+- The look matches the mockup, with districts that are easy to tell apart.
+- A store downtown removes 7 pieces in the middle case and 13 at most.
+- Building the whole set takes about 4 ms on the container's processor without the slowdown. That is fine when a store opens, and a waste on every game day.
+
+## Trade-offs
+
+- **Clicks pass through scenery** instead of stopping at it. A click on a tree or roof that covers part of a store selects the store. The ticket only promises this for the visible part. This is simpler, and kinder to the player, than scenery that blocks.
+- **Bare ground in front of stores and rivals.** Removed buildings are not replaced by trees. That would be a third step, and the open ground makes stores stand out.
+- **Rules for districts live in code**, not in a data file. There are three retail cities and seven districts.
+- **The scene is rewritten in one PR.** The flat and the angled map can't share a scene, and the ticket wants no fallback.
+
+## Deleting the old art
+
+17 files in `static/assets/game/terrain/` go: 6 residential, 3 downtown, 3 mall and 3 campus tiles, the commercial tile and the old tree picture. `industrial-tile.png` stays, because the industry map draws it.
+
+The folder is stored with DVC. Deleting files changes its pointer, and the new pointer must be pushed to Drive **before** the Git push, or CI can't restore the folder. Cloud threads can only read that storage. So this step needs a machine with write access and the owner's go-ahead to use the saved login. The rest of the PR does not wait for it.
