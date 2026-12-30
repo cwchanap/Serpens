@@ -815,6 +815,15 @@ it('resets Inspect land when a placement starts and when a game loads', async ()
 		expect(session.inspectLand).toBe(true);
 		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'true');
 
+		// Opening Goals hides the button while leaving the flag on.
+		await userEvent.keyboard('o');
+		const goals = page.getByRole('dialog', { name: /^goals$/i });
+		await expect.element(goals).toBeVisible();
+		await expect.element(inspectButton).not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(goals).not.toBeInTheDocument();
+		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'true');
+
 		// Build tray hides the button; arming a retail placement turns it off.
 		await page.getByRole('button', { name: /^build\b/i }).click();
 		await expect.element(inspectButton).not.toBeInTheDocument();
@@ -829,6 +838,33 @@ it('resets Inspect land when a placement starts and when a game loads', async ()
 		await loadAutosaveThroughPage();
 		await expect.poll(() => session.inspectLand).toBe(false);
 		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'false');
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('resets Inspect land when switching to a retail city with no store', async () => {
+	const base = sandboxGameBase(20260816);
+	const game = refreshWorldProgress({
+		...base,
+		stores: base.stores.filter((store) => store.id !== 'store-campus')
+	});
+	const { repository, ready } = isolatedRepository(game);
+	await ready;
+	vi.mocked(createSaveRepository).mockResolvedValue(repository);
+	const view = render(RetailSimulationPage);
+	try {
+		await loadAutosaveThroughPage();
+		const { session } = inspectorProps();
+		const inspectButton = page.getByRole('button', { name: 'Inspect land', exact: true });
+		await expect.element(inspectButton).toBeVisible();
+		await inspectButton.click();
+		expect(session.inspectLand).toBe(true);
+
+		await session.selectWorldCity('campus-junction');
+		await expect.poll(() => session.activeRetailCity.id).toBe('campus-junction');
+		await expect.poll(() => session.inspectLand).toBe(false);
+		await expect.element(inspectButton).not.toBeInTheDocument();
 	} finally {
 		await view.unmount();
 	}

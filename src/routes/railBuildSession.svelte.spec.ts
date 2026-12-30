@@ -121,6 +121,7 @@ function mountedConstruction(fixture: RailFixture, commands: ConstructionUiComma
 		guidanceVisible: false,
 		drawerOpen: false,
 		objectivesExpanded: false,
+		goalsOpen: false,
 		showTracks: false,
 		inspectLand: false,
 		activeCityHasStore: false,

@@ -611,6 +611,7 @@
 			playMode === 'sandbox' ? sandboxGame !== null : activeScenarioRun !== null;
 		const incomingHasActiveGame =
 			state.playMode === 'sandbox' ? state.sandboxGame !== null : state.activeScenarioRun !== null;
+		const retailCityId = session.activeRetailCity.id;
 		sandboxGame = state.sandboxGame;
 		activeScenarioRun = state.activeScenarioRun;
 		lastScenarioResult = state.lastScenarioResult;
@@ -619,6 +620,11 @@
 		retryScenarioOperation = state.retryScenarioOperation;
 		playMode = state.playMode;
 		scenarioCommandPending = state.scenarioCommandPending;
+		// A city without a store hides Inspect land's only toggle, so changing
+		// the active retail city takes the flag off.
+		if (session.activeRetailCity.id !== retailCityId) {
+			session.setInspectLand(false);
+		}
 		scenariosReady = state.scenariosReady;
 		sandboxSaveRead = state.sandboxSaveRead;
 		scenarios.clearFallbackError();
@@ -947,6 +953,7 @@
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
 			drawerOpen={sideDrawerOpen}
 			objectivesExpanded={scenarios.showProgress && scenarios.objectivesExpanded}
+			goalsOpen={management.activeDestination === 'goals'}
 			showTracks={session.showTracks}
 			inspectLand={session.inspectLand}
 			{activeCityHasStore}

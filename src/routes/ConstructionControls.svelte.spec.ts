@@ -18,6 +18,7 @@ function renderControls(
 		inspectLand?: boolean;
 		activeCityHasStore?: boolean;
 		objectivesExpanded?: boolean;
+		goalsOpen?: boolean;
 		i18n?: I18nBundle;
 	} = {}
 ) {
@@ -30,6 +31,7 @@ function renderControls(
 		inspectLand = false,
 		activeCityHasStore = true,
 		objectivesExpanded = false,
+		goalsOpen = false,
 		i18n = createI18n('en')
 	} = overrides;
 	const onToggleTracks = vi.fn();
@@ -61,6 +63,7 @@ function renderControls(
 		guidanceVisible: false,
 		drawerOpen,
 		objectivesExpanded,
+		goalsOpen,
 		showTracks,
 		inspectLand,
 		activeCityHasStore,
@@ -143,6 +146,11 @@ describe('Inspect land button', () => {
 
 	it('makes room for expanded challenge objectives', async () => {
 		const { inspectButton } = renderControls({ view: 'retail', objectivesExpanded: true });
+		await expect.element(inspectButton).not.toBeInTheDocument();
+	});
+
+	it('makes room for the open Goals modal', async () => {
+		const { inspectButton } = renderControls({ view: 'retail', goalsOpen: true });
 		await expect.element(inspectButton).not.toBeInTheDocument();
 	});
 
