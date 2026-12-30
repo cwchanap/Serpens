@@ -1,146 +1,158 @@
 import { asset } from '$app/paths';
 import Phaser from 'phaser';
 import {
-	GREEN_TERRAIN_ART_VARIANTS,
-	NEIGHBORHOOD_TERRAIN_ART,
-	RESIDENTIAL_TERRAIN_ART_VARIANTS,
-	ROAD_TERRAIN_CONNECTOR_ART,
+	CITY_SCENERY_ART,
+	CITY_SCENERY_ART_LIST,
+	DISTRICT_GROUND_ART,
+	DISTRICT_GROUND_ART_LIST,
 	RIVER_TERRAIN_CONNECTOR_ART,
+	ROAD_TERRAIN_CONNECTOR_ART,
 	STORE_ART_LIST,
 	TERRAIN_ART,
-	TERRAIN_ART_LIST,
 	TERRAIN_CONNECTOR_VARIANTS,
 	getStoreArt
 } from '../assets/gameArt';
 import type { TerrainArt, TerrainConnectorVariant } from '../assets/gameArt';
+import { RIVAL_MARKER_RADIUS, clearCityScenery, layoutCityScenery } from '../game/cityScenery';
+import type { CitySceneryPiece } from '../game/cityScenery';
+import type { MapActivityBatch } from '../game/mapActivityFeedback';
 import type {
 	CityMapFeatureVariant,
 	CityMapSnapshot,
 	CityMapStoreRender,
 	CityMapTileRender
 } from '../game/mapRender';
-import type { MapActivityBatch } from '../game/mapActivityFeedback';
 import {
 	RETAIL_STORE_FOOTPRINT_HEIGHT,
 	RETAIL_STORE_FOOTPRINT_WIDTH
 } from '../game/storeFootprint';
+import type { FrameMargin } from './mapCameraFrame';
 import {
-	FRAME_MARGIN,
-	frameTarget,
-	setFramedCameraBounds,
-	type FrameMargin
-} from './mapCameraFrame';
+	MapActivityRings,
+	MapPlacement,
+	drawOccupiedOutlines,
+	findFootprintAt
+} from './mapOverlay';
+import type { MapFootprint } from './mapProjection';
+import { MAP_VIEW_DEPTH, MapView } from './mapView';
+import type { MapPicture, MapSceneryPicture, MapViewOptions } from './mapView';
 
 export type CityMapEvent = { type: 'tileSelected'; tileId: string } | { type: 'sceneReady' };
 export type CityMapEventHandler = (event: CityMapEvent) => void;
 
-const TILE_SIZE = 32;
-const MIN_ZOOM = 0.6;
-const MAX_ZOOM = 2.2;
-const KEYBOARD_PAN_SPEED = 420;
-const TERRAIN_BASE_DEPTH = 0;
-const TERRAIN_OVERLAY_DEPTH = 1;
-const TERRAIN_FEATURE_DEPTH = 2;
-const TERRAIN_DECORATION_DEPTH = 3;
-const OWNERSHIP_OUTLINE_DEPTH = TERRAIN_DECORATION_DEPTH + 1;
-const TERRAIN_FEATURE_SIZE = TILE_SIZE;
-const TREE_DECORATION_SIZE = TILE_SIZE * 0.72;
-const STORE_MARKER_DEPTH = 10;
+const LOCKED_TINT = 0x8a909c;
 const COMPETITOR_MARKER_COLOR = 0xd97706;
-const COMPETITOR_MARKER_RADIUS = 8;
-const PLACEMENT_PREVIEW_DEPTH = STORE_MARKER_DEPTH - 1;
-const OUTLINE_DEPTH = 20;
-const PLACEMENT_PREVIEW_VALID_COLOR = 0x6b7e3a;
-const PLACEMENT_PREVIEW_INVALID_COLOR = 0x8e2a1f;
+/** Keeps the flat map's preview fill strength. */
 const PLACEMENT_PREVIEW_ALPHA = 0.28;
 /** Classic prime multiplier (cf. Java's String.hashCode) used to derive a stable, well-distributed variant index per tile coordinate. */
 const TERRAIN_VARIANT_HASH_PRIME = 31;
-/** Wall-clock lifetime of a one-shot activity ring, measured on the frame loop clock. */
-const ACTIVITY_PULSE_DURATION_MS = 600;
-const ACTIVITY_RING_COLOR = 0xf5c542;
 
-type CameraPanKeys = Record<'W' | 'A' | 'S' | 'D', Phaser.Input.Keyboard.Key>;
+const FEATURE_DEPTH = MAP_VIEW_DEPTH.ground + 1;
+const PREVIEW_DEPTH = FEATURE_DEPTH + 1;
+// Rival discs lie over ground, roads and preview colours, below every shadow and picture.
+const RIVAL_MARKER_DEPTH = PREVIEW_DEPTH + 1;
+const FOOTPRINT_DEPTH = MAP_VIEW_DEPTH.outlines - 1;
+const MARKER_DEPTH = MAP_VIEW_DEPTH.outlines + 1;
 
-interface StoreSpriteRender {
-	sprite: Phaser.GameObjects.Image;
-	baseX: number;
-	baseY: number;
-	index: number;
+const FEATURE_ART_PATHS = [
+	TERRAIN_ART.road.path,
+	TERRAIN_ART.river.path,
+	...Object.values(ROAD_TERRAIN_CONNECTOR_ART).map((art) => art.path),
+	...Object.values(RIVER_TERRAIN_CONNECTOR_ART).map((art) => art.path)
+];
+
+const CITY_ART_PATHS = [
+	...DISTRICT_GROUND_ART_LIST,
+	...CITY_SCENERY_ART_LIST,
+	...FEATURE_ART_PATHS
+];
+
+/** Everything create() makes. Missing until Phaser has started the scene. */
+interface SceneObjects {
+	view: MapView;
+	ground: Phaser.GameObjects.Container;
+	features: Phaser.GameObjects.Container;
+	preview: Phaser.GameObjects.Graphics;
+	rivalMarkers: Phaser.GameObjects.Graphics;
+	footprints: Phaser.GameObjects.Graphics;
+	markers: Phaser.GameObjects.Graphics;
 }
 
-interface TileFootprint {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
+function cityTextureKey(path: string): string {
+	return `city:${path}`;
 }
 
-interface ActivityPulse {
-	/**
-	 * Frame clock bounding the pulse's wall-time life: the last tick before
-	 * acceptance, or the first draw pass when no frame has run yet.
-	 */
-	startTime?: number;
+function preloadCityAsset(scene: Phaser.Scene, path: string): void {
+	const key = cityTextureKey(path);
+	if (!scene.textures.exists(key)) scene.load.image(key, asset(path));
 }
 
+/** Draws a CityMapSnapshot. The map view decides where things are and handles all input. */
 export class CityMapScene extends Phaser.Scene {
 	private snapshot: CityMapSnapshot | null = null;
 	private eventHandler: CityMapEventHandler | null = null;
-	private mapGraphics?: Phaser.GameObjects.Graphics;
-	private placementPreviewGraphics?: Phaser.GameObjects.Graphics;
-	private ownershipGraphics?: Phaser.GameObjects.Graphics;
-	private outlineGraphics?: Phaser.GameObjects.Graphics;
-	private markerGraphics?: Phaser.GameObjects.Graphics;
-	private tileZones: Phaser.GameObjects.Zone[] = [];
+	private objects: SceneObjects | null = null;
+	private terrainKey: string | null = null;
+	private sceneryKey: string | null = null;
+	private baseScenery: CitySceneryPiece[] = [];
+	private sceneryCount = 0;
+	private readonly placement: MapPlacement<CityMapTileRender>;
+	private readonly activity: MapActivityRings;
 	private tileGrid = new Map<string, CityMapTileRender>();
 	private tileById = new Map<string, CityMapTileRender>();
-	private selectedTile: CityMapTileRender | null = null;
-	private terrainKey: string | null = null;
-	private lastCameraKey: string | null = null;
-	private storeSprites: StoreSpriteRender[] = [];
-	private terrainSprites: Phaser.GameObjects.Image[] = [];
-	private terrainFeatureSpriteCount = 0;
-	private terrainDecorationSpriteCount = 0;
-	private hoverTileId: string | null = null;
-	private isDragging = false;
-	private hasDragged = false;
-	private dragStartPoint: { x: number; y: number } | null = null;
-	private lastDragPoint: { x: number; y: number } | null = null;
-	private hasUserAdjustedCamera = false;
-	private frameMargin: FrameMargin = FRAME_MARGIN;
-	private panKeys: CameraPanKeys | null = null;
 	private keyboardEnabled = true;
-	private activityPulses = new Map<string, ActivityPulse>();
+	private inspectLand = false;
+	private frameMargin: FrameMargin | null = null;
 	private lastFrameTime: number | null = null;
-	private reducedMotion = false;
 
-	constructor() {
+	constructor(
+		private readonly viewOptions: Pick<MapViewOptions, 'measurePicture' | 'isCanvasExposed'> = {}
+	) {
 		super({ key: 'CityMapScene' });
+		this.placement = new MapPlacement({
+			size: {
+				width: RETAIL_STORE_FOOTPRINT_WIDTH,
+				height: RETAIL_STORE_FOOTPRINT_HEIGHT
+			},
+			alpha: PLACEMENT_PREVIEW_ALPHA,
+			tileById: (id) => this.tileById.get(id),
+			tileAt: (x, y) => this.getTile(x, y)
+		});
+		this.activity = new MapActivityRings({ scene: this, pictureDepth: MARKER_DEPTH });
 	}
 
 	preload(): void {
 		for (const art of STORE_ART_LIST) {
-			this.load.image(art.textureKey, asset(art.path));
+			if (!this.textures.exists(art.textureKey)) this.load.image(art.textureKey, asset(art.path));
 		}
-
-		for (const art of TERRAIN_ART_LIST) {
-			this.load.image(art.textureKey, asset(art.path));
-		}
+		for (const path of CITY_ART_PATHS) preloadCityAsset(this, path);
 	}
 
 	create(): void {
-		this.mapGraphics = this.add.graphics().setDepth(TERRAIN_OVERLAY_DEPTH);
-		this.ownershipGraphics = this.add.graphics().setDepth(OWNERSHIP_OUTLINE_DEPTH);
-		this.placementPreviewGraphics = this.add.graphics().setDepth(PLACEMENT_PREVIEW_DEPTH);
-		this.outlineGraphics = this.add.graphics().setDepth(OUTLINE_DEPTH);
-		this.markerGraphics = this.add.graphics().setDepth(STORE_MARKER_DEPTH);
-		this.cameras.main.setZoom(1);
-		this.panKeys =
-			(this.input.keyboard?.addKeys?.('W,A,S,D', false) as CameraPanKeys | undefined) ?? null;
-		this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
-		this.input.on('pointermove', this.handlePointerMove, this);
-		this.input.on('pointerup', this.handlePointerUp, this);
-		this.input.on('wheel', this.handleWheel, this);
+		const view = new MapView(this, {
+			...this.viewOptions,
+			pictureKeys: STORE_ART_LIST.map((art) => art.textureKey),
+			onTap: (x, y) => {
+				const tile = this.getTile(x, y);
+				if (tile) this.eventHandler?.({ type: 'tileSelected', tileId: tile.id });
+			},
+			getHoverFootprint: (x, y) => this.getHoverFootprint(x, y),
+			getFirstFocus: () => {
+				const store = this.snapshot?.stores[0];
+				return store ? getStoreFootprint(store) : null;
+			}
+		});
+		view.setKeyboardEnabled(this.keyboardEnabled);
+		if (this.frameMargin) view.setFrameMargin(this.frameMargin);
+		this.objects = {
+			view,
+			ground: view.addTileLayer(MAP_VIEW_DEPTH.ground),
+			features: view.addTileLayer(FEATURE_DEPTH),
+			preview: view.addTileGraphics(PREVIEW_DEPTH),
+			rivalMarkers: view.addTileGraphics(RIVAL_MARKER_DEPTH),
+			footprints: this.add.graphics().setDepth(FOOTPRINT_DEPTH),
+			markers: this.add.graphics().setDepth(MARKER_DEPTH)
+		};
 		this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.destroySceneObjects, this);
 		this.renderSnapshot();
 		// Last step of create(): the wrapper treats this as "scene ready" for activity delivery.
@@ -149,9 +161,8 @@ export class CityMapScene extends Phaser.Scene {
 
 	update(time: number, delta = 0): void {
 		this.lastFrameTime = time;
-		this.updateKeyboardPan(delta);
-		this.drawStoreMarkers(time);
-		this.updateCanvasCameraAttributes();
+		this.objects?.view.update(delta);
+		this.drawActivity(time);
 	}
 
 	setEventHandler(handler: CityMapEventHandler | null): void {
@@ -160,24 +171,23 @@ export class CityMapScene extends Phaser.Scene {
 
 	setKeyboardEnabled(enabled: boolean): void {
 		this.keyboardEnabled = enabled;
-	}
-
-	updateSnapshot(snapshot: CityMapSnapshot): void {
-		this.snapshot = snapshot;
-		this.renderSnapshot();
+		this.objects?.view.setKeyboardEnabled(enabled);
 	}
 
 	/** Sets how much of each canvas edge the frame covers. Keeps the player's own pan and zoom. */
 	setFrameMargin(margin: FrameMargin): void {
 		this.frameMargin = margin;
-		// Before create() there is no camera yet; the first render applies the margin.
-		if (this.mapGraphics) {
-			this.setCameraBounds();
-		}
+		this.objects?.view.setFrameMargin(margin);
+	}
+
+	/** On: the city fades, stores are see-through and a click means the ground tile. */
+	setInspectLand(show: boolean): void {
+		this.inspectLand = show;
+		this.renderSnapshot();
 	}
 
 	setReducedMotion(reduced: boolean): void {
-		this.reducedMotion = reduced;
+		this.activity.setReducedMotion(reduced);
 	}
 
 	/**
@@ -199,920 +209,319 @@ export class CityMapScene extends Phaser.Scene {
 	 */
 	showMapActivity(batch: MapActivityBatch): void {
 		for (const activity of batch.activities) {
-			if (!this.activityPulses.has(activity.entityId)) {
-				this.activityPulses.set(activity.entityId, { startTime: this.lastFrameTime ?? undefined });
-			}
+			this.activity.start(activity.entityId, { startTime: this.lastFrameTime ?? undefined });
 		}
 
-		this.updateCanvasMapActivityAttributes(batch);
+		this.publish({
+			mapActivitySequence: String(batch.seq),
+			mapActivityTargetIds: batch.activities.map((activity) => activity.entityId).join(',')
+		});
+	}
+
+	updateSnapshot(snapshot: CityMapSnapshot): void {
+		this.snapshot = snapshot;
+		this.renderSnapshot();
 	}
 
 	private renderSnapshot(): void {
-		if (!this.mapGraphics || !this.snapshot) {
-			this.ownershipGraphics?.clear();
-			this.placementPreviewGraphics?.clear();
-			this.updateCanvasPlacementPreviewAttributes(0, 0);
-			this.updateCanvasCompetitorMarkerAttributes(0);
+		if (!this.objects || !this.snapshot) {
+			this.objects?.preview.clear();
+			this.objects?.rivalMarkers.clear();
+			this.objects?.footprints.clear();
+			this.objects?.markers.clear();
+			this.publish({
+				storeMarkerMode: 'missing',
+				storeSpriteCount: '0',
+				terrainAssetMode: 'missing',
+				terrainBaseSpriteCount: '0',
+				terrainFeatureSpriteCount: '0',
+				competitorMarkerCount: '0',
+				placementPreviewMode: 'inactive',
+				placementValidTileCount: '0',
+				placementInvalidTileCount: '0',
+				citySceneryCount: '0',
+				citySceneryFaded: this.inspectLand ? 'true' : 'false'
+			});
 			return;
 		}
 
-		// Compute a key that captures all terrain-affecting fields. If this
-		// key hasn't changed since the last render, we skip the expensive
-		// O(tiles) terrain sprite recreation and mapGraphics redraw — only
-		// stores, selection, and placement preview need updating.
-		const newTerrainKey = this.computeTerrainKey();
-		const terrainChanged = newTerrainKey !== this.terrainKey;
+		const snapshot = this.snapshot;
+		const terrainKey = computeTerrainKey(snapshot);
+		const isNewMap = terrainKey !== this.terrainKey;
+		const { view } = this.objects;
 
-		if (terrainChanged) {
-			this.mapGraphics.clear();
-			// A new terrain identity means another city or map, so in-flight rings are dropped.
-			this.activityPulses.clear();
-			this.destroyTerrainSprites();
-			this.destroyTileZones();
-			// The terrain key combines cityId|widthxheight with every tile's
-			// terrain/feature/road-river variant/neighborhood/locked fields. All
-			// of those are generated once at city creation and are immutable for
-			// a city's lifetime, so a key change unambiguously means we switched
-			// cities (city swap, world-city open, or save load) — re-frame the
-			// camera to the new city instead of honoring the user's pan/zoom
-			// from the previous city. CAUTION: if a field that can mutate
-			// mid-session is ever folded into this key (e.g. a runtime terrain
-			// edit), this reframe would fire spuriously and reset the user's
-			// pan/zoom, so keep the key immutable-per-city.
-			this.hasUserAdjustedCamera = false;
-			this.setCameraBounds();
-
-			this.tileGrid.clear();
-			this.tileById.clear();
-			this.selectedTile = null;
-
-			for (const tile of this.snapshot.tiles) {
-				this.drawTile(tile);
-				this.tileGrid.set(`${tile.x},${tile.y}`, tile);
-				this.tileById.set(tile.id, tile);
-
-				if (tile.selected) {
-					this.selectedTile = tile;
-				}
-			}
-
-			if (this.hoverTileId && !this.tileById.has(this.hoverTileId)) {
-				this.hoverTileId = null;
-			}
-
-			this.createMapInteractionZone();
-			this.createTerrainSprites();
-			this.terrainKey = newTerrainKey;
-		} else {
-			// Terrain unchanged — update selection from the new snapshot.
-			this.selectedTile = this.snapshot.selectedTileId
-				? (this.snapshot.tiles.find((tile) => tile.id === this.snapshot?.selectedTileId) ?? null)
-				: null;
+		if (isNewMap) {
+			this.terrainKey = terrainKey;
+			// A new map identity means another city or map, so in-flight rings are dropped.
+			this.activity.clear();
+			this.drawGround(snapshot);
+			this.baseScenery = layoutCityScenery(snapshot);
+			this.sceneryKey = null;
 		}
 
-		// Always update these — they change frequently between snapshots.
-		this.drawOwnershipOutlines();
-		this.placementPreviewGraphics?.clear();
-		this.destroyStoreSprites();
-		this.drawPlacementPreview();
-		this.createStoreSprites();
-		this.drawInteractionOutlines();
-		this.drawStoreMarkers(this.lastFrameTime);
+		const faded = this.isFaded(snapshot);
+		const sceneryKey = computeSceneryKey(snapshot);
+		if (isNewMap || sceneryKey !== this.sceneryKey) {
+			this.sceneryKey = sceneryKey;
+			this.drawScenery(snapshot);
+		}
+
+		view.setSceneryFaded(faded);
+		view.setPictures(this.getPictures(snapshot, faded));
+		this.drawRivalMarkers(snapshot);
+		this.drawPreviews(snapshot);
+		if (isNewMap) view.setMap(snapshot.width, snapshot.height);
+		view.setSelection(this.getSelectedFootprint(snapshot));
+		this.publishCounts(snapshot);
+		this.drawActivity(this.lastFrameTime);
 	}
 
-	private computeTerrainKey(): string {
-		if (!this.snapshot) {
-			return '';
-		}
-
-		let key = `${this.snapshot.cityId}|${this.snapshot.width}x${this.snapshot.height}`;
-
-		for (const tile of this.snapshot.tiles) {
-			key += `|${tile.terrain},${tile.feature},${tile.roadVariant},${tile.riverVariant},${tile.neighborhood},${tile.locked}`;
-		}
-
-		return key;
+	private getTile(x: number, y: number): CityMapTileRender | undefined {
+		return this.tileGrid.get(`${x},${y}`);
 	}
 
-	private drawTile(tile: CityMapTileRender): void {
-		const graphics = this.mapGraphics;
-
-		if (!graphics) {
-			return;
-		}
-
-		const x = tile.x * TILE_SIZE;
-		const y = tile.y * TILE_SIZE;
-
-		graphics.lineStyle(1, 0x1b130a, 0.18);
-		graphics.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
-
-		if (tile.locked) {
-			graphics.fillStyle(0x1f2933, 0.24);
-			graphics.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-		}
+	private isFaded(snapshot: CityMapSnapshot): boolean {
+		return this.inspectLand || snapshot.placementPreview !== null;
 	}
 
-	private drawOwnershipOutlines(): void {
-		if (!this.ownershipGraphics || !this.snapshot) {
-			return;
+	// ---- Ground and scenery ----------------------------------------------------
+
+	private drawGround(snapshot: CityMapSnapshot): void {
+		const { view, ground, features } = this.objects!;
+		ground.removeAll(true);
+		features.removeAll(true);
+		this.tileGrid.clear();
+		this.tileById.clear();
+
+		const groundGroups = new Map<string, CityMapTileRender[]>();
+		for (const tile of snapshot.tiles) {
+			this.tileGrid.set(`${tile.x},${tile.y}`, tile);
+			this.tileById.set(tile.id, tile);
+			const textureKey = getGroundTextureKey(tile);
+			const group = groundGroups.get(textureKey);
+			if (group) group.push(tile);
+			else groundGroups.set(textureKey, [tile]);
 		}
 
-		this.ownershipGraphics.clear();
-		if (!this.snapshot.placementPreview) return;
-		this.ownershipGraphics.lineStyle(3, 0x1f8a70, 0.95);
-
-		for (const store of this.snapshot.stores) {
-			this.strokeFootprintRect(this.ownershipGraphics, this.getStoreFootprint(store), 3);
-		}
-	}
-
-	private createMapInteractionZone(): void {
-		if (!this.snapshot) {
-			return;
-		}
-
-		const width = Math.max(TILE_SIZE, this.snapshot.width * TILE_SIZE);
-		const height = Math.max(TILE_SIZE, this.snapshot.height * TILE_SIZE);
-		const zone = this.add
-			.zone(0, 0, width, height)
-			.setOrigin(0)
-			.setInteractive({ useHandCursor: true });
-
-		zone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-			if (this.isCanvasPointer(pointer) && pointer.leftButtonDown()) {
-				this.isDragging = true;
-				this.hasDragged = false;
-				this.dragStartPoint = { x: pointer.x, y: pointer.y };
-				this.lastDragPoint = { x: pointer.x, y: pointer.y };
-			}
-		});
-
-		zone.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-			if (!this.didPointerStartOnCanvas(pointer)) {
-				return;
-			}
-
-			if (this.didDrag(pointer)) {
-				return;
-			}
-
-			const tile = this.getTileAtPointer(pointer);
-
-			if (tile) {
-				this.eventHandler?.({ type: 'tileSelected', tileId: tile.id });
-			}
-		});
-
-		zone.on('pointerout', () => {
-			if (this.hoverTileId !== null) {
-				this.hoverTileId = null;
-				this.drawInteractionOutlines();
-			}
-		});
-
-		this.tileZones = [zone];
-	}
-
-	private getTileAtPointer(pointer: Phaser.Input.Pointer): CityMapTileRender | null {
-		const worldX = pointer.worldX ?? pointer.x;
-		const worldY = pointer.worldY ?? pointer.y;
-		const tileX = Math.floor(worldX / TILE_SIZE);
-		const tileY = Math.floor(worldY / TILE_SIZE);
-
-		return this.tileGrid.get(`${tileX},${tileY}`) ?? null;
-	}
-
-	private isCanvasPointer(pointer: Phaser.Input.Pointer): boolean {
-		return pointer.event.target === this.game.canvas;
-	}
-
-	private didPointerStartOnCanvas(pointer: Phaser.Input.Pointer): boolean {
-		return pointer.downElement === this.game.canvas;
-	}
-
-	private handlePointerMove(pointer: Phaser.Input.Pointer): void {
-		if (this.isDragging && this.lastDragPoint && pointer.isDown) {
-			const camera = this.cameras.main;
-			const zoom = camera.zoom || 1;
-			this.hasUserAdjustedCamera = true;
-			camera.scrollX -= (pointer.x - this.lastDragPoint.x) / zoom;
-			camera.scrollY -= (pointer.y - this.lastDragPoint.y) / zoom;
-			this.updateCanvasCameraAttributes();
-
-			if (this.dragStartPoint && this.didMoveBeyondClickSlop(pointer, this.dragStartPoint)) {
-				this.hasDragged = true;
-			}
-
-			this.lastDragPoint = { x: pointer.x, y: pointer.y };
-			return;
-		}
-
-		// Hover detection — only when the pointer is over the canvas (not an
-		// overlay). This replaces 2688 per-tile interactive Zones with a single
-		// O(1) grid lookup, eliminating per-pointermove input hit-testing.
-		if (this.isCanvasPointer(pointer)) {
-			const tile = this.getTileAtPointer(pointer);
-			const newHoverId = tile?.id ?? null;
-
-			if (newHoverId !== this.hoverTileId) {
-				this.hoverTileId = newHoverId;
-				this.drawInteractionOutlines();
-			}
-		}
-	}
-
-	private updateKeyboardPan(deltaMs: number): void {
-		if (!this.keyboardEnabled || !this.panKeys || deltaMs <= 0) {
-			return;
-		}
-
-		const horizontal = Number(this.panKeys.D.isDown) - Number(this.panKeys.A.isDown);
-		const vertical = Number(this.panKeys.S.isDown) - Number(this.panKeys.W.isDown);
-		if (horizontal === 0 && vertical === 0) {
-			return;
-		}
-
-		const magnitude = Math.hypot(horizontal, vertical);
-		const camera = this.cameras.main;
-		const distance = (KEYBOARD_PAN_SPEED * (deltaMs / 1000)) / (camera.zoom || 1);
-		this.hasUserAdjustedCamera = true;
-		camera.scrollX += (horizontal / magnitude) * distance;
-		camera.scrollY += (vertical / magnitude) * distance;
-		this.updateCanvasCameraAttributes();
-	}
-
-	private handlePointerUp(): void {
-		this.isDragging = false;
-		this.dragStartPoint = null;
-		this.lastDragPoint = null;
-	}
-
-	private handleWheel(
-		pointer: Phaser.Input.Pointer,
-		gameObjects: Phaser.GameObjects.GameObject[],
-		deltaX: number,
-		deltaY: number
-	): void {
-		void pointer;
-		void gameObjects;
-		void deltaX;
-
-		const camera = this.cameras.main;
-		const nextZoom = Phaser.Math.Clamp(camera.zoom - deltaY * 0.001, MIN_ZOOM, MAX_ZOOM);
-		this.hasUserAdjustedCamera = true;
-		camera.setZoom(nextZoom);
-		this.updateCameraBounds();
-		this.updateCanvasCameraAttributes();
-	}
-
-	private handleResize(): void {
-		this.fitCameraToViewport();
-	}
-
-	private didDrag(pointer: Phaser.Input.Pointer): boolean {
-		return (
-			this.hasDragged ||
-			(this.dragStartPoint ? this.didMoveBeyondClickSlop(pointer, this.dragStartPoint) : false)
-		);
-	}
-
-	private didMoveBeyondClickSlop(
-		pointer: Phaser.Input.Pointer,
-		startPoint: { x: number; y: number }
-	): boolean {
-		return Math.abs(pointer.x - startPoint.x) > 4 || Math.abs(pointer.y - startPoint.y) > 4;
-	}
-
-	private setCameraBounds(): void {
-		this.updateCameraBounds();
-		this.fitCameraToViewport();
-	}
-
-	private updateCameraBounds(): void {
-		const width = Math.max(TILE_SIZE, (this.snapshot?.width ?? 0) * TILE_SIZE);
-		const height = Math.max(TILE_SIZE, (this.snapshot?.height ?? 0) * TILE_SIZE);
-		setFramedCameraBounds(this.cameras.main, width, height, this.frameMargin);
-	}
-
-	private fitCameraToViewport(): void {
-		if (!this.snapshot || this.hasUserAdjustedCamera) {
-			this.updateCanvasCameraAttributes();
-			return;
-		}
-
-		const worldWidth = Math.max(TILE_SIZE, this.snapshot.width * TILE_SIZE);
-		const worldHeight = Math.max(TILE_SIZE, this.snapshot.height * TILE_SIZE);
-		const viewportWidth = Math.max(1, this.scale.width);
-		const viewportHeight = Math.max(1, this.scale.height);
-		const zoom = Phaser.Math.Clamp(
-			Math.max(1.5, viewportWidth / worldWidth, viewportHeight / worldHeight),
-			MIN_ZOOM,
-			MAX_ZOOM
-		);
-
-		this.cameras.main.setZoom(zoom);
-		this.updateCameraBounds();
-		// Phaser zooms around the viewport center. Frame owned buildings in world
-		// coordinates so the initial zoom does not crop them behind the HUD.
-		const firstOwned = this.snapshot.stores[0];
-		const viewWidth = viewportWidth / zoom;
-		const viewHeight = viewportHeight / zoom;
-		const viewX = frameTarget({
-			target: firstOwned
-				? { start: firstOwned.x * TILE_SIZE, size: getStoreFootprintWidth(firstOwned) * TILE_SIZE }
-				: null,
-			viewSize: viewWidth,
-			worldSize: worldWidth,
-			marginStart: this.frameMargin.left / zoom,
-			marginEnd: this.frameMargin.right / zoom
-		});
-		const viewY = frameTarget({
-			target: firstOwned
-				? { start: firstOwned.y * TILE_SIZE, size: getStoreFootprintHeight(firstOwned) * TILE_SIZE }
-				: null,
-			viewSize: viewHeight,
-			worldSize: worldHeight,
-			marginStart: this.frameMargin.top / zoom,
-			marginEnd: this.frameMargin.bottom / zoom
-		});
-		this.cameras.main.setScroll(
-			viewX + (viewWidth - viewportWidth) / 2,
-			viewY + (viewHeight - viewportHeight) / 2
-		);
-		this.updateCanvasCameraAttributes();
-	}
-
-	// null before the first frame: there is no clock yet, so pulses neither start nor expire.
-	private drawStoreMarkers(time: number | null): void {
-		if (!this.markerGraphics || !this.snapshot) {
-			return;
-		}
-
-		this.markerGraphics.clear();
-
-		// Reduced motion scales the bob amplitude to zero; the formula itself is unchanged.
-		const bobScale = this.reducedMotion ? 0 : 1;
-		if (this.storeSprites.length > 0) {
-			for (const storeSprite of this.storeSprites) {
-				storeSprite.sprite.setPosition(
-					storeSprite.baseX,
-					storeSprite.baseY + Math.sin((time ?? 0) / 350 + storeSprite.index) * 2 * bobScale
-				);
-			}
-		}
-
-		const activeCompetitors = this.snapshot.competitors;
-		this.markerGraphics.lineStyle(2, COMPETITOR_MARKER_COLOR, 0.95);
-		for (const competitor of activeCompetitors) {
-			const x = competitor.x * TILE_SIZE + TILE_SIZE / 2;
-			const y = competitor.y * TILE_SIZE + TILE_SIZE / 2;
-			this.markerGraphics.fillStyle(COMPETITOR_MARKER_COLOR, 0.9);
-			this.markerGraphics.fillCircle(x, y, COMPETITOR_MARKER_RADIUS);
-			this.markerGraphics.strokeCircle(x, y, COMPETITOR_MARKER_RADIUS);
-		}
-		if (time !== null) {
-			this.drawActivityPulses(this.markerGraphics, this.snapshot.stores, time);
-		}
-
-		this.updateCanvasCompetitorMarkerAttributes(activeCompetitors.length);
-	}
-
-	/**
-	 * Draws one ring per pulse whose store is in the current snapshot. Life runs from
-	 * acceptance, so a pulse that waited (absent store, pause) still expires on wall
-	 * time and is dropped rather than replayed.
-	 */
-	private drawActivityPulses(
-		graphics: Phaser.GameObjects.Graphics,
-		stores: readonly CityMapStoreRender[],
-		time: number
-	): void {
-		for (const [storeId, pulse] of this.activityPulses) {
-			pulse.startTime ??= time;
-			const elapsed = time - pulse.startTime;
-
-			if (elapsed >= ACTIVITY_PULSE_DURATION_MS) {
-				this.activityPulses.delete(storeId);
-				continue;
-			}
-
-			const store = stores.find((candidate) => candidate.id === storeId);
-
-			if (!store) {
-				continue;
-			}
-
-			// The ring starts 3px outside the footprint and spreads 5px while it fades.
-			// Reduced motion holds the first-frame ring still for the whole lifetime.
-			const progress = this.reducedMotion ? 0 : elapsed / ACTIVITY_PULSE_DURATION_MS;
-			graphics.lineStyle(3, ACTIVITY_RING_COLOR, 0.9 * (1 - progress));
-			this.strokeFootprintRect(graphics, this.getStoreFootprint(store), -(3 + 5 * progress));
-		}
-	}
-
-	private drawInteractionOutlines(): void {
-		if (!this.outlineGraphics || !this.snapshot) {
-			return;
-		}
-
-		this.outlineGraphics.clear();
-
-		// O(1) lookup instead of iterating all tiles every hover change.
-		const hoveredTile = this.hoverTileId ? this.tileById.get(this.hoverTileId) : null;
-
-		if (hoveredTile) {
-			this.outlineGraphics.lineStyle(3, 0xf5c542, 0.85);
-			this.strokeFootprintRect(this.outlineGraphics, this.getInteractionFootprint(hoveredTile), 2);
-		}
-
-		if (this.selectedTile) {
-			this.outlineGraphics.lineStyle(2, 0xd4a852, 1);
-			this.strokeFootprintRect(
-				this.outlineGraphics,
-				this.getInteractionFootprint(this.selectedTile),
-				1
-			);
-		}
-	}
-
-	private drawPlacementPreview(): void {
-		if (!this.placementPreviewGraphics || !this.snapshot?.placementPreview) {
-			this.placementPreviewGraphics?.clear();
-			this.updateCanvasPlacementPreviewAttributes(0, 0);
-			return;
-		}
-
-		this.placementPreviewGraphics.clear();
-		const validTileIds = new Set(this.snapshot.placementPreview.validTileIds);
-		const invalidTileIds = new Set(this.snapshot.placementPreview.invalidTileIds);
-
-		// Draw invalid spans first so a valid 2x2 footprint that abuts an
-		// invalid anchor paints over the shared cells. The click resolver maps
-		// any cell inside a valid footprint back to that valid anchor, so the
-		// topmost color must match the click outcome (valid = green).
-		this.drawPlacementPreviewSpans(invalidTileIds, PLACEMENT_PREVIEW_INVALID_COLOR);
-		this.drawPlacementPreviewSpans(validTileIds, PLACEMENT_PREVIEW_VALID_COLOR);
-
-		this.updateCanvasPlacementPreviewAttributes(validTileIds.size, invalidTileIds.size);
-	}
-
-	private drawPlacementPreviewSpans(tileIds: ReadonlySet<string>, color: number): void {
-		if (!this.placementPreviewGraphics || tileIds.size === 0) {
-			return;
-		}
-
-		const tiles = [...tileIds]
-			.map((tileId) => this.tileById.get(tileId))
-			.filter((tile): tile is CityMapTileRender => tile !== undefined)
-			.sort((first, second) => first.y - second.y || first.x - second.x);
-
-		if (tiles.length === 0) {
-			return;
-		}
-
-		this.placementPreviewGraphics.fillStyle(color, PLACEMENT_PREVIEW_ALPHA);
-		this.placementPreviewGraphics.lineStyle(2, color, 0.55);
-
-		let runStart = tiles[0]!;
-		let previous = runStart;
-
-		for (const tile of tiles.slice(1)) {
-			if (tile.y === previous.y && tile.x === previous.x + 1) {
-				previous = tile;
-				continue;
-			}
-
-			this.drawPlacementPreviewSpan(runStart, previous);
-			runStart = tile;
-			previous = tile;
-		}
-
-		this.drawPlacementPreviewSpan(runStart, previous);
-	}
-
-	private drawPlacementPreviewSpan(startTile: CityMapTileRender, endTile: CityMapTileRender): void {
-		if (!this.placementPreviewGraphics) {
-			return;
-		}
-
-		const x = startTile.x * TILE_SIZE;
-		const y = startTile.y * TILE_SIZE;
-		const width = (endTile.x - startTile.x + RETAIL_STORE_FOOTPRINT_WIDTH) * TILE_SIZE;
-		const height = RETAIL_STORE_FOOTPRINT_HEIGHT * TILE_SIZE;
-
-		this.placementPreviewGraphics.fillRect(x + 2, y + 2, width - 4, height - 4);
-		this.placementPreviewGraphics.strokeRect(x + 2, y + 2, width - 4, height - 4);
-	}
-
-	private createStoreSprites(): void {
-		if (!this.snapshot) {
-			this.updateCanvasStoreMarkerAttributes('missing', 0);
-			return;
-		}
-
-		if (this.snapshot.stores.length === 0) {
-			this.updateCanvasStoreMarkerAttributes('empty', 0);
-			return;
-		}
-
-		const canRenderStorefronts = this.snapshot.stores.every((store) =>
-			this.hasStorefrontTexture(getStoreArt(store.archetypeId).textureKey)
-		);
-
-		if (!canRenderStorefronts) {
-			this.updateCanvasStoreMarkerAttributes('missing', 0);
-			return;
-		}
-
-		this.storeSprites = this.snapshot.stores.map((store, index) => {
-			const footprintWidth = getStoreFootprintWidth(store);
-			const footprintHeight = getStoreFootprintHeight(store);
-			const baseX = store.x * TILE_SIZE + (footprintWidth * TILE_SIZE) / 2;
-			const baseY = store.y * TILE_SIZE + (footprintHeight * TILE_SIZE) / 2;
-			const art = getStoreArt(store.archetypeId);
-			const sprite = this.add
-				.image(baseX, baseY, art.textureKey)
-				.setOrigin(0.5)
-				.setDisplaySize(footprintWidth * TILE_SIZE, footprintHeight * TILE_SIZE)
-				.setDepth(STORE_MARKER_DEPTH);
-
-			return {
-				sprite,
-				baseX,
-				baseY,
-				index
-			};
-		});
-
-		this.updateCanvasStoreMarkerAttributes('image', this.storeSprites.length);
-	}
-
-	private createTerrainSprites(): void {
-		if (!this.snapshot) {
-			this.updateCanvasTerrainAttributes('missing', 0, 0, 0);
-			return;
-		}
-
-		let featureSpriteCount = 0;
-		let expectedFeatureTileCount = 0;
+		// Draw one kind of ground after the other so Phaser can batch them into fewer draw calls.
 		let baseSpriteCount = 0;
-		let decorationSpriteCount = 0;
-
-		for (const tile of this.snapshot.tiles) {
-			const baseTerrainArt = getBaseTerrainArt(tile);
-
-			if (this.hasBaseTerrainTexture(tile)) {
-				this.terrainSprites.push(
-					this.add
-						.image(
-							tile.x * TILE_SIZE + TILE_SIZE / 2,
-							tile.y * TILE_SIZE + TILE_SIZE / 2,
-							baseTerrainArt.textureKey
-						)
-						.setOrigin(0.5)
-						.setDisplaySize(TILE_SIZE, TILE_SIZE)
-						.setDepth(TERRAIN_BASE_DEPTH)
-				);
+		for (const [textureKey, tiles] of groundGroups) {
+			if (!this.textures.exists(textureKey)) continue;
+			for (const tile of tiles) {
+				const image = view.addTilePicture(ground, textureKey, tile.x, tile.y);
+				if (tile.locked) image.setTint(LOCKED_TINT);
 				baseSpriteCount += 1;
 			}
-
-			if (tile.feature) {
-				expectedFeatureTileCount += 1;
-
-				if (this.hasSupportedTerrainTexture(tile)) {
-					const sprite = this.add
-						.image(
-							tile.x * TILE_SIZE + TILE_SIZE / 2,
-							tile.y * TILE_SIZE + TILE_SIZE / 2,
-							getTerrainTextureKey(tile)
-						)
-						.setOrigin(0.5)
-						.setDisplaySize(TERRAIN_FEATURE_SIZE, TERRAIN_FEATURE_SIZE)
-						.setDepth(TERRAIN_FEATURE_DEPTH);
-
-					sprite.setAngle(getTerrainTextureAngle(tile));
-
-					this.terrainSprites.push(sprite);
-					featureSpriteCount += 1;
-				}
-			}
-
-			if (
-				this.shouldDrawTreeDecoration(tile) &&
-				this.textures.exists(TERRAIN_ART.tree.textureKey)
-			) {
-				this.terrainSprites.push(
-					this.add
-						.image(
-							tile.x * TILE_SIZE + TILE_SIZE / 2,
-							tile.y * TILE_SIZE + TILE_SIZE / 2,
-							TERRAIN_ART.tree.textureKey
-						)
-						.setOrigin(0.5)
-						.setDisplaySize(TREE_DECORATION_SIZE, TREE_DECORATION_SIZE)
-						.setDepth(TERRAIN_DECORATION_DEPTH)
-				);
-				decorationSpriteCount += 1;
-			}
 		}
 
-		this.terrainFeatureSpriteCount = featureSpriteCount;
-		this.terrainDecorationSpriteCount = decorationSpriteCount;
-		this.updateCanvasTerrainAttributes(
-			getTerrainAssetMode(
-				this.snapshot.tiles.length,
+		let expectedFeatureTileCount = 0;
+		let featureSpriteCount = 0;
+		for (const tile of snapshot.tiles) {
+			if (tile.feature === null) continue;
+			expectedFeatureTileCount += 1;
+			const art = getFeatureTerrainArt(tile);
+			if (!art) continue;
+			const textureKey = cityTextureKey(art.path);
+			if (!this.textures.exists(textureKey)) continue;
+			view.addTilePicture(features, textureKey, tile.x, tile.y, getTerrainTextureAngle(tile));
+			featureSpriteCount += 1;
+		}
+
+		this.publish({
+			terrainAssetMode: getTerrainAssetMode(
+				snapshot.tiles.length,
 				baseSpriteCount,
 				expectedFeatureTileCount,
 				featureSpriteCount
 			),
-			baseSpriteCount,
-			featureSpriteCount,
-			decorationSpriteCount
+			terrainBaseSpriteCount: String(baseSpriteCount),
+			terrainFeatureSpriteCount: String(featureSpriteCount)
+		});
+	}
+
+	private drawScenery(snapshot: CityMapSnapshot): void {
+		const pieces = clearCityScenery(this.baseScenery, {
+			stores: snapshot.stores.map((store) => ({ x: store.x, y: store.y })),
+			rivals: snapshot.competitors.map((competitor) => ({
+				x: competitor.x,
+				y: competitor.y
+			}))
+		});
+		const pictures: MapSceneryPicture[] = [];
+		for (const piece of pieces) {
+			const paths = CITY_SCENERY_ART[piece.kind];
+			const path = paths[piece.variant % paths.length]!;
+			pictures.push({
+				textureKey: cityTextureKey(path),
+				footprint: { x: piece.x, y: piece.y, width: piece.size, height: piece.size },
+				castsShadow: piece.kind !== 'tree'
+			});
+		}
+
+		this.objects!.view.setScenery(pictures);
+		this.sceneryCount = pictures.filter((picture) =>
+			this.textures.exists(picture.textureKey)
+		).length;
+	}
+
+	// ---- Stores, rivals and previews -------------------------------------------
+
+	private getPictures(snapshot: CityMapSnapshot, seeThrough: boolean): MapPicture[] {
+		return snapshot.stores.map((store) => ({
+			textureKey: getStoreArt(store.archetypeId).textureKey,
+			footprint: getStoreFootprint(store),
+			castsShadow: true,
+			seeThrough
+		}));
+	}
+
+	private drawRivalMarkers(snapshot: CityMapSnapshot): void {
+		const { rivalMarkers } = this.objects!;
+		rivalMarkers.clear();
+		rivalMarkers.fillStyle(COMPETITOR_MARKER_COLOR, 0.9);
+		for (const competitor of snapshot.competitors) {
+			rivalMarkers.fillCircle(competitor.x + 0.5, competitor.y + 0.5, RIVAL_MARKER_RADIUS);
+		}
+	}
+
+	private drawPreviews(snapshot: CityMapSnapshot): void {
+		const { preview, footprints } = this.objects!;
+		const placement = snapshot.placementPreview;
+		const occupied = snapshot.stores.map(getStoreFootprint);
+		this.placement.draw(
+			placement
+				? {
+						validTileIds: placement.validTileIds,
+						invalidTileIds: placement.invalidTileIds
+					}
+				: null,
+			{ tiles: preview, outlines: footprints },
+			occupied
 		);
+		if (!placement && this.inspectLand) drawOccupiedOutlines(footprints, occupied);
+
+		this.publish({
+			placementPreviewMode:
+				placement && placement.validTileIds.length + placement.invalidTileIds.length > 0
+					? 'active'
+					: 'inactive',
+			placementValidTileCount: String(placement?.validTileIds.length ?? 0),
+			placementInvalidTileCount: String(placement?.invalidTileIds.length ?? 0)
+		});
 	}
 
-	private shouldDrawTreeDecoration(tile: CityMapTileRender): boolean {
-		return tile.feature === null && tile.terrain === 'green' && (tile.x + tile.y) % 3 === 0;
+	private getHoverFootprint(x: number, y: number): MapFootprint {
+		if (this.snapshot?.placementPreview) return this.placement.getClickFootprint(x, y);
+		const storeFootprints = this.snapshot ? this.snapshot.stores.map(getStoreFootprint) : [];
+		return findFootprintAt(storeFootprints, x, y) ?? this.placement.getClickFootprint(x, y);
 	}
 
-	private hasTerrainTexture(tile: CityMapTileRender): boolean {
-		return tile.feature !== null && this.textures.exists(getTerrainTextureKey(tile));
-	}
-
-	private hasSupportedTerrainTexture(tile: CityMapTileRender): boolean {
-		return this.hasTerrainTexture(tile) && isTerrainTextureVariantSupported(tile);
-	}
-
-	private hasBaseTerrainTexture(tile: CityMapTileRender): boolean {
-		return this.textures.exists(getBaseTerrainArt(tile).textureKey);
-	}
-
-	private hasStorefrontTexture(textureKey: string): boolean {
-		return this.textures.exists(textureKey);
-	}
-
-	private getInteractionFootprint(tile: CityMapTileRender): TileFootprint {
-		const store = this.getStoreForTile(tile);
-
-		if (store) {
-			return this.getStoreFootprint(store);
-		}
-
-		if (this.snapshot?.placementPreview) {
-			return this.getPlacementFootprint(tile);
-		}
-
-		return {
-			x: tile.x,
-			y: tile.y,
-			width: 1,
-			height: 1
-		};
-	}
-
-	private getStoreForTile(tile: CityMapTileRender): CityMapStoreRender | null {
+	private getSelectedFootprint(snapshot: CityMapSnapshot): MapFootprint | null {
+		const tile = snapshot.selectedTileId ? this.tileById.get(snapshot.selectedTileId) : undefined;
+		if (!tile) return null;
 		return (
-			this.snapshot?.stores.find((store) => {
-				const width = getStoreFootprintWidth(store);
-				const height = getStoreFootprintHeight(store);
-
-				return (
-					tile.x >= store.x &&
-					tile.x < store.x + width &&
-					tile.y >= store.y &&
-					tile.y < store.y + height
-				);
-			}) ?? null
+			findFootprintAt(snapshot.stores.map(getStoreFootprint), tile.x, tile.y) ??
+			this.placement.getClickFootprint(tile.x, tile.y)
 		);
 	}
 
-	private getStoreFootprint(store: CityMapStoreRender): TileFootprint {
-		return {
-			x: store.x,
-			y: store.y,
-			width: getStoreFootprintWidth(store),
-			height: getStoreFootprintHeight(store)
-		};
+	// ---- Activity rings --------------------------------------------------------
+
+	// null before the first frame: there is no clock yet, so pulses neither start nor expire.
+	private drawActivity(time: number | null): void {
+		if (!this.objects || !this.snapshot) return;
+		const { markers } = this.objects;
+		markers.clear();
+		if (time === null) return;
+		this.activity.draw(
+			markers,
+			this.snapshot.stores.map((store) => ({
+				id: store.id,
+				footprint: getStoreFootprint(store)
+			})),
+			time
+		);
 	}
 
-	private getPlacementFootprint(tile: CityMapTileRender): TileFootprint {
-		return {
-			x: tile.x,
-			y: tile.y,
-			width: RETAIL_STORE_FOOTPRINT_WIDTH,
-			height: RETAIL_STORE_FOOTPRINT_HEIGHT
-		};
+	// ---- Canvas attributes, read by the E2E tests --------------------------------
+
+	private publishCounts(snapshot: CityMapSnapshot): void {
+		const { view } = this.objects!;
+		const renderedStores = snapshot.stores.filter((store) =>
+			view.hasPicture(getStoreArt(store.archetypeId).textureKey)
+		).length;
+		const storeMarkerMode =
+			snapshot.stores.length === 0
+				? 'empty'
+				: renderedStores === snapshot.stores.length
+					? 'image'
+					: 'missing';
+		this.publish({
+			storeMarkerMode,
+			storeSpriteCount: String(renderedStores),
+			competitorMarkerCount: String(snapshot.competitors.length),
+			citySceneryCount: String(this.sceneryCount),
+			citySceneryFaded: this.isFaded(snapshot) ? 'true' : 'false'
+		});
 	}
 
-	private strokeFootprintRect(
-		graphics: Phaser.GameObjects.Graphics,
-		footprint: TileFootprint,
-		inset: number
-	): void {
-		const rect = getFootprintPixelRect(footprint, inset);
-		graphics.strokeRect(rect.x, rect.y, rect.width, rect.height);
-	}
-
-	private updateCanvasStoreMarkerAttributes(
-		mode: 'empty' | 'image' | 'missing',
-		spriteCount: number
-	): void {
+	private publish(attributes: Record<string, string>): void {
 		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
+		if (!canvas) return;
+		for (const [name, value] of Object.entries(attributes)) {
+			if (canvas.dataset[name] !== value) canvas.dataset[name] = value;
 		}
-
-		canvas.dataset.storeMarkerMode = mode;
-		canvas.dataset.storeSpriteCount = String(spriteCount);
-	}
-
-	private updateCanvasCompetitorMarkerAttributes(markerCount: number): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		canvas.dataset.competitorMarkerCount = String(markerCount);
-	}
-
-	private updateCanvasMapActivityAttributes(batch: MapActivityBatch): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		canvas.dataset.mapActivitySequence = String(batch.seq);
-		canvas.dataset.mapActivityTargetIds = batch.activities
-			.map((activity) => activity.entityId)
-			.join(',');
-	}
-
-	private clearCanvasMapActivityAttributes(): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		delete canvas.dataset.mapActivitySequence;
-		delete canvas.dataset.mapActivityTargetIds;
-	}
-
-	private updateCanvasTerrainAttributes(
-		mode: 'image' | 'missing',
-		baseSpriteCount: number,
-		featureSpriteCount: number,
-		decorationSpriteCount: number
-	): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		canvas.dataset.terrainAssetMode = mode;
-		canvas.dataset.terrainBaseSpriteCount = String(baseSpriteCount);
-		canvas.dataset.terrainFeatureSpriteCount = String(featureSpriteCount);
-		canvas.dataset.terrainDecorationSpriteCount = String(decorationSpriteCount);
-	}
-
-	private updateCanvasPlacementPreviewAttributes(validCount: number, invalidCount: number): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		canvas.dataset.placementPreviewMode = validCount + invalidCount > 0 ? 'active' : 'inactive';
-		canvas.dataset.placementValidTileCount = String(validCount);
-		canvas.dataset.placementInvalidTileCount = String(invalidCount);
-	}
-
-	private updateCanvasCameraAttributes(): void {
-		const canvas = this.game?.canvas;
-
-		if (!canvas) {
-			return;
-		}
-
-		const zoom = this.cameras.main.zoom || 1;
-		const worldWidth = Math.max(TILE_SIZE, (this.snapshot?.width ?? 1) * TILE_SIZE);
-		const worldHeight = Math.max(TILE_SIZE, (this.snapshot?.height ?? 1) * TILE_SIZE);
-		const worldView = this.cameras.main.worldView;
-		const viewWidth = Math.max(1, worldView.width || this.scale.width / zoom);
-		const viewHeight = Math.max(1, worldView.height || this.scale.height / zoom);
-		// Negative when the view is scrolled past the map's left or top edge.
-		const viewX = worldView.x || 0;
-		const viewY = worldView.y || 0;
-
-		// Throttle: skip DOM writes when nothing changed since last frame.
-		const cameraKey = `${zoom.toFixed(4)}|${this.cameras.main.scrollX.toFixed(4)}|${this.cameras.main.scrollY.toFixed(4)}|${worldWidth.toFixed(4)}|${worldHeight.toFixed(4)}|${viewX.toFixed(4)}|${viewY.toFixed(4)}|${viewWidth.toFixed(4)}|${viewHeight.toFixed(4)}`;
-
-		if (cameraKey === this.lastCameraKey) {
-			return;
-		}
-
-		this.lastCameraKey = cameraKey;
-
-		canvas.dataset.mapZoom = zoom.toFixed(4);
-		canvas.dataset.mapTileSize = (TILE_SIZE * zoom).toFixed(4);
-		canvas.dataset.mapScrollX = this.cameras.main.scrollX.toFixed(4);
-		canvas.dataset.mapScrollY = this.cameras.main.scrollY.toFixed(4);
-		canvas.dataset.mapWorldWidth = worldWidth.toFixed(4);
-		canvas.dataset.mapWorldHeight = worldHeight.toFixed(4);
-		canvas.dataset.mapViewX = viewX.toFixed(4);
-		canvas.dataset.mapViewY = viewY.toFixed(4);
-		canvas.dataset.mapViewWidth = viewWidth.toFixed(4);
-		canvas.dataset.mapViewHeight = viewHeight.toFixed(4);
-	}
-
-	private destroyStoreSprites(): void {
-		for (const storeSprite of this.storeSprites) {
-			storeSprite.sprite.destroy();
-		}
-
-		this.storeSprites = [];
-		this.updateCanvasStoreMarkerAttributes('empty', 0);
-	}
-
-	private destroyTerrainSprites(): void {
-		for (const terrainSprite of this.terrainSprites) {
-			terrainSprite.destroy();
-		}
-
-		this.terrainSprites = [];
-		this.terrainFeatureSpriteCount = 0;
-		this.terrainDecorationSpriteCount = 0;
-		this.updateCanvasTerrainAttributes('missing', 0, 0, 0);
-	}
-
-	private destroyTileZones(): void {
-		for (const zone of this.tileZones) {
-			zone.destroy();
-		}
-
-		this.tileZones = [];
-		this.tileGrid.clear();
-		this.tileById.clear();
-		this.selectedTile = null;
 	}
 
 	private destroySceneObjects(): void {
-		this.activityPulses.clear();
-		this.clearCanvasMapActivityAttributes();
-		this.destroyStoreSprites();
-		this.destroyTerrainSprites();
-		this.destroyTileZones();
+		this.activity.clear();
+		const canvas = this.game?.canvas;
+		if (canvas) {
+			delete canvas.dataset.mapActivitySequence;
+			delete canvas.dataset.mapActivityTargetIds;
+		}
+		this.objects?.view.destroy();
+		this.objects?.footprints.destroy();
+		this.objects?.markers.destroy();
+		this.objects = null;
 		this.terrainKey = null;
-		this.lastCameraKey = null;
-		this.input.off('pointermove', this.handlePointerMove, this);
-		this.input.off('pointerup', this.handlePointerUp, this);
-		this.input.off('wheel', this.handleWheel, this);
-		this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
-		this.mapGraphics?.destroy();
-		this.ownershipGraphics?.destroy();
-		this.placementPreviewGraphics?.destroy();
-		this.outlineGraphics?.destroy();
-		this.markerGraphics?.destroy();
-		this.mapGraphics = undefined;
-		this.ownershipGraphics = undefined;
-		this.placementPreviewGraphics = undefined;
-		this.outlineGraphics = undefined;
-		this.markerGraphics = undefined;
+		this.sceneryKey = null;
+		this.baseScenery = [];
+		this.sceneryCount = 0;
+		this.tileGrid.clear();
+		this.tileById.clear();
+		this.lastFrameTime = null;
 	}
 }
 
-function getTerrainTextureKey(tile: CityMapTileRender): string {
-	return getFeatureTerrainArt(tile)?.textureKey ?? '';
+function computeTerrainKey(snapshot: CityMapSnapshot): string {
+	let key = `city/scene|${snapshot.cityId}|${snapshot.width}x${snapshot.height}`;
+	for (const tile of snapshot.tiles) {
+		key += `|${tile.terrain},${tile.feature},${tile.roadVariant},${tile.riverVariant},${tile.neighborhood},${tile.locked}`;
+	}
+	return key;
 }
 
-function getBaseTerrainArt(tile: CityMapTileRender): TerrainArt {
-	if (tile.terrain === 'residential') {
-		return getTerrainArtVariant(RESIDENTIAL_TERRAIN_ART_VARIANTS, tile);
-	}
-
-	if (tile.terrain === 'green') {
-		return getTerrainArtVariant(GREEN_TERRAIN_ART_VARIANTS, tile);
-	}
-
-	const neighborhoodVariants = NEIGHBORHOOD_TERRAIN_ART[tile.neighborhood];
-
-	return neighborhoodVariants
-		? getTerrainArtVariant(neighborhoodVariants, tile)
-		: TERRAIN_ART[tile.terrain];
+function computeSceneryKey(snapshot: CityMapSnapshot): string {
+	const stores = snapshot.stores
+		.map((store) => {
+			const footprint = getStoreFootprint(store);
+			return `${footprint.x},${footprint.y},${footprint.width},${footprint.height}`;
+		})
+		.sort()
+		.join(';');
+	const rivals = snapshot.competitors
+		.map((competitor) => `${competitor.x},${competitor.y}`)
+		.sort()
+		.join(';');
+	return `${stores}|${rivals}`;
 }
 
-function getTerrainArtVariant(
-	variants: readonly TerrainArt[],
-	tile: CityMapTileRender
-): TerrainArt {
-	const index = Math.abs(tile.x + tile.y * TERRAIN_VARIANT_HASH_PRIME) % variants.length;
+function getGroundTextureKey(tile: CityMapTileRender): string {
+	const paths = DISTRICT_GROUND_ART[tile.neighborhood];
+	const index = Math.abs(tile.x + tile.y * TERRAIN_VARIANT_HASH_PRIME) % paths.length;
 
-	return variants[index]!;
+	return cityTextureKey(paths[index]!);
 }
 
 function getFeatureTerrainArt(tile: CityMapTileRender): TerrainArt | null {
@@ -1146,10 +555,6 @@ function getTerrainConnectorVariant(
 	return null;
 }
 
-function isTerrainTextureVariantSupported(tile: CityMapTileRender): boolean {
-	return getFeatureTerrainArt(tile) !== null;
-}
-
 function getTerrainTextureAngle(tile: CityMapTileRender): number {
 	const variant = tile.feature === 'river' ? tile.riverVariant : tile.roadVariant;
 
@@ -1161,7 +566,7 @@ function getTerrainTextureAngle(tile: CityMapTileRender): number {
 		return variant === 'vertical' || variant === 'end-n' || variant === 'end-s' ? 90 : 0;
 	}
 
-	// Only road and river tiles reach the textured-sprite path (callers gate on
+	// Only road and river tiles reach the textured-picture path (callers gate on
 	// tile.feature), so the remaining case is a river.
 	return variant === 'horizontal' || variant === 'end-e' || variant === 'end-w' ? 90 : 0;
 }
@@ -1182,22 +587,19 @@ function getTerrainAssetMode(
 	return 'missing';
 }
 
+function getStoreFootprint(store: CityMapStoreRender): MapFootprint {
+	return {
+		x: store.x,
+		y: store.y,
+		width: getStoreFootprintWidth(store),
+		height: getStoreFootprintHeight(store)
+	};
+}
+
 function getStoreFootprintWidth(store: CityMapStoreRender): number {
 	return Math.max(1, store.width ?? RETAIL_STORE_FOOTPRINT_WIDTH);
 }
 
 function getStoreFootprintHeight(store: CityMapStoreRender): number {
 	return Math.max(1, store.height ?? RETAIL_STORE_FOOTPRINT_HEIGHT);
-}
-
-function getFootprintPixelRect(
-	footprint: TileFootprint,
-	inset: number
-): { x: number; y: number; width: number; height: number } {
-	return {
-		x: footprint.x * TILE_SIZE + inset,
-		y: footprint.y * TILE_SIZE + inset,
-		width: Math.max(1, footprint.width * TILE_SIZE - inset * 2),
-		height: Math.max(1, footprint.height * TILE_SIZE - inset * 2)
-	};
 }
