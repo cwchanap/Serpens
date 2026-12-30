@@ -104,7 +104,12 @@ export function createMeasuredPicture(
 }
 
 export function createMapSceneMock(
-	options: { width?: number; height?: number; hasTexture?: (key: string) => boolean } = {}
+	options: {
+		width?: number;
+		height?: number;
+		hasTexture?: (key: string) => boolean;
+		textureSizes?: Readonly<Record<string, { width: number; height: number }>>;
+	} = {}
 ) {
 	const { width = 1000, height = 600, hasTexture = () => true } = options;
 	const canvas = { dataset: {} as Record<string, string> };
@@ -114,6 +119,7 @@ export function createMapSceneMock(
 	const sceneEvents = createListeners();
 	const objects: MockObject[] = [];
 	const frames = new Map<string, Record<string, number[]>>();
+	const textureSizes = new Map(Object.entries(options.textureSizes ?? {}));
 	const loaded: string[] = [];
 	const keys = {
 		W: { isDown: false },
@@ -166,7 +172,10 @@ export function createMapSceneMock(
 					add: (frame: string, _source: number, ...rect: number[]) => {
 						own[frame] = rect;
 					},
-					getSourceImage: () => ({ key, width: 64, height: 64 })
+					getSourceImage: () => ({
+						key,
+						...(textureSizes.get(key) ?? { width: 64, height: 64 })
+					})
 				};
 			}
 		},
