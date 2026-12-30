@@ -41,8 +41,10 @@ interface SupplyPlannerUiOptions {
  * host component unmounts it when the tab is closed), so the chosen category
  * and horizon stay durable across reopen. Open state belongs to the management
  * owner; this owner only reads whether its tab is active. The plan calculation
- * stays behind that gate and only reads the immutable live game;
- * actions re-derive the recommendation from live getters before dispatching.
+ * stays behind that gate and only reads the immutable live game, which must be
+ * a plain object (held in `$state.raw` by the route), not a deep `$state`
+ * proxy: the planner structured-clones inventory, transfer orders and routes.
+ * Actions re-derive the recommendation from live getters before dispatching.
  */
 export function createSupplyPlannerUi(options: SupplyPlannerUiOptions) {
 	const buildPlan = options.buildPlan ?? buildSupplyPlan;

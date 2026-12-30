@@ -147,7 +147,11 @@ export function resolveMapAlertDestination(
 ): MapAlertDestination | null {
 	const lead = resolveAlertLead(alert);
 	if (lead.kind === 'destination') {
-		return { ...lead, focusedFinanceLoanId: alert.loanId ?? null };
+		return {
+			...lead,
+			focusedFinanceLoanId:
+				lead.destination === 'money' && lead.tab === 'ledger' ? (alert.loanId ?? null) : null
+		};
 	}
 	if (lead.kind === 'route') {
 		return alert.routeId ? { kind: 'world-route', routeId: alert.routeId } : null;

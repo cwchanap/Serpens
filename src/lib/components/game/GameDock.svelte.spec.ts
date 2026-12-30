@@ -306,12 +306,14 @@ describe('Tray layout', () => {
 			const dialog = page.getByRole('dialog', { name: 'Stores' }).element();
 			const header = dialog.querySelector('.game-dock-header')!.getBoundingClientRect();
 			const tabs = dialog.querySelector('nav')!.getBoundingClientRect();
+			const close = dialog.querySelector('.game-shell-close')!.getBoundingClientRect();
 			const body = dialog.querySelector('.game-dock-body')!.getBoundingClientRect();
 
 			// The title and tabs share one row so the body keeps room for a 40px action.
 			expect(tabs.top).toBeLessThanOrEqual(header.top);
 			expect(tabs.bottom).toBeGreaterThanOrEqual(header.bottom);
 			expect(header.right).toBeLessThanOrEqual(tabs.left);
+			expect(tabs.right).toBeLessThanOrEqual(close.left);
 			expect(body.height).toBeGreaterThanOrEqual(40);
 			expect(body.bottom).toBeLessThanOrEqual(dialog.getBoundingClientRect().bottom);
 			await unmount();
