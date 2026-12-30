@@ -17,6 +17,8 @@
 		drawerOpen: boolean;
 		/** True while the challenge objectives are open: they can reach down to the plaque's slot. */
 		objectivesExpanded: boolean;
+		/** True while the Goals modal is open: it covers the toggle's slot. */
+		goalsOpen: boolean;
 		showTracks: boolean;
 		inspectLand: boolean;
 		activeCityHasStore: boolean;
@@ -32,6 +34,7 @@
 		guidanceVisible,
 		drawerOpen,
 		objectivesExpanded,
+		goalsOpen,
 		showTracks,
 		inspectLand,
 		activeCityHasStore,
@@ -82,7 +85,7 @@
 		<HudIcon name="rail" />
 		{i18n.t('mapRenderer.showTracks')}
 	</button>
-{:else if view === 'retail' && activeCityHasStore && !ui.isMenuOpen && !objectivesExpanded}
+{:else if view === 'retail' && activeCityHasStore && !ui.isMenuOpen && !goalsOpen && !objectivesExpanded}
 	<button
 		type="button"
 		class="plaque-slot map-toggle z-[26]"

@@ -166,6 +166,7 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		guidanceVisible: false,
 		drawerOpen: false,
 		objectivesExpanded: false,
+		goalsOpen: false,
 		showTracks: false,
 		inspectLand: false,
 		activeCityHasStore: true,
