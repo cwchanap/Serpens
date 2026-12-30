@@ -30,21 +30,13 @@ import {
 	RECIPE_BUILDING_ART,
 	RAIL_ART,
 	RAIL_ART_LIST,
-	DOWNTOWN_TERRAIN_ART,
-	DOWNTOWN_TERRAIN_ART_VARIANTS,
-	CAMPUS_TERRAIN_ART,
-	CAMPUS_TERRAIN_ART_VARIANTS,
 	GREEN_TERRAIN_ART_VARIANTS,
-	MALL_TERRAIN_ART,
-	MALL_TERRAIN_ART_VARIANTS,
-	NEIGHBORHOOD_TERRAIN_ART,
 	SHOP_STOREFRONT_ALT,
 	SHOP_STOREFRONT_PATH,
 	SHOP_STOREFRONT_TEXTURE_KEY,
 	STORE_ART_LIST,
 	TERRAIN_ART,
 	TERRAIN_ART_LIST,
-	RESIDENTIAL_TERRAIN_ART_VARIANTS,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	RIVER_TERRAIN_CONNECTOR_ART,
 	UI_ICON_ART,
@@ -197,59 +189,6 @@ function imageStats(assetPath: string): {
 		opaquePixels,
 		transparentPixels
 	};
-}
-
-function roadBandStats(assetPath: string): {
-	maxHorizontalRoadPixels: number;
-	maxVerticalRoadPixels: number;
-} {
-	const png = PNG.sync.read(readFileSync(staticPath(assetPath)));
-	let maxHorizontalRoadPixels = 0;
-	let maxVerticalRoadPixels = 0;
-
-	for (let y = 0; y < png.height; y += 1) {
-		let roadPixels = 0;
-
-		for (let x = 0; x < png.width; x += 1) {
-			const index = (png.width * y + x) << 2;
-
-			if (isRoadAsphaltPixel(png.data[index]!, png.data[index + 1]!, png.data[index + 2]!)) {
-				roadPixels += 1;
-			}
-		}
-
-		maxHorizontalRoadPixels = Math.max(maxHorizontalRoadPixels, roadPixels);
-	}
-
-	for (let x = 0; x < png.width; x += 1) {
-		let roadPixels = 0;
-
-		for (let y = 0; y < png.height; y += 1) {
-			const index = (png.width * y + x) << 2;
-
-			if (isRoadAsphaltPixel(png.data[index]!, png.data[index + 1]!, png.data[index + 2]!)) {
-				roadPixels += 1;
-			}
-		}
-
-		maxVerticalRoadPixels = Math.max(maxVerticalRoadPixels, roadPixels);
-	}
-
-	return { maxHorizontalRoadPixels, maxVerticalRoadPixels };
-}
-
-function isRoadAsphaltPixel(red: number, green: number, blue: number): boolean {
-	const channelSpread = Math.max(red, green, blue) - Math.min(red, green, blue);
-
-	return (
-		channelSpread <= 18 &&
-		red >= 38 &&
-		red <= 108 &&
-		green >= 38 &&
-		green <= 108 &&
-		blue >= 38 &&
-		blue <= 108
-	);
 }
 
 function assetHash(assetPath: string): string {
@@ -477,39 +416,28 @@ describe('game art asset constants', () => {
 		expect(invalidLookup).toBeTypeOf('function');
 	});
 
-	it('defines terrain art for road, river, and tree decoration', () => {
+	it('defines terrain art for green, transit, industrial, road and river tiles', () => {
 		const terrainPaths = {
-			commercial: '/assets/game/terrain/commercial-tile.png',
 			green: '/assets/game/terrain/green-tile.png',
 			industrial: '/assets/game/terrain/industrial-tile.png',
 			road: '/assets/game/terrain/road-tile.png',
 			river: '/assets/game/terrain/river-tile.png',
-			residential: '/assets/game/terrain/residential-tile.png',
-			transit: '/assets/game/terrain/transit-tile.png',
-			tree: '/assets/game/terrain/tree-decoration.png'
+			transit: '/assets/game/terrain/transit-tile.png'
 		} as const;
 		const terrainTextureKeys = {
-			commercial: 'terrain-commercial',
 			green: 'terrain-green',
 			industrial: 'terrain-industrial',
 			road: 'terrain-road',
 			river: 'terrain-river',
-			residential: 'terrain-residential',
-			transit: 'terrain-transit',
-			tree: 'terrain-tree'
+			transit: 'terrain-transit'
 		} as const;
 		const terrainIds = Object.keys(terrainPaths) as Array<keyof typeof terrainPaths>;
 
 		expect(Object.keys(TERRAIN_ART).sort()).toEqual([...terrainIds].sort());
 		expect(TERRAIN_ART_LIST).toHaveLength(
 			terrainIds.length +
-				RESIDENTIAL_TERRAIN_ART_VARIANTS.length -
-				1 +
 				GREEN_TERRAIN_ART_VARIANTS.length -
 				1 +
-				DOWNTOWN_TERRAIN_ART_VARIANTS.length +
-				CAMPUS_TERRAIN_ART_VARIANTS.length +
-				MALL_TERRAIN_ART_VARIANTS.length +
 				Object.keys(ROAD_TERRAIN_CONNECTOR_ART).length +
 				Object.keys(RIVER_TERRAIN_CONNECTOR_ART).length
 		);
@@ -521,18 +449,11 @@ describe('game art asset constants', () => {
 			expect(art.path).toBe(terrainPaths[terrainId]);
 			expect(art.textureKey).toBe(terrainTextureKeys[terrainId]);
 
-			const { width, height, opaquePixels, transparentPixels } = imageStats(art.path);
+			const { width, height, opaquePixels } = imageStats(art.path);
 
 			expect(width).toBe(64);
 			expect(height).toBe(64);
 			expect(opaquePixels, `${art.path} should preserve visible terrain pixels`).toBeGreaterThan(0);
-
-			if (terrainId === 'tree') {
-				expect(
-					transparentPixels,
-					`${art.path} should include transparent background pixels`
-				).toBeGreaterThan(0);
-			}
 		}
 	});
 
@@ -586,114 +507,17 @@ describe('game art asset constants', () => {
 		}
 	});
 
-	it('defines multiple residential terrain variants with distinct assets', () => {
-		expect.assertions(51);
-		const residentialPaths = [
-			'/assets/game/terrain/residential-tile.png',
-			'/assets/game/terrain/residential-tile-2.png',
-			'/assets/game/terrain/residential-tile-3.png',
-			'/assets/game/terrain/residential-tile-4.png',
-			'/assets/game/terrain/residential-tile-5.png',
-			'/assets/game/terrain/residential-tile-6.png'
-		];
-
-		expect(RESIDENTIAL_TERRAIN_ART_VARIANTS).toHaveLength(6);
-		expect(RESIDENTIAL_TERRAIN_ART_VARIANTS.map((art) => art.path)).toEqual(residentialPaths);
-		expect(duplicateAssetPaths(residentialPaths)).toEqual([]);
-
-		for (const [index, art] of RESIDENTIAL_TERRAIN_ART_VARIANTS.entries()) {
-			expect(art.id).toBe('residential');
-			expect(art.textureKey).toBe(`terrain-residential${index === 0 ? '' : `-${index + 1}`}`);
-			expect(existsSync(staticPath(art.path))).toBe(true);
-
-			const { width, height, opaquePixels } = imageStats(art.path);
-
-			expect(width).toBe(64);
-			expect(height).toBe(64);
-			expect(opaquePixels, `${art.path} should preserve visible terrain pixels`).toBeGreaterThan(0);
-
-			const { maxHorizontalRoadPixels, maxVerticalRoadPixels } = roadBandStats(art.path);
-
-			expect(
-				maxHorizontalRoadPixels,
-				`${art.path} should not embed a horizontal road band`
-			).toBeLessThan(44);
-			expect(
-				maxVerticalRoadPixels,
-				`${art.path} should not embed a vertical road band`
-			).toBeLessThan(44);
-		}
-	});
-
-	it('defines varied terrain art for high-repeat retail neighborhoods and green areas', () => {
-		const neighborhoodVariantGroups = {
-			downtown: {
-				base: DOWNTOWN_TERRAIN_ART,
-				variants: DOWNTOWN_TERRAIN_ART_VARIANTS,
-				paths: [
-					'/assets/game/terrain/downtown-tile.png',
-					'/assets/game/terrain/downtown-tile-2.png',
-					'/assets/game/terrain/downtown-tile-3.png'
-				],
-				texturePrefix: 'terrain-downtown'
-			},
-			campus: {
-				base: CAMPUS_TERRAIN_ART,
-				variants: CAMPUS_TERRAIN_ART_VARIANTS,
-				paths: [
-					'/assets/game/terrain/campus-tile.png',
-					'/assets/game/terrain/campus-tile-2.png',
-					'/assets/game/terrain/campus-tile-3.png'
-				],
-				texturePrefix: 'terrain-campus'
-			},
-			mall: {
-				base: MALL_TERRAIN_ART,
-				variants: MALL_TERRAIN_ART_VARIANTS,
-				paths: [
-					'/assets/game/terrain/mall-tile.png',
-					'/assets/game/terrain/mall-tile-2.png',
-					'/assets/game/terrain/mall-tile-3.png'
-				],
-				texturePrefix: 'terrain-mall'
-			}
-		} as const;
+	it('defines green terrain tile variants for district grass ground', () => {
 		const greenPaths = [
 			'/assets/game/terrain/green-tile.png',
 			'/assets/game/terrain/green-tile-2.png',
 			'/assets/game/terrain/green-tile-3.png'
 		];
 
-		expect(NEIGHBORHOOD_TERRAIN_ART).toEqual({
-			downtown: DOWNTOWN_TERRAIN_ART_VARIANTS,
-			campus: CAMPUS_TERRAIN_ART_VARIANTS,
-			mall: MALL_TERRAIN_ART_VARIANTS
-		});
+		expect(GREEN_TERRAIN_ART_VARIANTS[0]).toBe(TERRAIN_ART.green);
 		expect(GREEN_TERRAIN_ART_VARIANTS.map((art) => art.path)).toEqual(greenPaths);
-
-		for (const { base, variants, paths, texturePrefix } of Object.values(
-			neighborhoodVariantGroups
-		)) {
-			expect(base).toBe(variants[0]);
-			expect(variants.map((art) => art.path)).toEqual(paths);
-			expect(duplicateAssetPaths(paths)).toEqual([]);
-
-			for (const [index, art] of variants.entries()) {
-				expect(art.id).toBe('commercial');
-				expect(art.textureKey).toBe(`${texturePrefix}${index === 0 ? '' : `-${index + 1}`}`);
-				expect(existsSync(staticPath(art.path))).toBe(true);
-
-				const { width, height, opaquePixels } = imageStats(art.path);
-
-				expect(width).toBe(64);
-				expect(height).toBe(64);
-				expect(opaquePixels, `${art.path} should preserve visible terrain pixels`).toBeGreaterThan(
-					0
-				);
-			}
-		}
-
 		expect(duplicateAssetPaths(greenPaths)).toEqual([]);
+
 		for (const [index, art] of GREEN_TERRAIN_ART_VARIANTS.entries()) {
 			expect(art.id).toBe('green');
 			expect(art.textureKey).toBe(`terrain-green${index === 0 ? '' : `-${index + 1}`}`);
@@ -715,14 +539,11 @@ describe('game art asset constants', () => {
 		expect(Object.keys(INDUSTRY_TERRAIN_ART).sort()).toEqual([...terrainIds].sort());
 		expect(INDUSTRY_TERRAIN_ART_LIST).toEqual(Object.values(industryTerrainPaths));
 		expect(Object.keys(TERRAIN_ART).sort()).toEqual([
-			'commercial',
 			'green',
 			'industrial',
-			'residential',
 			'river',
 			'road',
-			'transit',
-			'tree'
+			'transit'
 		]);
 
 		for (const terrainId of terrainIds) {
@@ -1021,33 +842,6 @@ describe('game art asset constants', () => {
 			).toBeGreaterThan(0);
 			expect(opaquePixels, `${path} should preserve visible icon pixels`).toBeGreaterThan(0);
 		}
-	});
-
-	it('handles undefined neighborhood terrain art entries in TERRAIN_ART_LIST', async () => {
-		vi.resetModules();
-		const originalValues = Object.values;
-		vi.spyOn(Object, 'values').mockImplementation((obj: object) => {
-			const result = originalValues.call(Object, obj) as unknown[];
-			if (
-				obj &&
-				typeof obj === 'object' &&
-				'downtown' in obj &&
-				'campus' in obj &&
-				'mall' in obj &&
-				Object.keys(obj).length === 3
-			) {
-				return [...result, undefined] as never;
-			}
-			return result as never;
-		});
-
-		const gameArtModule = await import('./gameArt');
-
-		expect(gameArtModule.TERRAIN_ART_LIST.every((art) => art !== undefined && art !== null)).toBe(
-			true
-		);
-
-		vi.resetModules();
 	});
 });
 

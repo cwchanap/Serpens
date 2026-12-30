@@ -10,7 +10,6 @@ import type {
 	NeighborhoodId,
 	ProductId,
 	ProductionRecipeId,
-	TerrainId,
 	WorldCityId
 } from '$lib/game/types';
 
@@ -21,7 +20,7 @@ export interface StoreArt {
 	alt: string;
 }
 
-export type TerrainArtId = TerrainId | 'road' | 'river' | 'tree';
+export type TerrainArtId = 'green' | 'transit' | 'industrial' | 'road' | 'river';
 
 // Single source of truth for connector variant ids. The type and the runtime
 // registries below are all derived from this array so they can never drift.
@@ -179,18 +178,6 @@ export const PRODUCT_ART: Readonly<Record<ProductArtProductId, ProductArt>> = Ob
 export const PRODUCT_ART_LIST: readonly ProductArt[] = Object.freeze(Object.values(PRODUCT_ART));
 
 export const TERRAIN_ART: Readonly<Record<TerrainArtId, TerrainArt>> = Object.freeze({
-	commercial: Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/commercial-tile.png',
-		textureKey: 'terrain-commercial',
-		alt: 'Stylized commercial city terrain tile'
-	}),
-	residential: Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile.png',
-		textureKey: 'terrain-residential',
-		alt: 'Stylized residential city terrain tile'
-	}),
 	green: Object.freeze({
 		id: 'green',
 		path: '/assets/game/terrain/green-tile.png',
@@ -220,12 +207,6 @@ export const TERRAIN_ART: Readonly<Record<TerrainArtId, TerrainArt>> = Object.fr
 		path: '/assets/game/terrain/river-tile.png',
 		textureKey: 'terrain-river',
 		alt: 'Stylized river terrain tile'
-	}),
-	tree: Object.freeze({
-		id: 'tree',
-		path: '/assets/game/terrain/tree-decoration.png',
-		textureKey: 'terrain-tree',
-		alt: 'Stylized tree decoration for green city tiles'
 	})
 });
 
@@ -258,109 +239,6 @@ function buildConnectorArtRegistry(
 export const ROAD_TERRAIN_CONNECTOR_ART = buildConnectorArtRegistry('road');
 export const RIVER_TERRAIN_CONNECTOR_ART = buildConnectorArtRegistry('river');
 
-export const RESIDENTIAL_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
-	TERRAIN_ART.residential,
-	Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile-2.png',
-		textureKey: 'terrain-residential-2',
-		alt: 'Stylized residential city terrain tile with a shared yard'
-	}),
-	Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile-3.png',
-		textureKey: 'terrain-residential-3',
-		alt: 'Stylized residential city terrain tile with a slate-roofed home'
-	}),
-	Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile-4.png',
-		textureKey: 'terrain-residential-4',
-		alt: 'Stylized residential city terrain tile with a neighborhood garden'
-	}),
-	Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile-5.png',
-		textureKey: 'terrain-residential-5',
-		alt: 'Stylized residential city terrain tile with a blue-roofed home'
-	}),
-	Object.freeze({
-		id: 'residential',
-		path: '/assets/game/terrain/residential-tile-6.png',
-		textureKey: 'terrain-residential-6',
-		alt: 'Stylized residential city terrain tile with a pocket green'
-	})
-]);
-
-export const DOWNTOWN_TERRAIN_ART: TerrainArt = Object.freeze({
-	id: 'commercial',
-	path: '/assets/game/terrain/downtown-tile.png',
-	textureKey: 'terrain-downtown',
-	alt: 'Stylized downtown city terrain tile'
-});
-
-export const DOWNTOWN_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
-	DOWNTOWN_TERRAIN_ART,
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/downtown-tile-2.png',
-		textureKey: 'terrain-downtown-2',
-		alt: 'Stylized downtown city terrain tile with rooftop storefronts'
-	}),
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/downtown-tile-3.png',
-		textureKey: 'terrain-downtown-3',
-		alt: 'Stylized downtown city terrain tile with compact retail towers'
-	})
-]);
-
-export const CAMPUS_TERRAIN_ART: TerrainArt = Object.freeze({
-	id: 'commercial',
-	path: '/assets/game/terrain/campus-tile.png',
-	textureKey: 'terrain-campus',
-	alt: 'Stylized campus city terrain tile'
-});
-
-export const CAMPUS_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
-	CAMPUS_TERRAIN_ART,
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/campus-tile-2.png',
-		textureKey: 'terrain-campus-2',
-		alt: 'Stylized campus city terrain tile with lecture halls'
-	}),
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/campus-tile-3.png',
-		textureKey: 'terrain-campus-3',
-		alt: 'Stylized campus city terrain tile with student green space'
-	})
-]);
-
-export const MALL_TERRAIN_ART: TerrainArt = Object.freeze({
-	id: 'commercial',
-	path: '/assets/game/terrain/mall-tile.png',
-	textureKey: 'terrain-mall',
-	alt: 'Stylized mall city terrain tile'
-});
-
-export const MALL_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
-	MALL_TERRAIN_ART,
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/mall-tile-2.png',
-		textureKey: 'terrain-mall-2',
-		alt: 'Stylized mall city terrain tile with plaza cafes'
-	}),
-	Object.freeze({
-		id: 'commercial',
-		path: '/assets/game/terrain/mall-tile-3.png',
-		textureKey: 'terrain-mall-3',
-		alt: 'Stylized mall city terrain tile with atrium shops'
-	})
-]);
-
 export const GREEN_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
 	TERRAIN_ART.green,
 	Object.freeze({
@@ -376,14 +254,6 @@ export const GREEN_TERRAIN_ART_VARIANTS: readonly TerrainArt[] = Object.freeze([
 		alt: 'Stylized green city terrain tile with flowers and meadow grass'
 	})
 ]);
-
-export const NEIGHBORHOOD_TERRAIN_ART: Readonly<
-	Partial<Record<NeighborhoodId, readonly TerrainArt[]>>
-> = Object.freeze({
-	downtown: DOWNTOWN_TERRAIN_ART_VARIANTS,
-	campus: CAMPUS_TERRAIN_ART_VARIANTS,
-	mall: MALL_TERRAIN_ART_VARIANTS
-});
 
 const GRASS_GROUND_ART: readonly string[] = Object.freeze(
 	GREEN_TERRAIN_ART_VARIANTS.map((art) => art.path)
@@ -412,9 +282,7 @@ export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
 
 export const TERRAIN_ART_LIST: readonly TerrainArt[] = Object.freeze([
 	...Object.values(TERRAIN_ART),
-	...RESIDENTIAL_TERRAIN_ART_VARIANTS.slice(1),
 	...GREEN_TERRAIN_ART_VARIANTS.slice(1),
-	...Object.values(NEIGHBORHOOD_TERRAIN_ART).flatMap((variants) => variants ?? []),
 	...Object.values(ROAD_TERRAIN_CONNECTOR_ART),
 	...Object.values(RIVER_TERRAIN_CONNECTOR_ART)
 ]);

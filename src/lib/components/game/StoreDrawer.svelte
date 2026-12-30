@@ -1,11 +1,6 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
-	import {
-		getProductArt,
-		getStoreArt,
-		NEIGHBORHOOD_TERRAIN_ART,
-		TERRAIN_ART
-	} from '$lib/assets/gameArt';
+	import { DISTRICT_GROUND_ART, getProductArt, getStoreArt } from '$lib/assets/gameArt';
 	import { resolveStoreInventoryPolicy } from '$lib/game/alerts';
 	import { getArchetype } from '$lib/game/archetypes';
 	import { isGameRouteCommitted, type GameRouteCommitResult } from '$lib/game/commandResult';
@@ -68,9 +63,7 @@
 
 	const ordinal = $derived(getStoreOrdinal(game.stores, store.id));
 	const storeName = $derived(storeDisplayName(store, ordinal, i18n));
-	const heroTile = $derived(
-		(NEIGHBORHOOD_TERRAIN_ART[store.location.neighborhoodId]?.[0] ?? TERRAIN_ART.commercial).path
-	);
+	const heroTile = $derived(DISTRICT_GROUND_ART[store.location.neighborhoodId][0]!);
 
 	function neighbor(offset: -1 | 1): string {
 		const { stores } = game;
