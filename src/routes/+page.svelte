@@ -201,6 +201,9 @@
 		onViewChanged: () => retail.closeShelf(),
 		commands: gameRouteController
 	});
+	const activeCityHasStore = $derived(
+		(game?.stores ?? []).some((store) => store.cityId === session.activeRetailCity.id)
+	);
 	// Construction owner: build menu, armed placements, rail build session and
 	// the financed-purchase review. Placement selections route through the map
 	// session's placement operations.
@@ -225,6 +228,7 @@
 		onMenuOpen: () => closeOtherPanels(),
 		onStartPlacement: () => {
 			session.setShowTracks(false);
+			session.setInspectLand(false);
 			closeOtherPanels({ clearManagementFocus: true });
 		}
 	});
@@ -588,6 +592,7 @@
 	function resetTransientViewState(): void {
 		clearMapSelections();
 		session.setShowTracks(false);
+		session.setInspectLand(false);
 		retail.closeShelf();
 		construction.hideMenu();
 		// Pause the auto-tick whenever the active play mode or scenario run
@@ -641,6 +646,7 @@
 	function resetViewStateAfterLoad(): void {
 		clearMapSelections();
 		session.setShowTracks(false);
+		session.setInspectLand(false);
 		construction.cancel();
 		retail.closeShelf();
 		// Only a successful load re-arms the sandbox opening and cash guidance.
@@ -942,7 +948,10 @@
 			drawerOpen={sideDrawerOpen}
 			objectivesExpanded={scenarios.showProgress && scenarios.objectivesExpanded}
 			showTracks={session.showTracks}
+			inspectLand={session.inspectLand}
+			{activeCityHasStore}
 			onToggleTracks={() => session.setShowTracks(!session.showTracks)}
+			onToggleInspectLand={() => session.setInspectLand(!session.inspectLand)}
 			onOpenAdvisor={(productId) => planner.open(productId)}
 		/>
 		<MapInspectorHost

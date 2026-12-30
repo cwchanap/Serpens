@@ -111,6 +111,7 @@
 				paused={isMapPaused}
 				keyboardEnabled={railKeyboardEnabled}
 				{guidanceHeight}
+				inspectLand={session.inspectLand}
 				{i18n}
 			/>
 		</div>

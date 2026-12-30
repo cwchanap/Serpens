@@ -80,6 +80,7 @@ export function createMapSession(options: MapSessionOptions) {
 	let selectedWorldCityId = $state<string | null>(null);
 	let selectedLogisticsRouteId = $state<string | null>(null);
 	let showTracks = $state(false);
+	let inspectLand = $state(false);
 
 	const activeRetailCity = $derived.by(() => {
 		const game = options.getGame();
@@ -297,6 +298,13 @@ export function createMapSession(options: MapSessionOptions) {
 		},
 		setShowTracks(show: boolean): void {
 			showTracks = show;
+		},
+		/** Shops map only: city faded, stores see-through and clicks mean the ground tile. */
+		get inspectLand(): boolean {
+			return inspectLand;
+		},
+		setInspectLand(show: boolean): void {
+			inspectLand = show;
 		},
 		get activeRetailCity(): City {
 			return activeRetailCity;

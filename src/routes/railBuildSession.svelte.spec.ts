@@ -122,7 +122,10 @@ function mountedConstruction(fixture: RailFixture, commands: ConstructionUiComma
 		drawerOpen: false,
 		objectivesExpanded: false,
 		showTracks: false,
+		inspectLand: false,
+		activeCityHasStore: false,
 		onToggleTracks: vi.fn(),
+		onToggleInspectLand: vi.fn(),
 		onOpenAdvisor: () => {}
 	});
 	return { ui, playSfx };

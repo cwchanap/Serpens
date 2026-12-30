@@ -975,7 +975,8 @@ export const ja = {
 		industryMapAriaLabel: '産業マップ',
 		cityMapUnavailable: 'マップレンダラーを利用できません。',
 		industryMapUnavailable: '産業マップレンダラーを利用できません。',
-		showTracks: '線路を表示'
+		showTracks: '線路を表示',
+		inspectLand: '土地を調べる'
 	},
 	atlas: {
 		categoryIndex: {
