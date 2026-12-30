@@ -317,4 +317,21 @@
 			overflow-x: auto;
 		}
 	}
+
+	/*
+	 * Compact landscape phones (the frame's ≤1140×480 chrome) stack the save-read
+	 * Retry row above the time controls, exactly like portrait phones do.
+	 */
+	@media (width > 600px) and (max-width: 1140px) and (max-height: 480px) {
+		.game-dock {
+			bottom: calc(var(--frame-float-bottom) + var(--retry-height, 0px));
+		}
+
+		.drawer,
+		.tray {
+			max-height: calc(
+				100dvh - var(--frame-edge-top) - var(--frame-float-bottom) - var(--retry-height, 0px)
+			);
+		}
+	}
 </style>

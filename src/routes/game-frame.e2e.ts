@@ -1816,13 +1816,14 @@ test('compact map switch stays clickable above an open drawer or tray', async ({
 	}
 });
 
-test('save-read recovery row stays clear of time controls and retry works on narrow phones', async ({
+test('save-read recovery row stays clear of time controls and retry works on phones', async ({
 	browser
 }) => {
 	test.slow();
 	for (const viewport of [
 		{ width: 320, height: 568 },
-		{ width: 390, height: 844 }
+		{ width: 390, height: 844 },
+		{ width: 844, height: 390 }
 	]) {
 		const context = await browser.newContext({ viewport });
 		const page = await context.newPage();
