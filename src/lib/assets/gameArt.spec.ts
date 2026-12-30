@@ -9,7 +9,6 @@ import * as gameArt from './gameArt';
 import {
 	ARCHETYPE_STORE_ART,
 	CITY_EMBLEM_ART_LIST,
-	CITY_PAVING_ART_LIST,
 	CITY_SCENERY_ART,
 	CITY_SCENERY_ART_LIST,
 	DISTRICT_GROUND_ART,
@@ -36,7 +35,6 @@ import {
 	SHOP_STOREFRONT_TEXTURE_KEY,
 	STORE_ART_LIST,
 	TERRAIN_ART,
-	TERRAIN_ART_LIST,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	RIVER_TERRAIN_CONNECTOR_ART,
 	UI_ICON_ART,
@@ -158,9 +156,36 @@ const { PNG } = require('pngjs') as {
 		};
 	};
 };
+const RETIRED_TERRAIN_PICTURES = [
+	'commercial-tile.png',
+	'residential-tile.png',
+	'residential-tile-2.png',
+	'residential-tile-3.png',
+	'residential-tile-4.png',
+	'residential-tile-5.png',
+	'residential-tile-6.png',
+	'downtown-tile.png',
+	'downtown-tile-2.png',
+	'downtown-tile-3.png',
+	'mall-tile.png',
+	'mall-tile-2.png',
+	'mall-tile-3.png',
+	'campus-tile.png',
+	'campus-tile-2.png',
+	'campus-tile-3.png',
+	'tree-decoration.png'
+] as const;
 
 function staticPath(assetPath: string): string {
 	return join(process.cwd(), 'static', assetPath.replace(/^\//, ''));
+}
+
+function productionSourceFiles(directory: string): string[] {
+	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(directory, entry.name);
+		if (entry.isDirectory()) return productionSourceFiles(path);
+		return /\.(spec|test|e2e)\./.test(entry.name) ? [] : [path];
+	});
 }
 
 function imageStats(assetPath: string): {
@@ -309,13 +334,10 @@ describe('game art asset constants', () => {
 		expect(DISTRICT_GROUND_ART_LIST).toHaveLength(7);
 		expect(DISTRICT_GROUND_ART.downtown).toEqual(['/assets/game/terrain/downtown-paving.png']);
 		expect(DISTRICT_GROUND_ART.mall).toEqual(['/assets/game/terrain/mall-paving.png']);
-		expect(CITY_PAVING_ART_LIST).toEqual([
-			...DISTRICT_GROUND_ART.downtown,
-			...DISTRICT_GROUND_ART.mall
-		]);
 		for (const [neighborhood, paths] of Object.entries(DISTRICT_GROUND_ART)) {
 			expect(paths.length, neighborhood).toBeGreaterThan(0);
 			for (const path of paths) {
+				expect(DISTRICT_GROUND_ART_LIST, path).toContain(path);
 				expect(existsSync(staticPath(path)), path).toBe(true);
 				expect(imageStats(path), path).toMatchObject({
 					width: 64,
@@ -327,11 +349,12 @@ describe('game art asset constants', () => {
 	});
 
 	it('provides opaque ground tiles for the angled maps', () => {
-		expect(CITY_PAVING_ART_LIST).toEqual([
+		const pavingPaths = [...DISTRICT_GROUND_ART.downtown, ...DISTRICT_GROUND_ART.mall];
+		expect(pavingPaths).toEqual([
 			'/assets/game/terrain/downtown-paving.png',
 			'/assets/game/terrain/mall-paving.png'
 		]);
-		for (const path of [...CITY_PAVING_ART_LIST, INDUSTRY_TERRAIN_ART.industrial]) {
+		for (const path of [...pavingPaths, INDUSTRY_TERRAIN_ART.industrial]) {
 			expect(imageStats(path), path).toMatchObject({ width: 64, height: 64, opaquePixels: 4096 });
 		}
 	});
@@ -434,13 +457,6 @@ describe('game art asset constants', () => {
 		const terrainIds = Object.keys(terrainPaths) as Array<keyof typeof terrainPaths>;
 
 		expect(Object.keys(TERRAIN_ART).sort()).toEqual([...terrainIds].sort());
-		expect(TERRAIN_ART_LIST).toHaveLength(
-			terrainIds.length +
-				GREEN_TERRAIN_ART_VARIANTS.length -
-				1 +
-				Object.keys(ROAD_TERRAIN_CONNECTOR_ART).length +
-				Object.keys(RIVER_TERRAIN_CONNECTOR_ART).length
-		);
 
 		for (const terrainId of terrainIds) {
 			const art = getTerrainArt(terrainId);
@@ -455,6 +471,18 @@ describe('game art asset constants', () => {
 			expect(height).toBe(64);
 			expect(opaquePixels, `${art.path} should preserve visible terrain pixels`).toBeGreaterThan(0);
 		}
+	});
+
+	it('keeps retired terrain pictures out of production source files', () => {
+		expect(RETIRED_TERRAIN_PICTURES).toHaveLength(17);
+		const references = productionSourceFiles(join(process.cwd(), 'src')).flatMap((file) => {
+			const source = readFileSync(file, 'utf8');
+			return RETIRED_TERRAIN_PICTURES.filter((picture) => source.includes(picture)).map(
+				(picture) => `${file}: ${picture}`
+			);
+		});
+
+		expect(references).toEqual([]);
 	});
 
 	it('defines styled road and river connector art without using the legacy road intersection tile', () => {
@@ -474,7 +502,12 @@ describe('game art asset constants', () => {
 		expect(Object.keys(ROAD_TERRAIN_CONNECTOR_ART).sort()).toEqual([...connectorVariants].sort());
 		expect(Object.keys(RIVER_TERRAIN_CONNECTOR_ART).sort()).toEqual([...connectorVariants].sort());
 		expect(
-			TERRAIN_ART_LIST.some((art) => art.path === '/assets/game/terrain/road-intersection-tile.png')
+			[
+				...Object.values(TERRAIN_ART),
+				...GREEN_TERRAIN_ART_VARIANTS,
+				...Object.values(ROAD_TERRAIN_CONNECTOR_ART),
+				...Object.values(RIVER_TERRAIN_CONNECTOR_ART)
+			].some((art) => art.path === '/assets/game/terrain/road-intersection-tile.png')
 		).toBe(false);
 		expect(Object.keys(TERRAIN_ART)).not.toContain('roadIntersection');
 		expect(
