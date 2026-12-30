@@ -1,10 +1,17 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { getStoreArt } from '$lib/assets/gameArt';
+import { DISTRICT_GROUND_ART, getStoreArt } from '$lib/assets/gameArt';
 import type { GameRouteCommitResult } from '$lib/game/commandResult';
 import { createNewGame } from '$lib/game/state';
-import type { DailyReport, DailyStoreReport, GameState, StaffMember, Store } from '$lib/game/types';
+import type {
+	DailyReport,
+	DailyStoreReport,
+	GameState,
+	NeighborhoodId,
+	StaffMember,
+	Store
+} from '$lib/game/types';
 import { createI18n } from '$lib/i18n';
 import StoreDrawer from './StoreDrawer.svelte';
 
@@ -94,6 +101,26 @@ describe('StoreDrawer', () => {
 			'78'
 		]);
 		await expect.element(page.getByText('Revenue/day')).toBeInTheDocument();
+	});
+
+	it.each<NeighborhoodId>([
+		'downtown',
+		'campus',
+		'residential',
+		'mall',
+		'transit',
+		'industrial',
+		'suburb',
+		'parkEdge'
+	])('uses the %s district ground as the hero background', (neighborhoodId) => {
+		expect.assertions(1);
+		const store = makeStore({
+			location: { ...base.stores[0]!.location, neighborhoodId }
+		});
+		renderDrawer(gameWith([store]));
+
+		const hero = document.querySelector('header.hero');
+		expect(hero?.getAttribute('style')).toContain(DISTRICT_GROUND_ART[neighborhoodId][0]!);
 	});
 
 	it('invents no revenue or profit before the first report', async () => {
