@@ -74,9 +74,9 @@
 		scene?.setKeyboardEnabled(keyboardEnabled);
 	});
 
-	// Follows the OS reduced-motion setting live. The scene stops its perpetual bob and draws
-	// static rings instead of animated ones. Teardown removes the listener when the scene
-	// changes or the view is destroyed; an absent matchMedia keeps normal motion.
+	// Follows the OS reduced-motion setting live. The scene draws static activity rings
+	// instead of animated ones. Teardown removes the listener when the scene changes or
+	// the view is destroyed; an absent matchMedia keeps normal motion.
 	$effect(() => {
 		const currentScene = scene;
 		if (!currentScene) {
@@ -189,6 +189,9 @@
 				height: Math.max(container.clientHeight, getMinimumMapHeight(container.clientWidth)),
 				backgroundColor: '#14100A',
 				scene: nextScene,
+				// The turned ground shows black triangles at some zooms when Phaser puts
+				// several textures into one batch (seen with Phaser 4.1.0).
+				render: { maxTextures: 1 },
 				scale: {
 					mode: Phaser.Scale.RESIZE,
 					autoCenter: Phaser.Scale.CENTER_BOTH

@@ -12,6 +12,7 @@ const i18n: I18nBundle = createI18n('en');
 const mockUpdateSnapshot = vi.fn();
 const mockSetEventHandler = vi.fn();
 const mockSetKeyboardEnabled = vi.fn();
+const mockGameConfig = vi.fn();
 const mockSetParentSize = vi.fn();
 const mockPause = vi.fn();
 const mockResume = vi.fn();
@@ -20,7 +21,8 @@ const mockShowMapActivity = vi.fn();
 const mockSetReducedMotion = vi.fn();
 const mockSetFrameMargin = vi.fn();
 const mockCanvas = { dataset: {} as Record<string, string> };
-const MockGame = vi.fn().mockImplementation(function () {
+const MockGame = vi.fn().mockImplementation(function (config: unknown) {
+	mockGameConfig(config);
 	if (shouldFail) throw new Error('Phaser unavailable');
 	return {
 		scale: { setParentSize: mockSetParentSize },
@@ -254,6 +256,19 @@ describe('CityMap', () => {
 		await waitForMock(MockGame);
 		await waitForMock(mockPause);
 		expect(mockPause).toHaveBeenCalled();
+	});
+
+	// With more than one texture per batch, Phaser 4.1.0 leaves black triangles in the turned ground.
+	it('draws with one texture per batch', async () => {
+		render(CityMap, {
+			snapshot: stubSnapshot,
+			onTileSelected: vi.fn(),
+			i18n
+		});
+		await waitForMock(mockGameConfig);
+		expect(mockGameConfig).toHaveBeenCalledWith(
+			expect.objectContaining({ render: { maxTextures: 1 } })
+		);
 	});
 });
 
