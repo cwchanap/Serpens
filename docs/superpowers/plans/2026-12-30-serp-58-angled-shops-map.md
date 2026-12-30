@@ -14,7 +14,7 @@
 
 ## Steps
 
-`check`, `lint` and the unit tests pass at the end of every step. The E2E tests pass from step 6 on.
+`check`, `lint` and the unit tests pass at the end of every step. The E2E tests pass from step 7 on.
 
 ### 1. Before pictures and numbers
 
@@ -24,15 +24,16 @@
 ### 2. Scenery rule
 
 - [ ] Add `cityScenery.ts` with its two steps: lay out the city, then clear the way for stores and rivals.
-- [ ] Add `CITY_SCENERY_ART` and `DISTRICT_GROUND_ART` to `gameArt.ts`, both complete records, as the spec's contract says. The old district sets stay until step 5.
+- [ ] Add `CITY_SCENERY_ART` and `DISTRICT_GROUND_ART` to `gameArt.ts`, both complete records, as the spec's contract says. The lists that the map loads and that `gameArt.spec.ts` checks on disk come from these records. The old district sets stay until step 6.
 - [ ] Unit tests:
   - The same city gives the same pieces. The starter city's number of pieces is fixed in a test and lies between 800 and 1,100.
   - No piece stands on a road, river, transit or locked tile, no two pieces share a tile, and all four tiles of a large piece are in one district.
   - Two retail cities get different skylines.
-  - Each district only gets its own kinds of pieces, and suburbs get fewer houses per free tile than residential areas.
-  - Opening a store on any valid site only removes pieces. The rest stay the same.
-  - The fronts of stores and rivals are clear, for every valid site and every free tile of the starter city.
-  - With the real picture files, no city building covers any part of a rival marker, for a rival on every free tile of the starter city. It uses the same marker size as the scene. This test fails with two clear rows, and it also guards against taller art later.
+  - Each district only gets its own kinds of pieces, and suburbs get fewer houses per tile that may hold scenery than residential areas.
+  - The next three tests take their positions from the game, not from the scenery's own idea of a free tile. Stores: every site in `createRetailPlacementPreview(...).validTileIds` for a new game in the starter city, 1,440 today. Rivals: every tile of the empty city that `isTileBuildable` allows, 1,967 today. Both include transit.
+  - Opening a store only removes pieces. The rest stay the same.
+  - The fronts of stores and rivals are clear.
+  - With the real picture files, no city building covers any part of a rival marker, and at least 70% of a store stays visible with each of the four storefronts. It uses the same marker size as the scene. The marker check fails with two clear rows, and the test also guards against taller art later.
 
 ### 3. Shared map code
 
@@ -44,26 +45,39 @@
 ### 4. Shops map cutover
 
 - [ ] Rewrite `cityMapScene.ts` on the map view: ground by district and grouped by picture, roads and river with today's rotation rules, locked tint, stores, rival markers, activity, selection.
+- [ ] Keep the two comparisons of the spec apart: the terrain key for the map alone, and store footprints with rival positions for the scenery.
 - [ ] Draw the placement state: faded city, half see-through stores with their teal outline, one diamond per tile in today's colours, the site outline on hover, and ground-only clicks.
+- [ ] Draw the inspect state in the scene: the same faded city, stores and ground-only clicks, without the land colours.
 - [ ] Set `render.maxTextures: 1` in `CityMap.svelte`, and check it in its spec.
 - [ ] Publish `data-city-scenery-count` and `data-city-scenery-faded`. Remove `data-terrain-decoration-sprite-count`. Keep the other attribute names.
 - [ ] Delete the flat camera, hover, picking, bobbing and drawing code, and the flat helpers in `mapCameraFrame.ts`.
 - [ ] In the same step, so that the unit tests end green: rewrite `cityMapScene.spec.ts` on `mapSceneMock.ts`, without the camera, hover, picking and drag tests that `mapView.spec.ts` already has. Delete `cameraKeyboardPan.spec.ts`, which only covers the flat map, and trim `mapCameraFrame.spec.ts`.
+- [ ] Scene tests in the new `cityMapScene.spec.ts` for what rebuilds the scenery:
+  - Two new games in Harbor City, seed 12 with its store at (26,19) and seed 13 at (24,17), go through one scene. They have the same city, store id and rival ids. After the second one, the scenery and its shadows equal those of a fresh scene that only got the second one.
+  - When only the rivals move, the scenery is rebuilt, and the terrain and the camera stay. This keeps today's test "does not change terrain or camera framing when only rivals change".
+  - When only the selection or the day changes, the scenery is not rebuilt.
 
-### 5. Old art, code part (any machine)
+### 5. Inspect land
+
+- [ ] Add the on/off flag to the map session beside `showTracks`, with the same resets: starting a placement, loading and restarting.
+- [ ] Pass it through `MapSurfaceHost.svelte` and `CityMap.svelte` to the scene.
+- [ ] Add the button to `ConstructionControls.svelte` in the place of Show tracks, on the shops map only, and only when the city has a store. Add the label in the three languages.
+- [ ] Component and session tests: when the button shows and hides, `aria-pressed`, the resets, and that Show tracks still works as before.
+
+### 6. Old art, code part (any machine)
 
 - [ ] Move the background of `StoreDrawer.svelte` to `DISTRICT_GROUND_ART`, with no fallback. Its component test covers all eight `NeighborhoodId` values, and `gameArt.spec.ts` checks that each file exists.
 - [ ] Remove the 17 entries and the old district sets from `gameArt.ts`, narrow `TerrainArtId`, and update `gameArt.spec.ts`. The files themselves stay for now, so `assets:check` and all suites pass.
 
-### 6. E2E tests and notes
+### 7. E2E tests and notes
 
 - [ ] Remove the flat branch from the click helper in `gameE2eHelpers.ts`.
 - [ ] Update the E2E tests that assume a flat shops map: the map edges test in `game-frame.e2e.ts`, the 320×568 bottom-row test and the terrain counts in `retail-sim.e2e.ts`. Keep what they protect: every tile can be brought out from under the frame.
 - [ ] Add the permanent tests below.
-- [ ] Update `CLAUDE.md`: both maps are angled, how scenery works, which ground a district has, and the end of "Shops map: still flat", the tree and residential tile rules and the district tile sets.
+- [ ] Update `CLAUDE.md`: both maps are angled, how scenery works and what rebuilds it, Inspect land, which ground a district has, and the end of "Shops map: still flat", the tree and residential tile rules and the district tile sets.
 - [ ] Put before and after screenshots and the speed numbers in the PR.
 
-### 7. Old art, files (last commit, on a machine with write access)
+### 8. Old art, files (last commit, on a machine with write access)
 
 - [ ] Ask the owner before using the saved DVC login.
 - [ ] Delete the 17 files, update the pointer of the `terrain` folder, and push to Drive before the Git push.
@@ -83,6 +97,7 @@ These become Playwright tests in a new `city-map.e2e.ts`, or in `game-frame.e2e.
 - [ ] **Store downtown:** a store is opened in the middle of downtown. A click on its roof and a click on its front both open its drawer.
 - [ ] **Empty pixels:** a click beside a store's roof, inside the picture's box but on no visible pixel, does not open the store.
 - [ ] **Placing behind a store:** a store is placed on land that the picture of another store covers.
+- [ ] **Land behind a store:** with a grocery at (26,19) downtown, at 1440×900 with the mouse and at 390×844 with touch, the test clicks the same point twice, on the centre of tile (25,18). Normally the store's drawer opens. With Inspect land on, the card of tile (25,18) opens with its demand, rent, foot traffic and customer fit, and the number of stores and the cash stay the same. A click on the store's own tiles still opens the store. After switching it off, the point opens the store again. The model for a test with both inputs is "Show tracks" in `industry-map.e2e.ts`.
 
 **Everything the map does today**
 
@@ -102,6 +117,7 @@ The agent runs these once and puts the results in the PR.
 
 - [ ] Capture the shops map at 1440×900 and 390×844 and compare it with `angled-shops.jpg` and the mockup's Angled shops view: angle, store size and footing, ground per district, density of buildings and trees, shadows, slab and dark background. List every difference. Allowed differences: rival markers, the frame, the exact place of each piece, and the final art.
 - [ ] Capture placing a store at both sizes and compare it with `angled-placing.jpg`: strength of the fade and land colours. Allowed difference: stores are half see-through.
+- [ ] Capture Inspect land at both sizes: off, on, and with the card of a tile behind a store. Compare them with the four `inspect-land-*.jpg` mockups: place and look of the button, strength of the fade, stores and their outline, and no land colours. Allowed differences: the exact place of each piece, and small ones in the frame.
 - [ ] Capture a store and a rival in the middle of downtown. The whole marker and most of the store are visible. A test save may put the rival there.
 - [ ] Capture the store drawer for a store downtown and one in a residential area.
 - [ ] Load the same save twice. The two screenshots of the city are the same.
@@ -117,5 +133,5 @@ The agent runs these once and puts the results in the PR.
 
 - [ ] `cityMapScene.ts` has no projection maths, camera movement, hover or picking code of its own.
 - [ ] The save format is unchanged: no change to `saveCodec.ts`, and a save made on `main` opens.
-- [ ] No file refers to the 17 deleted pictures, and `bun run assets:check` passes after step 7.
+- [ ] No file refers to the 17 deleted pictures, and `bun run assets:check` passes after step 8.
 - [ ] `bun run check`, `bun run lint`, `bun run test:unit -- --run` and `bun run test:e2e` pass. CI skips draft PRs and doesn't run the E2E tests on PRs, so the agent runs them itself. This needs the game assets (`bun run assets:pull`).
