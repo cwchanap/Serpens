@@ -3,14 +3,22 @@ import { describe, expect, test, vi } from 'vitest';
 import {
 	clampToMap,
 	footprintCenter,
+	footprintDepth,
 	footprintOutline,
 	tileCenter,
 	tileToMap
 } from './mapProjection';
 import type { MapFootprint, MapPoint } from './mapProjection';
 import { createMapSceneMock, createMeasuredPicture } from './mapSceneMock';
-import { MapView, MAP_VIEW_DEPTH, measurePicture, SEE_THROUGH_ALPHA } from './mapView';
-import type { MapPicture, MapViewOptions, MeasuredPicture } from './mapView';
+import {
+	MapView,
+	MAP_VIEW_DEPTH,
+	measurePicture,
+	SCENERY_FADED_ALPHA,
+	SCENERY_PAINTED_SCALE,
+	SEE_THROUGH_ALPHA
+} from './mapView';
+import type { MapPicture, MapSceneryPicture, MapViewOptions, MeasuredPicture } from './mapView';
 
 type Mock = ReturnType<typeof createMapSceneMock>;
 
@@ -27,6 +35,11 @@ const resource = (x: number, y: number): MapPicture => ({
 	castsShadow: false,
 	seeThrough: false
 });
+const scenery = (
+	x: number,
+	y: number,
+	{ textureKey = 'tree', size = 1, castsShadow = false } = {}
+): MapSceneryPicture => ({ textureKey, footprint: box(x, y, size), castsShadow });
 
 // A 96 px picture with a 60 px wide and 80 px tall visible part. Its scale on 2x2 tiles is
 // 128 * 0.98 / 60 = 2.09, so the picture is 125 map pixels wide and 167 tall. The pixel in the
@@ -41,11 +54,24 @@ function setup(
 		width?: number;
 		height?: number;
 		pictures?: Record<string, MeasuredPicture>;
+		textures?: Record<string, { width: number; height: number }>;
 		map?: { width: number; height: number };
 	} = {}
 ) {
-	const { width, height, pictures = { plant: PLANT }, map = MAP, ...options } = overrides;
-	const mock = createMapSceneMock({ width, height, hasTexture: (key) => key in pictures });
+	const {
+		width,
+		height,
+		pictures = { plant: PLANT },
+		textures = {},
+		map = MAP,
+		...options
+	} = overrides;
+	const mock = createMapSceneMock({
+		width,
+		height,
+		hasTexture: (key) => key in pictures || key in textures,
+		textureSizes: textures
+	});
 	const onTap = vi.fn();
 	const onCancel = vi.fn();
 	const measurePicture = vi.fn(
@@ -66,9 +92,11 @@ function setup(
 	const outlines = mock.objects.find(
 		(object) => object.last('setDepth')?.[0] === MAP_VIEW_DEPTH.outlines
 	)!;
-	const shadows = mock.objects.find(
+	const shadowLayers = mock.objects.filter(
 		(object) => object.last('setDepth')?.[0] === MAP_VIEW_DEPTH.shadows
-	)!.children[0]!;
+	);
+	const shadows = shadowLayers[0]!.children[0]!;
+	const sceneryShadows = shadowLayers[1]!.children[0]!;
 	const tapMap = (point: MapPoint) => mock.tap(mock.toScreen(point));
 	return {
 		mock,
@@ -79,6 +107,7 @@ function setup(
 		isCanvasExposed,
 		outlines,
 		shadows,
+		sceneryShadows,
 		tapMap
 	};
 }
@@ -194,6 +223,137 @@ describe('standing pictures', () => {
 
 	test('an image without a size has nothing to measure', () => {
 		expect(measurePicture({ width: 0, height: 0 } as HTMLImageElement)).toBeNull();
+	});
+});
+
+describe('scenery', () => {
+	const TEXTURES = {
+		tree: { width: 128, height: 147 },
+		tower: { width: 256, height: 258 }
+	};
+
+	test('keeps its painted size, stands in the same depth order and is never measured', () => {
+		const { mock, view, measurePicture, sceneryShadows } = setup({ textures: TEXTURES });
+		expect(measurePicture).toHaveBeenCalledTimes(1);
+		view.setScenery([
+			scenery(4, 4, { textureKey: 'tower', size: 2, castsShadow: true }),
+			scenery(10, 10, { textureKey: 'tree' })
+		]);
+		expect(measurePicture).toHaveBeenCalledTimes(1);
+		expect(view.hasPicture('tree')).toBe(false);
+		expect(mock.frames.get('tree')?.visible).toBeUndefined();
+
+		const tower = mock.live('image').find((image) => image.textureKey === 'tower')!;
+		const tree = mock.live('image').find((image) => image.textureKey === 'tree')!;
+		expect(tower).toMatchObject(tileToMap(6, 6));
+		expect(tower.last('setOrigin')).toEqual([0.5, 1]);
+		expect(tower.last('setDisplaySize')).toEqual([
+			256 * SCENERY_PAINTED_SCALE,
+			258 * SCENERY_PAINTED_SCALE
+		]);
+		expect(tree).toMatchObject(tileToMap(11, 11));
+		expect(tree.last('setOrigin')).toEqual([0.5, 1]);
+		// The narrow tree stays 147 * 0.5 map pixels tall instead of stretching to its footprint.
+		expect(tree.last('setDisplaySize')).toEqual([
+			128 * SCENERY_PAINTED_SCALE,
+			147 * SCENERY_PAINTED_SCALE
+		]);
+		expect(tree.frame).toBeUndefined();
+		expect(sceneryShadows.drawn('fillRect').length).toBeGreaterThan(0);
+
+		const treeDepth = tree.last('setDepth')![0] as number;
+		expect(treeDepth).toBeCloseTo(MAP_VIEW_DEPTH.pictures + footprintDepth(box(10, 10, 1)) / 1000);
+		view.setPictures([building(10, 12)]);
+		const store = mock.live('image').find((image) => image.textureKey === 'plant')!;
+		const storeDepth = store.last('setDepth')![0] as number;
+		expect(treeDepth).toBeLessThan(storeDepth);
+		expect(storeDepth).toBeLessThan(MAP_VIEW_DEPTH.outlines);
+	});
+
+	test('clicks go through scenery to the store behind it or to the ground', () => {
+		const { mock, view, onTap } = setup({ textures: { tree: { width: 128, height: 123 } } });
+		view.setPictures([building(20, 20)]);
+		view.setScenery([scenery(21, 21), scenery(5, 5)]);
+		// The store and the tree in front of it share a front corner.
+		mock.tap(mock.toScreen(onPlant(20, 20, { x: 50, y: 70 })));
+		expect(onTap).toHaveBeenLastCalledWith(20, 20);
+
+		// The tree's canopy covers the tile behind its own footprint.
+		mock.tap(mock.toScreen(tileCenter(4, 4)));
+		expect(onTap).toHaveBeenLastCalledWith(4, 4);
+	});
+
+	test('new store pictures leave the scenery and its shadows alone', () => {
+		const { mock, view, shadows, sceneryShadows } = setup({ textures: TEXTURES });
+		view.setScenery([
+			scenery(4, 4, { textureKey: 'tower', size: 2, castsShadow: true }),
+			scenery(10, 10)
+		]);
+		const sceneryImages = mock
+			.live('image')
+			.filter((image) => image.textureKey === 'tree' || image.textureKey === 'tower');
+		const shadowFills = sceneryShadows.drawn('fillRect');
+		expect(shadowFills.length).toBeGreaterThan(0);
+		expect(shadows.drawn('fillRect')).toEqual([]);
+
+		view.setPictures([building(20, 20)]);
+		const after = mock
+			.live('image')
+			.filter((image) => image.textureKey === 'tree' || image.textureKey === 'tower');
+		expect(after).toHaveLength(sceneryImages.length);
+		for (const [index, image] of after.entries()) expect(image).toBe(sceneryImages[index]);
+		expect(sceneryShadows.drawn('fillRect')).toEqual(shadowFills);
+		expect(shadows.drawn('fillRect').length).toBeGreaterThan(0);
+
+		view.setPictures([]);
+		const afterClear = mock
+			.live('image')
+			.filter((image) => image.textureKey === 'tree' || image.textureKey === 'tower');
+		expect(afterClear).toHaveLength(sceneryImages.length);
+		expect(sceneryShadows.drawn('fillRect')).toEqual(shadowFills);
+	});
+
+	test('fading changes only alpha and hides the scenery shadows without rebuilding', () => {
+		const { mock, view, shadows, sceneryShadows } = setup({ textures: TEXTURES });
+		view.setPictures([building(30, 30)]);
+		view.setScenery([
+			scenery(4, 4, { textureKey: 'tower', size: 2, castsShadow: true }),
+			scenery(10, 10)
+		]);
+		const images = mock
+			.live('image')
+			.filter((image) => image.textureKey === 'tree' || image.textureKey === 'tower');
+		const objectCount = mock.objects.length;
+		const shadowFills = sceneryShadows.drawn('fillRect');
+		const storeShadowFills = shadows.drawn('fillRect');
+
+		view.setSceneryFaded(true);
+		expect(mock.objects.length).toBe(objectCount);
+		for (const image of images) {
+			expect(image.destroyed).toBe(false);
+			expect(image.last('setAlpha')).toEqual([SCENERY_FADED_ALPHA]);
+		}
+		expect(sceneryShadows.last('setVisible')).toEqual([false]);
+		expect(sceneryShadows.drawn('fillRect')).toEqual(shadowFills);
+		expect(shadows.drawn('fillRect')).toEqual(storeShadowFills);
+
+		view.setSceneryFaded(false);
+		expect(mock.objects.length).toBe(objectCount);
+		for (const image of images) expect(image.last('setAlpha')).toEqual([1]);
+		expect(sceneryShadows.last('setVisible')).toEqual([true]);
+		expect(sceneryShadows.drawn('fillRect')).toEqual(shadowFills);
+	});
+
+	test('scenery set while faded is drawn faded, and unfading reveals it', () => {
+		const { mock, view, sceneryShadows } = setup({ textures: TEXTURES });
+		view.setSceneryFaded(true);
+		view.setScenery([scenery(10, 10)]);
+		const tree = mock.live('image').find((image) => image.textureKey === 'tree')!;
+		expect(tree.last('setAlpha')).toEqual([SCENERY_FADED_ALPHA]);
+		expect(sceneryShadows.last('setVisible')).toEqual([false]);
+		view.setSceneryFaded(false);
+		expect(tree.last('setAlpha')).toEqual([1]);
+		expect(sceneryShadows.last('setVisible')).toEqual([true]);
 	});
 });
 
@@ -445,6 +605,21 @@ describe('pointer and keys', () => {
 		mock.input.emit('wheel', null, [], 0, -5000);
 		expect(mock.camera.zoom).toBe(2.2);
 		expect(mock.center()).toEqual(before);
+	});
+
+	test('without an onCancel callback, Escape is not heard and right-click does nothing', () => {
+		const withCancel = setup();
+		expect(withCancel.mock.keyboard.count()).toBe(1);
+
+		const { mock, view, onTap } = setup({ onCancel: undefined });
+		expect(mock.keyboard.count()).toBe(0);
+		expect(() => mock.keyboard.emit('keydown-ESC', new Event('keydown'))).not.toThrow();
+		expect(() =>
+			mock.tap({ x: 500, y: 300 }, { button: 2, leftButtonDown: () => false })
+		).not.toThrow();
+		expect(onTap).not.toHaveBeenCalled();
+		view.destroy();
+		expect(mock.keyboard.count()).toBe(0);
 	});
 
 	test('destroy lets go of every listener', () => {

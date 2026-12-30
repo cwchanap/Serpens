@@ -29,6 +29,13 @@ export const MAP_VIEW_DEPTH = {
 } as const;
 
 export const SEE_THROUGH_ALPHA = 0.5;
+/**
+ * City scenery art is double-resolution: the whole file width is the width of its footprint,
+ * so one texture pixel is half a map pixel. Scenery keeps this painted scale.
+ */
+export const SCENERY_PAINTED_SCALE = 0.5;
+/** City scenery fades to this alpha while a store is placed or Inspect land is on. */
+export const SCENERY_FADED_ALPHA = 0.13;
 
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 2.2;
@@ -76,13 +83,20 @@ export interface MapPicture {
 	seeThrough: boolean;
 }
 
+/** A city scenery picture. It is never measured or picked, and only its fade is set from outside. */
+export interface MapSceneryPicture {
+	textureKey: string;
+	footprint: MapFootprint;
+	castsShadow: boolean;
+}
+
 export interface MapViewOptions {
 	/** Textures of all standing pictures, measured once when the view is created. */
 	pictureKeys: readonly string[];
 	/** A tap on a tile, or on a solid picture, which reports the first tile of its footprint. */
 	onTap: (tileX: number, tileY: number) => void;
-	/** Right-click or Escape. */
-	onCancel: () => void;
+	/** Optional right-click or Escape action. Without it, Escape is not heard and right-click does nothing. */
+	onCancel?: () => void;
 	/** What to outline when the pointer is over a tile. */
 	getHoverFootprint: (tileX: number, tileY: number) => MapFootprint;
 	/** What the first view of a map centres on. Null means the middle of the map. */
@@ -149,12 +163,15 @@ export class MapView {
 	private readonly layers: Phaser.GameObjects.Container[] = [];
 	private readonly slab: Phaser.GameObjects.Graphics;
 	private readonly shadows: Phaser.GameObjects.Graphics;
+	private readonly sceneryShadows: Phaser.GameObjects.Graphics;
 	private readonly outlines: Phaser.GameObjects.Graphics;
 	private readonly panKeys: PanKeys | null;
 	private readonly isCanvasExposed: NonNullable<MapViewOptions['isCanvasExposed']>;
 
 	private mapSize = { width: 0, height: 0 };
 	private standing: { picture: MapPicture; image: Phaser.GameObjects.Image | null }[] = [];
+	private scenery: { picture: MapSceneryPicture; image: Phaser.GameObjects.Image }[] = [];
+	private sceneryFaded = false;
 	private hoverPointer: MapPoint | null = null;
 	private hoverTile: MapPoint | null = null;
 	private selection: MapFootprint | null = null;
@@ -177,6 +194,7 @@ export class MapView {
 		this.measurePictures(options.pictureKeys, options.measurePicture ?? measurePicture);
 		this.slab = scene.add.graphics().setDepth(MAP_VIEW_DEPTH.slab);
 		this.shadows = this.addTileGraphics(MAP_VIEW_DEPTH.shadows);
+		this.sceneryShadows = this.addTileGraphics(MAP_VIEW_DEPTH.shadows);
 		this.outlines = scene.add.graphics().setDepth(MAP_VIEW_DEPTH.outlines);
 		this.panKeys =
 			(scene.input.keyboard?.addKeys?.('W,A,S,D', false) as PanKeys | undefined) ?? null;
@@ -188,7 +206,7 @@ export class MapView {
 		scene.input.on('pointerupoutside', this.endDrag, this);
 		scene.input.on('gameout', this.clearHover, this);
 		scene.input.on('wheel', this.handleWheel, this);
-		scene.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
+		if (options.onCancel) scene.input.keyboard?.on('keydown-ESC', this.handleEscape, this);
 		scene.scale.on('resize', this.handleResize, this);
 
 		const canvas = this.canvas;
@@ -203,9 +221,10 @@ export class MapView {
 		input.off('pointerupoutside', this.endDrag, this);
 		input.off('gameout', this.clearHover, this);
 		input.off('wheel', this.handleWheel, this);
-		input.keyboard?.off('keydown-ESC', this.handleEscape, this);
+		if (this.options.onCancel) input.keyboard?.off('keydown-ESC', this.handleEscape, this);
 		scale.off('resize', this.handleResize, this);
 		this.clearPictures();
+		this.clearScenery();
 		for (const layer of this.layers) layer.destroy();
 		this.slab.destroy();
 		this.outlines.destroy();
@@ -320,8 +339,37 @@ export class MapView {
 		// A shadow would dim the ground behind a see-through picture.
 		this.shadows.clear();
 		for (const { picture, image } of this.standing) {
-			if (image && picture.castsShadow && !picture.seeThrough) this.drawShadow(picture.footprint);
+			if (image && picture.castsShadow && !picture.seeThrough) {
+				this.drawShadow(this.shadows, picture.footprint);
+			}
 		}
+	}
+
+	/** Replaces the scenery. Scenery stays put across setPictures and has its own shadows. */
+	setScenery(pictures: readonly MapSceneryPicture[]): void {
+		this.clearScenery();
+		const scenery: { picture: MapSceneryPicture; image: Phaser.GameObjects.Image }[] = [];
+		for (const picture of pictures) {
+			const image = this.addSceneryImage(picture);
+			if (image) scenery.push({ picture, image });
+		}
+		this.scenery = scenery.sort(
+			(a, b) => footprintDepth(b.picture.footprint) - footprintDepth(a.picture.footprint)
+		);
+		this.sceneryShadows.clear();
+		for (const { picture } of this.scenery) {
+			if (picture.castsShadow) this.drawShadow(this.sceneryShadows, picture.footprint);
+		}
+		this.sceneryShadows.setVisible(!this.sceneryFaded);
+	}
+
+	/** Fades the scenery without rebuilding it, and hides its shadows while faded. */
+	setSceneryFaded(faded: boolean): void {
+		if (this.sceneryFaded === faded) return;
+		this.sceneryFaded = faded;
+		const alpha = faded ? SCENERY_FADED_ALPHA : 1;
+		for (const { image } of this.scenery) image.setAlpha(alpha);
+		this.sceneryShadows.setVisible(!faded);
 	}
 
 	hasPicture(textureKey: string): boolean {
@@ -373,17 +421,36 @@ export class MapView {
 		this.standing = [];
 	}
 
+	private addSceneryImage({
+		textureKey,
+		footprint
+	}: MapSceneryPicture): Phaser.GameObjects.Image | null {
+		if (!this.scene.textures.exists(textureKey)) return null;
+		const texture = this.scene.textures.get(textureKey);
+		const { width, height } = texture.getSourceImage();
+		const { x, y } = footprintFrontCorner(footprint);
+		return this.scene.add
+			.image(x, y, textureKey)
+			.setOrigin(0.5, 1)
+			.setDisplaySize(width * SCENERY_PAINTED_SCALE, height * SCENERY_PAINTED_SCALE)
+			.setAlpha(this.sceneryFaded ? SCENERY_FADED_ALPHA : 1)
+			.setDepth(MAP_VIEW_DEPTH.pictures + footprintDepth(footprint) / 1000);
+	}
+
+	private clearScenery(): void {
+		for (const { image } of this.scenery) image.destroy();
+		this.scenery = [];
+	}
+
 	/** Soft edge from a few stacked squares, moved to the right of the building. */
-	private drawShadow({ x, y, width, height }: MapFootprint): void {
-		this.shadows.fillStyle(SHADOW_COLOR, 0.14);
+	private drawShadow(
+		graphics: Phaser.GameObjects.Graphics,
+		{ x, y, width, height }: MapFootprint
+	): void {
+		graphics.fillStyle(SHADOW_COLOR, 0.14);
 		for (let layer = 0; layer < SHADOW_LAYERS; layer += 1) {
 			const inset = 0.05 + layer * 0.07;
-			this.shadows.fillRect(
-				x + inset + 0.34,
-				y + inset - 0.14,
-				width - inset * 2,
-				height - inset * 2
-			);
+			graphics.fillRect(x + inset + 0.34, y + inset - 0.14, width - inset * 2, height - inset * 2);
 		}
 	}
 
@@ -468,7 +535,7 @@ export class MapView {
 	private handlePointerDown(pointer: Phaser.Input.Pointer): void {
 		if (pointer.event.target !== this.canvas) return;
 		if (pointer.button === 2) {
-			this.options.onCancel();
+			this.options.onCancel?.();
 		} else if (pointer.leftButtonDown()) {
 			const start = { x: pointer.x, y: pointer.y };
 			this.drag = { start, last: start, moved: false };
@@ -532,7 +599,7 @@ export class MapView {
 		// event, so a second press within a slow frame delivers the first one again.
 		if (this.handledEscapes.has(event)) return;
 		this.handledEscapes.add(event);
-		if (this.keyboardEnabled) this.options.onCancel();
+		if (this.keyboardEnabled) this.options.onCancel?.();
 	}
 
 	private panWithKeys(deltaMs: number): void {

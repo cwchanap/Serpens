@@ -19,15 +19,19 @@ import type {
 	IndustryMapTileRender
 } from '../game/industryMapRender';
 import type { MapActivityBatch } from '../game/mapActivityFeedback';
-import type { MaterialId } from '../game/types';
 import {
 	INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT,
 	INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH
 } from '../game/industryFootprint';
 import type { FrameMargin } from './mapCameraFrame';
-import { tileToMap } from './mapProjection';
 import type { MapFootprint } from './mapProjection';
-import { MapView, MAP_VIEW_DEPTH, strokeFootprint } from './mapView';
+import {
+	MapActivityRings,
+	MapPlacement,
+	PLACEMENT_PREVIEW_VALID_COLOR,
+	findFootprintAt
+} from './mapOverlay';
+import { MapView, MAP_VIEW_DEPTH } from './mapView';
 import type { MapPicture, MapViewOptions } from './mapView';
 
 export type IndustryMapEvent =
@@ -101,21 +105,6 @@ const TRACK_DEPTH = MAP_VIEW_DEPTH.outlines - 2;
 const FOOTPRINT_DEPTH = MAP_VIEW_DEPTH.outlines - 1;
 const MARKER_DEPTH = MAP_VIEW_DEPTH.outlines + 1;
 
-const PLACEMENT_PREVIEW_VALID_COLOR = 0x6b7e3a;
-const PLACEMENT_PREVIEW_INVALID_COLOR = 0x8e2a1f;
-const PLACEMENT_PREVIEW_ALPHA = 0.45;
-// Resource-anchored buildings (Water Pump, farms, …) have only a handful of
-// valid anchors, so they get a brighter fill/outline over a fainter invalid
-// wash instead of the standard olive-on-red preview.
-const PLACEMENT_PREVIEW_RESOURCE_COLOR = 0xf2c14e;
-const PLACEMENT_PREVIEW_RESOURCE_ALPHA = 0.55;
-const PLACEMENT_PREVIEW_RESOURCE_INVALID_ALPHA = 0.2;
-const OCCUPIED_COLOR = 0x0f766e;
-/** Wall-clock lifetime of a one-shot production pulse, measured on the frame loop clock. */
-const ACTIVITY_PULSE_DURATION_MS = 600;
-const ACTIVITY_RING_COLOR = 0xf5c542;
-const ACTIVITY_MATERIAL_SIZE = 20;
-
 const STATUS_COLORS: Record<IndustryMapBuildingRender['status'], number> = {
 	idle: 0xb8a271,
 	produced: 0x4b5a2b,
@@ -135,16 +124,6 @@ function preloadIndustryAsset(scene: Phaser.Scene, path: string): void {
 	if (!scene.textures.exists(key)) {
 		scene.load.image(key, asset(path));
 	}
-}
-
-interface ActivityPulse {
-	/**
-	 * Frame clock bounding the pulse's wall-time life: the last tick before
-	 * acceptance, or the first draw pass when no frame has run yet.
-	 */
-	startTime?: number;
-	materialId?: MaterialId;
-	image?: Phaser.GameObjects.Image;
 }
 
 /** Everything create() makes. Missing until Phaser has started the scene. */
@@ -169,21 +148,28 @@ export class IndustryMapScene extends Phaser.Scene {
 	private eventHandler: IndustryMapEventHandler | null = null;
 	private objects: SceneObjects | null = null;
 	private terrainKey: string | null = null;
+	private readonly placement: MapPlacement<IndustryMapTileRender>;
+	private readonly activity: MapActivityRings;
 	private tileGrid = new Map<string, IndustryMapTileRender>();
 	private tileById = new Map<string, IndustryMapTileRender>();
-	/** The valid anchor that a click on a tile uses, by tile id. */
-	private placementAnchors = new Map<string, IndustryMapTileRender>();
 	private keyboardEnabled = true;
 	private showTracks = false;
 	private frameMargin: FrameMargin | null = null;
-	private activityPulses = new Map<string, ActivityPulse>();
 	private lastFrameTime: number | null = null;
-	private reducedMotion = false;
 
 	constructor(
 		private readonly viewOptions: Pick<MapViewOptions, 'measurePicture' | 'isCanvasExposed'> = {}
 	) {
 		super({ key: 'IndustryMapScene' });
+		this.placement = new MapPlacement({
+			size: {
+				width: INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH,
+				height: INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT
+			},
+			tileById: (id) => this.tileById.get(id),
+			tileAt: (x, y) => this.getTile(x, y)
+		});
+		this.activity = new MapActivityRings({ scene: this, pictureDepth: MARKER_DEPTH });
 	}
 
 	preload(): void {
@@ -272,7 +258,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	}
 
 	setReducedMotion(reduced: boolean): void {
-		this.reducedMotion = reduced;
+		this.activity.setReducedMotion(reduced);
 	}
 
 	/**
@@ -294,14 +280,13 @@ export class IndustryMapScene extends Phaser.Scene {
 	 */
 	showMapActivity(batch: MapActivityBatch): void {
 		for (const activity of batch.activities) {
-			if (!this.activityPulses.has(activity.entityId)) {
-				this.activityPulses.set(
-					activity.entityId,
+			this.activity.start(activity.entityId, {
+				startTime: this.lastFrameTime ?? undefined,
+				pictureKey:
 					activity.kind === 'production'
-						? { materialId: activity.materialId, startTime: this.lastFrameTime ?? undefined }
-						: { startTime: this.lastFrameTime ?? undefined }
-				);
-			}
+						? industryTextureKey(getIndustryMaterialArt(activity.materialId))
+						: undefined
+			});
 		}
 
 		this.publish({
@@ -326,7 +311,7 @@ export class IndustryMapScene extends Phaser.Scene {
 		const isNewMap = terrainKey !== this.terrainKey;
 		if (isNewMap) {
 			this.terrainKey = terrainKey;
-			this.clearActivityPulses();
+			this.activity.clear();
 			this.drawGround(this.snapshot);
 		}
 
@@ -417,10 +402,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	private drawPreviews(snapshot: IndustryMapSnapshot): void {
 		const { view, preview, railPreview, footprints } = this.objects!;
 		const placement = snapshot.placementPreview;
-		preview.clear();
 		railPreview.clear();
-		footprints.clear();
-		this.placementAnchors.clear();
 
 		for (const cell of snapshot.railPreview?.cells ?? []) {
 			railPreview.fillStyle(
@@ -440,123 +422,48 @@ export class IndustryMapScene extends Phaser.Scene {
 			placementInvalidTileCount: String(placement?.invalidTileIds.length ?? 0)
 		});
 
+		const validAnchors = this.placement.draw(
+			placement ? { ...placement, emphasized: Boolean(placement.requiredResource) } : null,
+			{ tiles: preview, outlines: footprints },
+			snapshot.buildings.map(getBuildingFootprint)
+		);
+
 		if (!placement) {
 			view.revealOnce(null, []);
 			return;
 		}
 
-		const validAnchors = this.getTiles(placement.validTileIds);
-		this.resolvePlacementAnchors(validAnchors);
-		this.drawPlacementTiles(placement, validAnchors);
-
 		if (placement.requiredResource) {
-			footprints.lineStyle(3, PLACEMENT_PREVIEW_RESOURCE_COLOR, 0.95);
-			for (const anchor of validAnchors) {
-				strokeFootprint(footprints, getPlacementFootprint(anchor), 0.06);
-			}
 			view.revealOnce(
 				`${snapshot.cityId}|${placement.requiredResource}`,
-				validAnchors.map(getPlacementFootprint)
+				validAnchors.map((anchor) => this.placement.getSiteFootprint(anchor))
 			);
 		} else {
 			view.revealOnce(null, []);
 		}
-
-		footprints.lineStyle(3, OCCUPIED_COLOR, 0.95);
-		for (const building of snapshot.buildings) {
-			strokeFootprint(footprints, getBuildingFootprint(building), 0.09);
-		}
-	}
-
-	/** One square per tile, so that see-through colours never stack. Valid wins, as in a click. */
-	private drawPlacementTiles(
-		placement: NonNullable<IndustryMapSnapshot['placementPreview']>,
-		validAnchors: readonly IndustryMapTileRender[]
-	): void {
-		const { preview } = this.objects!;
-		const invalid = new Set<IndustryMapTileRender>();
-		for (const anchor of this.getTiles(placement.invalidTileIds)) {
-			for (const tile of this.getPlacementTiles(anchor)) invalid.add(tile);
-		}
-		const valid = new Set(validAnchors.flatMap((anchor) => this.getPlacementTiles(anchor)));
-
-		const fill = (tiles: Iterable<IndustryMapTileRender>, color: number, alpha: number) => {
-			preview.fillStyle(color, alpha);
-			for (const { x, y } of tiles) preview.fillRect(x + 0.03, y + 0.03, 0.94, 0.94);
-		};
-		const isResource = Boolean(placement.requiredResource);
-		fill(
-			[...invalid].filter((tile) => !valid.has(tile)),
-			PLACEMENT_PREVIEW_INVALID_COLOR,
-			isResource ? PLACEMENT_PREVIEW_RESOURCE_INVALID_ALPHA : PLACEMENT_PREVIEW_ALPHA
-		);
-		fill(
-			valid,
-			isResource ? PLACEMENT_PREVIEW_RESOURCE_COLOR : PLACEMENT_PREVIEW_VALID_COLOR,
-			isResource ? PLACEMENT_PREVIEW_RESOURCE_ALPHA : PLACEMENT_PREVIEW_ALPHA
-		);
-	}
-
-	/**
-	 * Works out for every tile what resolveIndustryPlacementAnchorTileId answers for a click on
-	 * it: a valid anchor keeps itself, another tile gets the first valid anchor that covers it.
-	 */
-	private resolvePlacementAnchors(validAnchors: readonly IndustryMapTileRender[]): void {
-		for (const anchor of validAnchors) this.placementAnchors.set(anchor.id, anchor);
-		for (const anchor of validAnchors) {
-			for (const { id } of this.getPlacementTiles(anchor)) {
-				if (!this.placementAnchors.has(id)) this.placementAnchors.set(id, anchor);
-			}
-		}
-	}
-
-	private getTiles(tileIds: readonly string[]): IndustryMapTileRender[] {
-		return tileIds.flatMap((tileId) => this.tileById.get(tileId) ?? []);
-	}
-
-	private getPlacementTiles(anchor: IndustryMapTileRender): IndustryMapTileRender[] {
-		const tiles: IndustryMapTileRender[] = [];
-		for (let dy = 0; dy < INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT; dy += 1) {
-			for (let dx = 0; dx < INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH; dx += 1) {
-				const tile = this.getTile(anchor.x + dx, anchor.y + dy);
-				if (tile) tiles.push(tile);
-			}
-		}
-		return tiles;
 	}
 
 	// ---- Hover and selection ---------------------------------------------------
 
 	private getHoverFootprint(x: number, y: number): MapFootprint {
 		return this.snapshot?.placementPreview
-			? this.getClickFootprint(x, y)
-			: (this.getBuildingFootprintAt(x, y) ?? this.getClickFootprint(x, y));
+			? this.placement.getClickFootprint(x, y)
+			: (this.getBuildingFootprintAt(x, y) ?? this.placement.getClickFootprint(x, y));
 	}
 
 	private getSelectedFootprint(snapshot: IndustryMapSnapshot): MapFootprint | null {
 		const tile = snapshot.selectedTileId ? this.tileById.get(snapshot.selectedTileId) : undefined;
 		if (!tile) return null;
-		return this.getBuildingFootprintAt(tile.x, tile.y) ?? this.getClickFootprint(tile.x, tile.y);
-	}
-
-	/** What a click on free ground would use: the building site while placing, or the tile. */
-	private getClickFootprint(x: number, y: number): MapFootprint {
-		const tile = this.getTile(x, y);
-		return tile && this.snapshot?.placementPreview
-			? getPlacementFootprint(this.placementAnchors.get(tile.id) ?? tile)
-			: { x, y, width: 1, height: 1 };
+		return (
+			this.getBuildingFootprintAt(tile.x, tile.y) ??
+			this.placement.getClickFootprint(tile.x, tile.y)
+		);
 	}
 
 	private getBuildingFootprintAt(x: number, y: number): MapFootprint | undefined {
-		return this.snapshot?.buildings
-			.map(getBuildingFootprint)
-			.find(
-				(footprint) =>
-					x >= footprint.x &&
-					x < footprint.x + footprint.width &&
-					y >= footprint.y &&
-					y < footprint.y + footprint.height
-			);
+		return this.snapshot
+			? findFootprintAt(this.snapshot.buildings.map(getBuildingFootprint), x, y)
+			: undefined;
 	}
 
 	// ---- Status markers and activity -------------------------------------------
@@ -571,7 +478,14 @@ export class IndustryMapScene extends Phaser.Scene {
 		markers.clear();
 
 		if (time !== null) {
-			this.drawActivityPulses(markers, this.snapshot.buildings, time);
+			this.activity.draw(
+				markers,
+				this.snapshot.buildings.map((building) => ({
+					id: building.id,
+					footprint: getBuildingFootprint(building)
+				})),
+				time
+			);
 		}
 
 		const positions = this.snapshot.buildings.map((building) => {
@@ -613,70 +527,6 @@ export class IndustryMapScene extends Phaser.Scene {
 		}
 	}
 
-	/**
-	 * Draws one ring per pulse whose building is in the current snapshot, with the produced
-	 * material's icon on the footprint's right corner. Life runs from acceptance, so a
-	 * pulse that waited (absent building, pause) still expires on wall time. Once a pulse
-	 * has rendered its icon, losing its building from the snapshot — a same-city
-	 * demolition — drops the icon and the pulse instead of letting it linger on the
-	 * vacant footprint until expiry; a pulse still waiting for its target keeps waiting.
-	 */
-	private drawActivityPulses(
-		graphics: Phaser.GameObjects.Graphics,
-		buildings: readonly IndustryMapBuildingRender[],
-		time: number
-	): void {
-		for (const [buildingId, pulse] of this.activityPulses) {
-			pulse.startTime ??= time;
-			const elapsed = time - pulse.startTime;
-
-			if (elapsed >= ACTIVITY_PULSE_DURATION_MS) {
-				pulse.image?.destroy();
-				this.activityPulses.delete(buildingId);
-				continue;
-			}
-
-			const building = buildings.find((candidate) => candidate.id === buildingId);
-
-			if (!building) {
-				if (pulse.image) {
-					pulse.image.destroy();
-					this.activityPulses.delete(buildingId);
-				}
-				continue;
-			}
-
-			// The ring starts just outside the footprint and spreads while it fades.
-			// Reduced motion holds the first-frame ring and icon still for the whole lifetime.
-			const progress = this.reducedMotion ? 0 : elapsed / ACTIVITY_PULSE_DURATION_MS;
-			const footprint = getBuildingFootprint(building);
-			graphics.lineStyle(3, ACTIVITY_RING_COLOR, 0.9 * (1 - progress));
-			strokeFootprint(graphics, footprint, -(0.1 + 0.16 * progress));
-
-			if (pulse.materialId) {
-				const textureKey = industryTextureKey(getIndustryMaterialArt(pulse.materialId));
-
-				if (!pulse.image && this.textures.exists(textureKey)) {
-					const corner = tileToMap(footprint.x + footprint.width, footprint.y);
-					pulse.image = this.add
-						.image(corner.x, corner.y, textureKey)
-						.setDisplaySize(ACTIVITY_MATERIAL_SIZE, ACTIVITY_MATERIAL_SIZE)
-						.setDepth(MARKER_DEPTH);
-				}
-
-				pulse.image?.setAlpha(1 - progress);
-			}
-		}
-	}
-
-	private clearActivityPulses(): void {
-		for (const pulse of this.activityPulses.values()) {
-			pulse.image?.destroy();
-		}
-
-		this.activityPulses.clear();
-	}
-
 	// ---- Canvas attributes, read by the E2E tests --------------------------------
 
 	private publishCounts(snapshot: IndustryMapSnapshot): void {
@@ -709,7 +559,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	}
 
 	private destroySceneObjects(): void {
-		this.clearActivityPulses();
+		this.activity.clear();
 		const canvas = this.game?.canvas;
 		if (canvas) {
 			delete canvas.dataset.mapActivitySequence;
@@ -744,13 +594,4 @@ function getBuildingTextureKey(building: IndustryMapBuildingRender): string {
 
 function getBuildingFootprint({ x, y, width, height }: IndustryMapBuildingRender): MapFootprint {
 	return { x, y, width, height };
-}
-
-function getPlacementFootprint({ x, y }: IndustryMapTileRender): MapFootprint {
-	return {
-		x,
-		y,
-		width: INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH,
-		height: INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT
-	};
 }
