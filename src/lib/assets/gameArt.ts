@@ -1,3 +1,4 @@
+import type { CitySceneryKind } from '$lib/game/cityScenery';
 import { INDUSTRIAL_BUILDING_TYPES } from '$lib/game/industry';
 import type { ProductChainNode } from '$lib/game/productChainGraph';
 import type {
@@ -384,6 +385,31 @@ export const NEIGHBORHOOD_TERRAIN_ART: Readonly<
 	mall: MALL_TERRAIN_ART_VARIANTS
 });
 
+const GRASS_GROUND_ART: readonly string[] = Object.freeze(
+	GREEN_TERRAIN_ART_VARIANTS.map((art) => art.path)
+);
+
+export const DISTRICT_GROUND_ART: Readonly<Record<NeighborhoodId, readonly string[]>> =
+	Object.freeze({
+		downtown: Object.freeze(['/assets/game/terrain/downtown-paving.png']),
+		mall: Object.freeze(['/assets/game/terrain/mall-paving.png']),
+		campus: GRASS_GROUND_ART,
+		residential: GRASS_GROUND_ART,
+		suburb: GRASS_GROUND_ART,
+		parkEdge: GRASS_GROUND_ART,
+		transit: Object.freeze([TERRAIN_ART.transit.path]),
+		industrial: Object.freeze([TERRAIN_ART.industrial.path])
+	});
+
+export const DISTRICT_GROUND_ART_LIST: readonly string[] = Object.freeze([
+	...new Set(Object.values(DISTRICT_GROUND_ART).flat())
+]);
+
+export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
+	...DISTRICT_GROUND_ART.downtown,
+	...DISTRICT_GROUND_ART.mall
+]);
+
 export const TERRAIN_ART_LIST: readonly TerrainArt[] = Object.freeze([
 	...Object.values(TERRAIN_ART),
 	...RESIDENTIAL_TERRAIN_ART_VARIANTS.slice(1),
@@ -535,32 +561,45 @@ export const GOAL_BADGE_ART_LIST: readonly string[] = Object.freeze([
 	'/assets/game/ui/badges/market-leader.png'
 ]);
 
-export const CITY_SCENERY_ART_LIST: readonly string[] = Object.freeze([
-	'/assets/game/city/downtown-small-1.png',
-	'/assets/game/city/downtown-small-2.png',
-	'/assets/game/city/downtown-small-3.png',
-	'/assets/game/city/downtown-large-1.png',
-	'/assets/game/city/downtown-large-2.png',
-	'/assets/game/city/mall-small-1.png',
-	'/assets/game/city/mall-small-2.png',
-	'/assets/game/city/mall-large-1.png',
-	'/assets/game/city/campus-small-1.png',
-	'/assets/game/city/campus-small-2.png',
-	'/assets/game/city/campus-large-1.png',
-	'/assets/game/city/home-1.png',
-	'/assets/game/city/home-2.png',
-	'/assets/game/city/home-3.png',
-	'/assets/game/city/home-4.png',
-	'/assets/game/city/home-5.png',
-	'/assets/game/city/tree-1.png',
-	'/assets/game/city/tree-2.png',
-	'/assets/game/city/tree-3.png'
-]);
+export const CITY_SCENERY_ART: Readonly<Record<CitySceneryKind, readonly string[]>> = Object.freeze(
+	{
+		'downtown-large': Object.freeze([
+			'/assets/game/city/downtown-large-1.png',
+			'/assets/game/city/downtown-large-2.png'
+		]),
+		'downtown-small': Object.freeze([
+			'/assets/game/city/downtown-small-1.png',
+			'/assets/game/city/downtown-small-2.png',
+			'/assets/game/city/downtown-small-3.png'
+		]),
+		'mall-large': Object.freeze(['/assets/game/city/mall-large-1.png']),
+		'mall-small': Object.freeze([
+			'/assets/game/city/mall-small-1.png',
+			'/assets/game/city/mall-small-2.png'
+		]),
+		'campus-large': Object.freeze(['/assets/game/city/campus-large-1.png']),
+		'campus-small': Object.freeze([
+			'/assets/game/city/campus-small-1.png',
+			'/assets/game/city/campus-small-2.png'
+		]),
+		home: Object.freeze([
+			'/assets/game/city/home-1.png',
+			'/assets/game/city/home-2.png',
+			'/assets/game/city/home-3.png',
+			'/assets/game/city/home-4.png',
+			'/assets/game/city/home-5.png'
+		]),
+		tree: Object.freeze([
+			'/assets/game/city/tree-1.png',
+			'/assets/game/city/tree-2.png',
+			'/assets/game/city/tree-3.png'
+		])
+	}
+);
 
-export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
-	'/assets/game/terrain/downtown-paving.png',
-	'/assets/game/terrain/mall-paving.png'
-]);
+export const CITY_SCENERY_ART_LIST: readonly string[] = Object.freeze(
+	Object.values(CITY_SCENERY_ART).flat()
+);
 
 export const CITY_EMBLEM_ART: Readonly<Record<WorldCityId, string>> = Object.freeze({
 	'harbor-city': '/assets/game/world/emblems/harbor-city.png',

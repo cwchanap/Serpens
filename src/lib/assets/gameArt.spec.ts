@@ -10,7 +10,10 @@ import {
 	ARCHETYPE_STORE_ART,
 	CITY_EMBLEM_ART_LIST,
 	CITY_PAVING_ART_LIST,
+	CITY_SCENERY_ART,
 	CITY_SCENERY_ART_LIST,
+	DISTRICT_GROUND_ART,
+	DISTRICT_GROUND_ART_LIST,
 	EVENT_SCENE_ART_LIST,
 	GOAL_BADGE_ART_LIST,
 	INDUSTRIAL_BUILDING_ART,
@@ -64,6 +67,7 @@ import type {
 	BuildingTier,
 	IndustrialBuildingTypeId,
 	MaterialId,
+	NeighborhoodId,
 	ProductId,
 	ProductionRecipeId
 } from '$lib/game/types';
@@ -325,6 +329,61 @@ describe('game art asset constants', () => {
 			expect(height, path).toBeLessThanOrEqual(large ? 310 : 220);
 			expect(transparentPixels, path).toBeGreaterThan(0);
 			expect(opaquePixels, path).toBeGreaterThan(width * height * 0.1);
+		}
+	});
+
+	it('derives city scenery and district ground art lists from complete records', () => {
+		const sceneryKinds = [
+			'downtown-large',
+			'downtown-small',
+			'mall-large',
+			'mall-small',
+			'campus-large',
+			'campus-small',
+			'home',
+			'tree'
+		];
+		expect(Object.keys(CITY_SCENERY_ART).sort()).toEqual([...sceneryKinds].sort());
+		expect(CITY_SCENERY_ART_LIST).toEqual(Object.values(CITY_SCENERY_ART).flat());
+		for (const [kind, paths] of Object.entries(CITY_SCENERY_ART)) {
+			expect(paths.length, kind).toBeGreaterThan(0);
+			for (const path of paths) {
+				expect(path, kind).toMatch(/^\/assets\/game\/city\/.+\.png$/);
+				expect(existsSync(staticPath(path)), path).toBe(true);
+			}
+		}
+
+		const neighborhoods: NeighborhoodId[] = [
+			'downtown',
+			'campus',
+			'residential',
+			'mall',
+			'transit',
+			'industrial',
+			'suburb',
+			'parkEdge'
+		];
+		expect(Object.keys(DISTRICT_GROUND_ART).sort()).toEqual([...neighborhoods].sort());
+		expect(DISTRICT_GROUND_ART_LIST).toEqual([
+			...new Set(Object.values(DISTRICT_GROUND_ART).flat())
+		]);
+		expect(DISTRICT_GROUND_ART_LIST).toHaveLength(7);
+		expect(DISTRICT_GROUND_ART.downtown).toEqual(['/assets/game/terrain/downtown-paving.png']);
+		expect(DISTRICT_GROUND_ART.mall).toEqual(['/assets/game/terrain/mall-paving.png']);
+		expect(CITY_PAVING_ART_LIST).toEqual([
+			...DISTRICT_GROUND_ART.downtown,
+			...DISTRICT_GROUND_ART.mall
+		]);
+		for (const [neighborhood, paths] of Object.entries(DISTRICT_GROUND_ART)) {
+			expect(paths.length, neighborhood).toBeGreaterThan(0);
+			for (const path of paths) {
+				expect(existsSync(staticPath(path)), path).toBe(true);
+				expect(imageStats(path), path).toMatchObject({
+					width: 64,
+					height: 64,
+					opaquePixels: 4096
+				});
+			}
 		}
 	});
 
