@@ -35,7 +35,7 @@ Measured with a trial layout of the starter city, for a rival on each of the 1,9
 
 | Clear rows in front | Tiles where part of the marker is hidden | Of these, downtown |
 | --- | --- | --- |
-| 2 | 71 (9 of them more than half hidden, the worst 96%) | 50 of 202 |
+| 2 | 71 (12 of them more than half hidden, the worst 83%) | 50 of 202 |
 | 3 | 0 | 0 |
 
 So a rival gets **three** clear rows, and the ticket's outcome holds. Stores keep the ticket's two rows, because a store picture is tall: in the same trial at least 75% of a store stays visible on each of the 1,393 possible sites, and 99% in the middle case. Without any clear rows, a downtown store would be about half hidden.
@@ -44,11 +44,11 @@ So a rival gets **three** clear rows, and the ticket's outcome holds. Stores kee
 
 | Part | Responsibility | Knows about |
 | --- | --- | --- |
-| `src/lib/game/cityScenery.ts`, new and pure | Which piece stands where, and which pieces must go because of stores and rivals | Snapshot tiles, stores and rivals. No Phaser, no file paths |
+| `src/lib/game/cityScenery.ts`, new and pure | Which piece stands where, and which pieces must go because of stores and rivals | Snapshot tiles, stores and rivals. No Phaser, no file paths, no picture counts |
 | `mapView.ts` | Gains one concept: scenery. The rest stays as it is | Phaser and the projection. No retail types |
 | A small shared placement and activity module next to `mapView.ts` | Placement preview, the footprint a click will use, and the activity ring. Moved out of the industry scene | The projection and footprints. No industry or retail types |
 | `cityMapScene.ts`, rewritten | What to draw for a snapshot: ground by district, stores, rivals, preview colours | The snapshot, the map view and the scenery rule |
-| `gameArt.ts` | One place that says which ground and which scenery pictures belong to a district | File paths |
+| `gameArt.ts` | The ground of each district and the pictures of each kind of scenery | File paths |
 
 The city scene **owns** a map view, like the industry scene. There is no base class. Today's flat scene has 1,203 lines; most of that is camera and input code that the map view already has.
 
@@ -58,6 +58,13 @@ Outside the map:
 - `StoreDrawer.svelte` uses an old district tile as the background behind the store. It switches to the district's new ground from `gameArt.ts`. Otherwise the old tiles can't be deleted.
 - The flat camera helpers in `mapCameraFrame.ts` go. Only the frame margin stays, which both maps use.
 
+### Contract between the layout rule and the art
+
+- `cityScenery.ts` exports a closed type `CitySceneryKind`: `downtown-large`, `downtown-small`, `mall-large`, `mall-small`, `campus-large`, `campus-small`, `home` and `tree`. A piece has a kind, a position, a size and a variant number that comes from its hash.
+- `gameArt.ts` has `CITY_SCENERY_ART`, a complete record from kind to pictures. The scene takes the variant number modulo the number of pictures. So a new picture is one line in `gameArt.ts`, and a new kind that is missing from the record fails the type check.
+- `gameArt.ts` also has `DISTRICT_GROUND_ART`, a complete record from `NeighborhoodId` to ground pictures. The city scene and the store drawer both read it, without a fallback. It replaces the partial `NEIGHBORHOOD_TERRAIN_ART`. `NeighborhoodId` has an eighth value, `industrial`, which retail cities never produce. It gets the industrial tile, so that the record is complete.
+- `TerrainArtId` shrinks to the pictures that are left: green, transit, industrial, road and river.
+
 ### Ground
 
 | District | Ground |
@@ -66,6 +73,7 @@ Outside the map:
 | Mall | Mall paving |
 | Campus, residential, suburb, park | The current grass tiles, with their variants |
 | Transit | The current transit tile |
+| Industrial (never in a retail city) | The current industrial tile |
 
 - Roads and the river keep their pictures, connectors and rotation rules, and lie on top of the ground. Road art is natively horizontal and river art natively vertical, as today.
 - Locked edge tiles get the same dark tint as on the industry map. The thin lines around tiles go away.
@@ -75,12 +83,12 @@ Outside the map:
 
 The rule has two steps, and the order matters:
 
-1. **Lay out the whole city** from district and tile position alone. Same city, same result, always.
+1. **Lay out the whole city** from the city's id, the districts and the tile positions alone. Same city, same result, always.
 2. **Take away** what is in the way of stores and rivals.
 
 Because step 1 never looks at stores, opening a store only removes pieces. Nothing else moves. The mockup does both in one pass, so there a new store can reshuffle its neighbours. That part of the mockup is not copied.
 
-**Step 1.** Free tiles are those without a road, river, transit or lock. Large pieces go first, then small ones, then trees on what is left. The shares start from the mockup and may be tuned for looks:
+**Step 1.** Free tiles are those without a road, river, transit or lock. A large piece needs four free tiles that all belong to the same district, so a downtown tower never reaches into the homes next to it. Large pieces go first, then small ones, then trees on what is left. The shares start from the mockup and may be tuned for looks:
 
 | District | Large, 2×2 | Small, 1×1 | Trees on what is left |
 | --- | --- | --- | --- |
@@ -91,7 +99,7 @@ Because step 1 never looks at stores, opening a store only removes pieces. Nothi
 | Suburb | - | 30% houses | 42% |
 | Park | - | - | 50% |
 
-The choice for a tile comes from a small hash of its position. It does not use the game's random numbers, because that would change the simulation.
+The choice for a tile comes from a small hash of the city's id and the tile's position. Without the id, all three retail cities would have the same skyline, because they share one map of districts and roads. The rule does not use the game's random numbers, because that would change the simulation.
 
 **Step 2.** A piece is removed when it touches one of these areas. "In front" means the rows along the two lower sides and the corner between them.
 
@@ -104,26 +112,28 @@ Scenery is worked out in the scene from the snapshot. It is not saved and not pa
 
 ### Scenery in the map view
 
-Scenery is a second set of standing pictures, next to the pictures that can be clicked. It differs in four ways:
+Scenery is a second set of standing pictures, next to the pictures that can be clicked. It differs in five ways:
 
 - **It never takes a click or a hover.** A click goes through it to a store behind it, or else to the ground tile. So a store can also be selected through the tree in front of it.
-- **It keeps its painted scale.** The map view stretches the visible part of a building to the width of its footprint. That is right for stores and factories, but the narrow tree would become 168 map pixels high instead of 74, taller than any building. City pieces were all painted at one scale, so the width of the whole file is the width of the footprint.
+- **It keeps its painted scale.** The map view stretches the visible part of a building to the width of its footprint. That is right for stores and factories, but the narrow tree would become 168 map pixels high instead of 74, taller than any building. City pieces were all painted at one scale, so the width of the whole file is the width of the footprint. Scenery is therefore not measured when the map starts. That also saves 19 pixel masks that nothing would read.
 - **It stays until it changes.** `setPictures` rebuilds every picture for each new snapshot, which is fine for 50 buildings. About 1,000 scenery pieces are only rebuilt when the city, the stores or the rivals change, not on every game day or selection.
 - **It has its own fade.** Fading changes the strength of the pieces that are there, and rebuilds nothing.
+- **It has its own shadow layer.** `setPictures` clears the shared shadow layer on every snapshot, so city shadows can't live there. The scenery's shadows are only redrawn with the scenery. They are hidden while the city is faded, or they would darken the land colours.
 
 Stores and scenery share one draw order, so a store is correctly in front of one building and behind another. Buildings cast the shadow that factories have. Trees don't.
 
 ### Stores, rivals and activity
 
 - Stores use the placement and picking rules for buildings from SERP-57. The bobbing goes away.
-- A rival is today's orange marker, drawn flat on its tile, below everything that stands. A player's own store can stand in front of it. The ticket allows that.
+- A rival is today's orange marker, drawn as a flat disc on its tile, half a tile wide. It lies above the ground, the roads and the land colours, and below all shadows and pictures. A player's own store can stand in front of it. The ticket allows that.
+- The marker's size is one shared value. The scene draws with it, and the test for hidden rivals measures with it, so the two can't drift apart.
 - The activity ring is the same as on the industry map, without a material picture.
 - Hover and selection use the shared outlines, also around a whole store.
 
 ### Placing a store
 
 - The city fades to about 13%, as in the mockup. At the 50% that factories use, downtown is still too busy to read the colours of the land.
-- Stores turn half see-through, as the ticket says. The mockup keeps them solid.
+- Stores turn half see-through, as the ticket says. The mockup keeps them solid. They keep today's teal outline, because a half see-through picture does not show where the footprint ends. The shared placement module draws it for both maps, in the industry map's teal.
 - Valid and invalid land keeps today's colours, with one diamond per tile. A tile is valid when any valid 2×2 site covers it, which is what a click already does. Hover outlines the site that the click will use.
 - While placing, every click is the ground tile.
 
@@ -132,7 +142,7 @@ Stores and scenery share one draw order, so a store is correctly in front of one
 | Normal | The front-most store under the pointer, also through scenery. Otherwise the ground tile |
 | Placing a store | Always the ground tile |
 
-Escape and right-click keep today's behaviour on this map: the page handles Escape, and right-click does nothing.
+Escape and right-click keep today's behaviour on this map: the page handles Escape, and right-click does nothing. So the map view's cancel callback becomes optional, and without one it does not listen for Escape.
 
 ### Camera
 
@@ -140,7 +150,8 @@ The map view's rules apply as they are: zoom limits, first view, the player's ow
 
 ### Canvas attributes and tests
 
-- Existing attribute names stay, except the old tree count. It is replaced by the number of city pieces and by whether the city is faded.
+- Existing attribute names stay, among them `data-store-marker-mode`, `data-terrain-base-sprite-count` and `data-terrain-feature-sprite-count`, which E2E tests read.
+- The old tree count, `data-terrain-decoration-sprite-count`, goes. Two attributes are new: `data-city-scenery-count` and `data-city-scenery-faded`.
 - The shops canvas now also says `data-map-projection="isometric"`, so the flat branch in the click helper goes away.
 
 ## Speed
@@ -155,7 +166,7 @@ A throwaway page with the real `mapView.ts`, Phaser 4.1.0, the real pictures, 2,
 | City, Phaser's default | 7 | 8.3 ms |
 
 - **The black triangles are back with Phaser's default**, for example in the mall paving at zoom 0.83. So the shops map needs `maxTextures: 1` too.
-- 30 frames per second leaves 33 ms for a frame, so the grouped version fits on the processor side. The page left out road connectors and the graphics card's own time, so the PR still has to measure the real map.
+- 30 frames per second leaves 33 ms for a frame, so the grouped version fits on the processor side. The page drew the building shadows, but left out road connectors and the graphics card's own time, so the PR still has to measure the real map.
 - If the real map is too slow, thin out the trees first, as the ticket says. Trees are about 400 of the 1,000 pieces. If that is not enough, pack the city pictures into one texture when the map starts, because the cost follows the number of draw calls. Don't build either one in advance.
 
 ## Tried before writing this
@@ -178,4 +189,9 @@ The same page also showed:
 
 17 files in `static/assets/game/terrain/` go: 6 residential, 3 downtown, 3 mall and 3 campus tiles, the commercial tile and the old tree picture. `industrial-tile.png` stays, because the industry map draws it.
 
-The folder is stored with DVC. Deleting files changes its pointer, and the new pointer must be pushed to Drive **before** the Git push, or CI can't restore the folder. Cloud threads can only read that storage. So this step needs a machine with write access and the owner's go-ahead to use the saved login. The rest of the PR does not wait for it.
+The folder is stored with DVC. Deleting files changes its pointer, and the new pointer must be pushed to Drive **before** the Git push, or CI can't restore the folder. Cloud threads can only read that storage. So this step needs a machine with write access and the owner's go-ahead to use the saved login.
+
+`build` stops when the files and the pointer don't match, and the E2E tests build first. So the work is split inside the one PR:
+
+1. **Code, on any machine:** nothing refers to the 17 files any more, and the tests say so. The files stay in the folder, so the pointer still matches and every suite can run.
+2. **Last commit, on a machine with write access:** delete the files, update the pointer and push it. This commit also adds a test that compares the `terrain` folder with the registered art, as the `city` folder already has. It would fail before the files are gone, and it stops leftovers later.

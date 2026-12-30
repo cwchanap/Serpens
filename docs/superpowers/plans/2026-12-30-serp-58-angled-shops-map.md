@@ -14,6 +14,8 @@
 
 ## Steps
 
+`check`, `lint` and the unit tests pass at the end of every step. The E2E tests pass from step 6 on.
+
 ### 1. Before pictures and numbers
 
 - [ ] Take "before" screenshots of the shops map at 1440×900 and 390×844: normal, a selected store, and placing a store.
@@ -22,43 +24,50 @@
 ### 2. Scenery rule
 
 - [ ] Add `cityScenery.ts` with its two steps: lay out the city, then clear the way for stores and rivals.
-- [ ] Register in `gameArt.ts` which ground and which scenery pictures belong to each district.
+- [ ] Add `CITY_SCENERY_ART` and `DISTRICT_GROUND_ART` to `gameArt.ts`, both complete records, as the spec's contract says. The old district sets stay until step 5.
 - [ ] Unit tests:
   - The same city gives the same pieces. The starter city's number of pieces is fixed in a test and lies between 800 and 1,100.
-  - No piece stands on a road, river, transit or locked tile, and no two pieces share a tile.
+  - No piece stands on a road, river, transit or locked tile, no two pieces share a tile, and all four tiles of a large piece are in one district.
+  - Two retail cities get different skylines.
   - Each district only gets its own kinds of pieces, and suburbs get fewer houses per free tile than residential areas.
   - Opening a store on any valid site only removes pieces. The rest stay the same.
   - The fronts of stores and rivals are clear, for every valid site and every free tile of the starter city.
-  - With the real picture files, no city building covers any part of a rival marker, for a rival on every free tile of the starter city. This test fails with two clear rows, and it also guards against taller art later.
+  - With the real picture files, no city building covers any part of a rival marker, for a rival on every free tile of the starter city. It uses the same marker size as the scene. This test fails with two clear rows, and it also guards against taller art later.
 
 ### 3. Shared map code
 
-- [ ] Give `mapView.ts` scenery: drawn in one order with the other pictures, at its painted scale, never picked, kept between snapshots, with its own fade.
-- [ ] Move the placement preview, the footprint that a click will use, and the activity ring out of `industryMapScene.ts` into a shared module. The industry map uses it from there.
-- [ ] Unit tests: a click through scenery reaches the store behind it or the ground, the narrow tree keeps its painted size, fading rebuilds nothing, and an unchanged city is not rebuilt.
+- [ ] Give `mapView.ts` scenery: drawn in one order with the other pictures, at its painted scale, never measured or picked, kept between snapshots, with its own fade and its own shadow layer.
+- [ ] Make the map view's cancel callback optional.
+- [ ] Move the placement preview, the teal outlines of existing buildings, the footprint that a click will use, and the activity ring out of `industryMapScene.ts` into a shared module. The industry map uses it from there.
+- [ ] Unit tests: a click through scenery reaches the store behind it or the ground, the narrow tree keeps its painted size, fading rebuilds nothing and hides the city's shadows, and new store pictures leave the scenery and its shadows alone. `mapSceneMock.ts` learns to give each picture its own size.
 
 ### 4. Shops map cutover
 
 - [ ] Rewrite `cityMapScene.ts` on the map view: ground by district and grouped by picture, roads and river with today's rotation rules, locked tint, stores, rival markers, activity, selection.
-- [ ] Draw the placement state: faded city, half see-through stores, one diamond per tile in today's colours, the site outline on hover, and ground-only clicks.
+- [ ] Draw the placement state: faded city, half see-through stores with their teal outline, one diamond per tile in today's colours, the site outline on hover, and ground-only clicks.
 - [ ] Set `render.maxTextures: 1` in `CityMap.svelte`, and check it in its spec.
-- [ ] Publish the number of city pieces and whether the city is faded on the canvas. Remove the old tree count.
+- [ ] Publish `data-city-scenery-count` and `data-city-scenery-faded`. Remove `data-terrain-decoration-sprite-count`. Keep the other attribute names.
 - [ ] Delete the flat camera, hover, picking, bobbing and drawing code, and the flat helpers in `mapCameraFrame.ts`.
+- [ ] In the same step, so that the unit tests end green: rewrite `cityMapScene.spec.ts` on `mapSceneMock.ts`, without the camera, hover, picking and drag tests that `mapView.spec.ts` already has. Delete `cameraKeyboardPan.spec.ts`, which only covers the flat map, and trim `mapCameraFrame.spec.ts`.
 
-### 5. Old art
+### 5. Old art, code part (any machine)
 
-- [ ] Move the background of `StoreDrawer.svelte` to the district's new ground.
-- [ ] Remove the 17 old pictures and their entries in `gameArt.ts`.
-- [ ] Update the DVC pointer of the `terrain` folder and push it to Drive before the Git push. This needs a machine with write access. Ask the owner before using the saved login. Do this step last, so that nothing else waits for it.
+- [ ] Move the background of `StoreDrawer.svelte` to `DISTRICT_GROUND_ART`, with no fallback. Its component test covers all eight `NeighborhoodId` values, and `gameArt.spec.ts` checks that each file exists.
+- [ ] Remove the 17 entries and the old district sets from `gameArt.ts`, narrow `TerrainArtId`, and update `gameArt.spec.ts`. The files themselves stay for now, so `assets:check` and all suites pass.
 
-### 6. Tests and notes
+### 6. E2E tests and notes
 
-- [ ] Rewrite `cityMapScene.spec.ts` on `mapSceneMock.ts`. Delete the tests for camera, hover, picking and drag that `mapView.spec.ts` already has, and `cameraKeyboardPan.spec.ts`, which only covers the flat map. Trim `mapCameraFrame.spec.ts`.
 - [ ] Remove the flat branch from the click helper in `gameE2eHelpers.ts`.
 - [ ] Update the E2E tests that assume a flat shops map: the map edges test in `game-frame.e2e.ts`, the 320×568 bottom-row test and the terrain counts in `retail-sim.e2e.ts`. Keep what they protect: every tile can be brought out from under the frame.
 - [ ] Add the permanent tests below.
 - [ ] Update `CLAUDE.md`: both maps are angled, how scenery works, which ground a district has, and the end of "Shops map: still flat", the tree and residential tile rules and the district tile sets.
 - [ ] Put before and after screenshots and the speed numbers in the PR.
+
+### 7. Old art, files (last commit, on a machine with write access)
+
+- [ ] Ask the owner before using the saved DVC login.
+- [ ] Delete the 17 files, update the pointer of the `terrain` folder, and push to Drive before the Git push.
+- [ ] In the same commit, add the test that the `terrain` folder holds exactly the registered files.
 
 ## E2E acceptance criteria (MCP)
 
@@ -82,7 +91,7 @@ These become Playwright tests in a new `city-map.e2e.ts`, or in `game-frame.e2e.
 - [ ] **Placing state:** the canvas says that the city is faded while a store is placed, and that it is not after building and after cancelling.
 - [ ] **Opening a store:** the number of city pieces goes down after a store opens downtown, and is the same after saving and loading.
 - [ ] **Camera:** after dragging far past each of the four sides, the middle of the free part of the canvas is still over the map. The first view centres on the first store.
-- [ ] **Store drawer:** the background picture loads for a store in every kind of district.
+- [ ] **Store drawer:** the background picture loads for the store downtown. The component test covers the other districts.
 - [ ] **Industry map and saves:** the existing E2E tests for both pass.
 
 ### One-time checks for the PR
@@ -108,5 +117,5 @@ The agent runs these once and puts the results in the PR.
 
 - [ ] `cityMapScene.ts` has no projection maths, camera movement, hover or picking code of its own.
 - [ ] The save format is unchanged: no change to `saveCodec.ts`, and a save made on `main` opens.
-- [ ] No file refers to the 17 deleted pictures.
+- [ ] No file refers to the 17 deleted pictures, and `bun run assets:check` passes after step 7.
 - [ ] `bun run check`, `bun run lint`, `bun run test:unit -- --run` and `bun run test:e2e` pass. CI skips draft PRs and doesn't run the E2E tests on PRs, so the agent runs them itself. This needs the game assets (`bun run assets:pull`).
