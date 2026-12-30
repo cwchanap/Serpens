@@ -10,7 +10,6 @@ import {
 	MAP_TILE_WIDTH,
 	tileCenter
 } from '$lib/phaser/mapProjection';
-import type { MapPoint } from '$lib/phaser/mapProjection';
 import {
 	DEFAULT_RETAIL_CITY_HEIGHT,
 	DEFAULT_RETAIL_CITY_WIDTH,
@@ -24,7 +23,8 @@ import {
 	clearCityScenery,
 	layoutCityScenery
 } from './cityScenery';
-import type { CitySceneryKind, CitySceneryPiece } from './cityScenery';
+import type { CitySceneryKind, CitySceneryMap, CitySceneryPiece } from './cityScenery';
+import { createCityMapSnapshot } from './mapRender';
 import { openStoreAtTile } from './placement';
 import { createRetailPlacementPreview } from './placementPreview';
 import { createNewGame } from './state';
@@ -47,31 +47,18 @@ const STARTER_CITY = generateCity({
 	seed: 12
 });
 
+function sceneryMapFromCity(city: City): CitySceneryMap {
+	return { cityId: city.id, width: city.width, height: city.height, tiles: city.tiles };
+}
+
+const STARTER_SCENERY = sceneryMapFromCity(STARTER_CITY);
+
 const SCENERY_PAINTED_SCALE = 0.5;
 const STORE_PICTURE_WIDTH_SHARE = 0.98;
 const VISIBLE_ALPHA = 40;
 
 const MARKER_RADIUS_X = RIVAL_MARKER_RADIUS * (MAP_TILE_WIDTH / Math.SQRT2);
 const MARKER_RADIUS_Y = MARKER_RADIUS_X * (MAP_TILE_HEIGHT / MAP_TILE_WIDTH);
-const MARKER_SAMPLE_PIXELS = buildMarkerSamplePixels();
-
-function buildMarkerSamplePixels(): MapPoint[] {
-	const pixels: MapPoint[] = [];
-	for (let py = Math.floor(-MARKER_RADIUS_Y - 1); py < Math.ceil(MARKER_RADIUS_Y + 1); py += 1) {
-		for (let px = Math.floor(-MARKER_RADIUS_X - 1); px < Math.ceil(MARKER_RADIUS_X + 1); px += 1) {
-			const x = px + 0.5;
-			const y = py + 0.5;
-			if (
-				(x * x) / (MARKER_RADIUS_X * MARKER_RADIUS_X) +
-					(y * y) / (MARKER_RADIUS_Y * MARKER_RADIUS_Y) <=
-				1
-			) {
-				pixels.push({ x, y });
-			}
-		}
-	}
-	return pixels;
-}
 
 function coordinateKey(x: number, y: number): string {
 	return `${x},${y}`;
@@ -197,6 +184,26 @@ function loadPicture(assetPath: string): Picture {
 	return picture;
 }
 
+function makePicture(
+	width: number,
+	height: number,
+	opaquePixels: readonly [number, number][]
+): Picture {
+	const visible = new Uint8Array(width * height);
+	let left = width;
+	let top = height;
+	let right = 0;
+	let bottom = 0;
+	for (const [x, y] of opaquePixels) {
+		visible[y * width + x] = 1;
+		left = Math.min(left, x);
+		top = Math.min(top, y);
+		right = Math.max(right, x + 1);
+		bottom = Math.max(bottom, y + 1);
+	}
+	return { width, height, visible, left, top, right, bottom };
+}
+
 interface PictureRect {
 	left: number;
 	top: number;
@@ -249,21 +256,41 @@ function renderPieces(pieces: readonly CitySceneryPiece[]): {
 	return { rendered, byPiece: new Map(rendered.map((item) => [item.piece, item])) };
 }
 
-function isSceneryPixelVisible(
-	picture: Picture,
-	rect: PictureRect,
-	mx: number,
-	my: number
-): boolean {
-	const px = Math.floor((mx - rect.left) / rect.scale);
-	const py = Math.floor((my - rect.top) / rect.scale);
-	return (
-		px >= 0 &&
-		px < picture.width &&
-		py >= 0 &&
-		py < picture.height &&
-		picture.visible[py * picture.width + px] === 1
-	);
+function renderedPieceCoversMarker(tile: CityTile, item: RenderedPiece): boolean {
+	const center = tileCenter(tile.x, tile.y);
+	const minX = center.x - MARKER_RADIUS_X;
+	const maxX = center.x + MARKER_RADIUS_X;
+	const minY = center.y - MARKER_RADIUS_Y;
+	const maxY = center.y + MARKER_RADIUS_Y;
+	const { rect, picture } = item;
+	if (rect.right <= minX || rect.left >= maxX || rect.bottom <= minY || rect.top >= maxY) {
+		return false;
+	}
+
+	// Every opaque source pixel is a `rect.scale` square on the map; test its exact
+	// overlap with the marker ellipse so no source row or column is skipped.
+	const intersectMinX = Math.max(minX, rect.left);
+	const intersectMaxX = Math.min(maxX, rect.right);
+	const intersectMinY = Math.max(minY, rect.top);
+	const intersectMaxY = Math.min(maxY, rect.bottom);
+	const startSx = Math.max(0, Math.floor((intersectMinX - rect.left) / rect.scale));
+	const endSx = Math.min(picture.width - 1, Math.ceil((intersectMaxX - rect.left) / rect.scale));
+	const startSy = Math.max(0, Math.floor((intersectMinY - rect.top) / rect.scale));
+	const endSy = Math.min(picture.height - 1, Math.ceil((intersectMaxY - rect.top) / rect.scale));
+
+	for (let sy = startSy; sy <= endSy; sy += 1) {
+		for (let sx = startSx; sx <= endSx; sx += 1) {
+			if (picture.visible[sy * picture.width + sx] !== 1) continue;
+			const pixelLeft = rect.left + sx * rect.scale;
+			const pixelTop = rect.top + sy * rect.scale;
+			const nearestX = Math.min(Math.max(center.x, pixelLeft), pixelLeft + rect.scale);
+			const nearestY = Math.min(Math.max(center.y, pixelTop), pixelTop + rect.scale);
+			const dx = (center.x - nearestX) / MARKER_RADIUS_X;
+			const dy = (center.y - nearestY) / MARKER_RADIUS_Y;
+			if (dx * dx + dy * dy <= 1) return true;
+		}
+	}
+	return false;
 }
 
 function pieceCoversMarker(
@@ -271,25 +298,9 @@ function pieceCoversMarker(
 	pieces: readonly CitySceneryPiece[],
 	byPiece: ReadonlyMap<CitySceneryPiece, RenderedPiece>
 ): boolean {
-	const center = tileCenter(tile.x, tile.y);
-	const minX = center.x - MARKER_RADIUS_X;
-	const maxX = center.x + MARKER_RADIUS_X;
-	const minY = center.y - MARKER_RADIUS_Y;
-	const maxY = center.y + MARKER_RADIUS_Y;
-	const markerPixels = MARKER_SAMPLE_PIXELS.map((offset) => ({
-		x: center.x + offset.x,
-		y: center.y + offset.y
-	}));
 	for (const piece of pieces) {
 		const item = byPiece.get(piece);
-		if (!item) continue;
-		const { rect, picture } = item;
-		if (rect.right <= minX || rect.left >= maxX || rect.bottom <= minY || rect.top >= maxY) {
-			continue;
-		}
-		for (const pixel of markerPixels) {
-			if (isSceneryPixelVisible(picture, rect, pixel.x, pixel.y)) return true;
-		}
+		if (item && renderedPieceCoversMarker(tile, item)) return true;
 	}
 	return false;
 }
@@ -431,15 +442,22 @@ const DISTRICT_ALLOWED_KINDS: Readonly<
 
 describe('city scenery layout', () => {
 	test('lays out the same city deterministically with a fixed count between 800 and 1,100', () => {
-		const pieces = layoutCityScenery(STARTER_CITY);
-		expect(layoutCityScenery(STARTER_CITY)).toEqual(pieces);
+		const pieces = layoutCityScenery(STARTER_SCENERY);
+		expect(layoutCityScenery(STARTER_SCENERY)).toEqual(pieces);
 		expect(pieces).toHaveLength(1015);
 		expect(pieces.length).toBeGreaterThanOrEqual(800);
 		expect(pieces.length).toBeLessThanOrEqual(1100);
 	});
 
+	test('accepts a CityMapSnapshot directly', () => {
+		const game = createNewGame('convenience', 12);
+		const snapshot = createCityMapSnapshot(game, null);
+		expect(snapshot.tiles.every((tile) => !('cityId' in tile))).toBe(true);
+		expect(layoutCityScenery(snapshot)).toEqual(layoutCityScenery(STARTER_SCENERY));
+	});
+
 	test('keeps pieces off roads, rivers, transit and locked tiles without overlaps, with large pieces in one district', () => {
-		const pieces = layoutCityScenery(STARTER_CITY);
+		const pieces = layoutCityScenery(STARTER_SCENERY);
 		const tilesByCoordinate = new Map(
 			STARTER_CITY.tiles.map((tile) => [coordinateKey(tile.x, tile.y), tile])
 		);
@@ -481,14 +499,14 @@ describe('city scenery layout', () => {
 			height: DEFAULT_RETAIL_CITY_HEIGHT,
 			seed: 12
 		});
-		const harborPieces = layoutCityScenery(STARTER_CITY);
-		const campusPieces = layoutCityScenery(otherCity);
+		const harborPieces = layoutCityScenery(STARTER_SCENERY);
+		const campusPieces = layoutCityScenery(sceneryMapFromCity(otherCity));
 		expect(campusPieces.length).toBeGreaterThan(0);
 		expect(campusPieces).not.toEqual(harborPieces);
 	});
 
 	test('gives each district only its own kinds and suburbs fewer houses per scenery tile than residential areas', () => {
-		const pieces = layoutCityScenery(STARTER_CITY);
+		const pieces = layoutCityScenery(STARTER_SCENERY);
 		const tilesByCoordinate = new Map(
 			STARTER_CITY.tiles.map((tile) => [coordinateKey(tile.x, tile.y), tile])
 		);
@@ -522,7 +540,7 @@ describe('city scenery layout', () => {
 
 describe('city scenery clearance', () => {
 	test('clears every valid store site and its building fronts, including sites touching transit', () => {
-		const basePieces = layoutCityScenery(STARTER_CITY);
+		const basePieces = layoutCityScenery(STARTER_SCENERY);
 		const sites = storeSites(STARTER_CITY);
 		expect(sites).toHaveLength(1440);
 		const sitesTouchingTransit = sites.filter((tile) =>
@@ -579,7 +597,7 @@ describe('city scenery clearance', () => {
 	});
 
 	test('clears every buildable rival tile and its three front rows, including transit tiles', () => {
-		const basePieces = layoutCityScenery(STARTER_CITY);
+		const basePieces = layoutCityScenery(STARTER_SCENERY);
 		const sites = rivalSites(STARTER_CITY);
 		expect(sites).toHaveLength(1967);
 		expect(sites.filter((tile) => tile.terrain === 'transit')).toHaveLength(52);
@@ -608,7 +626,7 @@ describe('city scenery clearance', () => {
 	test('opening a store only removes pieces and leaves every other piece unchanged', () => {
 		const game = createNewGame('convenience', 12);
 		const city = game.cities[0]!;
-		const basePieces = layoutCityScenery(city);
+		const basePieces = layoutCityScenery(sceneryMapFromCity(city));
 		const before = clearCityScenery(basePieces, blockersFromGame(game, city));
 		const preview = createRetailPlacementPreview({
 			game,
@@ -631,7 +649,7 @@ describe('city scenery clearance', () => {
 		const opened = openStoreAtTile(game, { tileId: site!.id, archetypeId: 'convenience' });
 		expect(opened.stores).toHaveLength(game.stores.length + 1);
 		expect(opened.stores.at(-1)?.tileId).toBe(site!.id);
-		expect(layoutCityScenery(city)).toEqual(basePieces);
+		expect(layoutCityScenery(sceneryMapFromCity(city))).toEqual(basePieces);
 
 		const after = clearCityScenery(basePieces, blockersFromGame(opened, city));
 		const expectedAfter = clearCityScenery(before, {
@@ -647,8 +665,51 @@ describe('city scenery clearance', () => {
 });
 
 describe('city scenery with real pictures', () => {
+	test('marker occlusion check catches a single opaque source pixel in a previously skipped column', () => {
+		const tile = rivalSites(STARTER_CITY)[0]!;
+		const sourceX = 64;
+		const sourceY = 96;
+		const picture = makePicture(128, 128, [[sourceX, sourceY]]);
+		const piece: CitySceneryPiece = {
+			kind: 'tree',
+			x: tile.x,
+			y: tile.y,
+			size: 1,
+			variant: 0
+		};
+		const item: RenderedPiece = {
+			piece,
+			picture,
+			rect: sceneryRect(piece, picture),
+			tileKeys: pieceTileKeys(piece),
+			depth: footprintDepth({ x: piece.x, y: piece.y, width: 1, height: 1 })
+		};
+
+		// Map-pixel-centre sampling skipped every other source column/row for this
+		// alignment; a single opaque source pixel in this column must still be found.
+		const pixelLeft = item.rect.left + sourceX * item.rect.scale;
+		const pixelTop = item.rect.top + sourceY * item.rect.scale;
+		const sampledSourceColumns = new Set<number>();
+		for (let px = Math.floor(pixelLeft - 2); px <= Math.ceil(pixelLeft + 2); px += 1) {
+			const mapX = px + 0.5;
+			if (mapX > item.rect.left && mapX < item.rect.right) {
+				sampledSourceColumns.add(Math.floor((mapX - item.rect.left) / item.rect.scale));
+			}
+		}
+		expect(sampledSourceColumns.has(sourceX)).toBe(false);
+		const sampledSourceRows = new Set<number>();
+		for (let py = Math.floor(pixelTop - 2); py <= Math.ceil(pixelTop + 2); py += 1) {
+			const mapY = py + 0.5;
+			if (mapY > item.rect.top && mapY < item.rect.bottom) {
+				sampledSourceRows.add(Math.floor((mapY - item.rect.top) / item.rect.scale));
+			}
+		}
+		expect(sampledSourceRows.has(sourceY)).toBe(false);
+		expect(pieceCoversMarker(tile, [piece], new Map([[piece, item]]))).toBe(true);
+	});
+
 	test('keeps every part of a rival marker visible with three clear rows and fails with two rows', () => {
-		const basePieces = layoutCityScenery(STARTER_CITY);
+		const basePieces = layoutCityScenery(STARTER_SCENERY);
 		const { byPiece } = renderPieces(basePieces);
 		const usedPicturePaths = new Set(
 			basePieces.map((piece) => {
@@ -676,7 +737,7 @@ describe('city scenery with real pictures', () => {
 
 	test('keeps at least 70% of each of the four storefronts visible on every valid store site', () => {
 		expect(STORE_ART_LIST).toHaveLength(4);
-		const basePieces = layoutCityScenery(STARTER_CITY);
+		const basePieces = layoutCityScenery(STARTER_SCENERY);
 		const { byPiece } = renderPieces(basePieces);
 		const sites = storeSites(STARTER_CITY);
 		expect(sites).toHaveLength(1440);

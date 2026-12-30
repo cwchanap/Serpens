@@ -1,5 +1,5 @@
 import { RETAIL_STORE_FOOTPRINT_HEIGHT, RETAIL_STORE_FOOTPRINT_WIDTH } from './storeFootprint';
-import type { City, CityTile, NeighborhoodId } from './types';
+import type { CityTileFeature, NeighborhoodId, TerrainId } from './types';
 
 export const CITY_SCENERY_KINDS = Object.freeze([
 	'downtown-large',
@@ -24,6 +24,23 @@ export interface CitySceneryPiece {
 	size: CityScenerySize;
 	/** Stable hash-derived number; the scene takes it modulo the kind's picture count. */
 	variant: number;
+}
+
+export interface CitySceneryTile {
+	x: number;
+	y: number;
+	neighborhood: NeighborhoodId;
+	terrain: TerrainId;
+	feature: CityTileFeature;
+	locked: boolean;
+}
+
+/** Structural city input: a `CityMapSnapshot` satisfies this directly. */
+export interface CitySceneryMap {
+	cityId: string;
+	width: number;
+	height: number;
+	tiles: readonly CitySceneryTile[];
 }
 
 export interface CitySceneryPoint {
@@ -83,8 +100,8 @@ const DISTRICT_SCENERY_RULES: Readonly<Partial<Record<NeighborhoodId, DistrictSc
 	});
 
 /** Lays out the whole city without looking at stores or rivals. Deterministic for a city id and grid. */
-export function layoutCityScenery(city: City): CitySceneryPiece[] {
-	const tilesByCoordinate = new Map<string, CityTile>();
+export function layoutCityScenery(city: CitySceneryMap): CitySceneryPiece[] {
+	const tilesByCoordinate = new Map<string, CitySceneryTile>();
 	for (const tile of city.tiles) {
 		tilesByCoordinate.set(coordinateKey(tile.x, tile.y), tile);
 	}
@@ -97,7 +114,7 @@ export function layoutCityScenery(city: City): CitySceneryPiece[] {
 			x,
 			y,
 			size,
-			variant: hashCoordinate(city.id, x, y, 'variant')
+			variant: hashCoordinate(city.cityId, x, y, 'variant')
 		});
 	};
 
@@ -106,9 +123,9 @@ export function layoutCityScenery(city: City): CitySceneryPiece[] {
 			const tile = tilesByCoordinate.get(coordinateKey(x, y));
 			if (!tile || !canHoldScenery(tile)) continue;
 			const rule = DISTRICT_SCENERY_RULES[tile.neighborhood]?.large;
-			if (!rule || hashShare(city.id, x, y, 'large') >= rule.share) continue;
+			if (!rule || hashShare(city.cityId, x, y, 'large') >= rule.share) continue;
 
-			const footprint: CityTile[] = [];
+			const footprint: CitySceneryTile[] = [];
 			let fits = true;
 			for (let dy = 0; dy < 2 && fits; dy += 1) {
 				for (let dx = 0; dx < 2; dx += 1) {
@@ -140,7 +157,7 @@ export function layoutCityScenery(city: City): CitySceneryPiece[] {
 			const tile = tilesByCoordinate.get(key);
 			if (!tile || !canHoldScenery(tile) || occupied.has(key)) continue;
 			const rule = DISTRICT_SCENERY_RULES[tile.neighborhood]?.small;
-			if (!rule || hashShare(city.id, x, y, 'small') >= rule.share) continue;
+			if (!rule || hashShare(city.cityId, x, y, 'small') >= rule.share) continue;
 			occupied.add(key);
 			place(rule.kind, x, y, 1);
 		}
@@ -152,7 +169,7 @@ export function layoutCityScenery(city: City): CitySceneryPiece[] {
 			const tile = tilesByCoordinate.get(key);
 			if (!tile || !canHoldScenery(tile) || occupied.has(key)) continue;
 			const rule = DISTRICT_SCENERY_RULES[tile.neighborhood];
-			if (!rule || hashShare(city.id, x, y, 'tree') >= rule.tree) continue;
+			if (!rule || hashShare(city.cityId, x, y, 'tree') >= rule.tree) continue;
 			occupied.add(key);
 			place('tree', x, y, 1);
 		}
@@ -207,7 +224,7 @@ export function clearCityScenery(
 	});
 }
 
-function canHoldScenery(tile: CityTile): boolean {
+function canHoldScenery(tile: CitySceneryTile): boolean {
 	return (
 		!tile.locked &&
 		tile.feature === null &&
