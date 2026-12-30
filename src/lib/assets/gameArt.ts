@@ -275,18 +275,6 @@ export const DISTRICT_GROUND_ART_LIST: readonly string[] = Object.freeze([
 	...new Set(Object.values(DISTRICT_GROUND_ART).flat())
 ]);
 
-export const CITY_PAVING_ART_LIST: readonly string[] = Object.freeze([
-	...DISTRICT_GROUND_ART.downtown,
-	...DISTRICT_GROUND_ART.mall
-]);
-
-export const TERRAIN_ART_LIST: readonly TerrainArt[] = Object.freeze([
-	...Object.values(TERRAIN_ART),
-	...GREEN_TERRAIN_ART_VARIANTS.slice(1),
-	...Object.values(ROAD_TERRAIN_CONNECTOR_ART),
-	...Object.values(RIVER_TERRAIN_CONNECTOR_ART)
-]);
-
 export const INDUSTRY_TERRAIN_ART: Readonly<Record<IndustryTerrainId, string>> = Object.freeze({
 	farmland: '/assets/game/industry/terrain/farmland-tile.png',
 	forest: '/assets/game/industry/terrain/forest-tile.png',
