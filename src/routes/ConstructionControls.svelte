@@ -18,7 +18,10 @@
 		/** True while the challenge objectives are open: they can reach down to the plaque's slot. */
 		objectivesExpanded: boolean;
 		showTracks: boolean;
+		inspectLand: boolean;
+		activeCityHasStore: boolean;
 		onToggleTracks(): void;
+		onToggleInspectLand(): void;
 		onOpenAdvisor(productId?: ProductId): void;
 	}
 
@@ -30,7 +33,10 @@
 		drawerOpen,
 		objectivesExpanded,
 		showTracks,
+		inspectLand,
+		activeCityHasStore,
 		onToggleTracks,
+		onToggleInspectLand,
 		onOpenAdvisor
 	}: Props = $props();
 
@@ -67,7 +73,7 @@
 {:else if view === 'industry' && !ui.isMenuOpen && !objectivesExpanded}
 	<button
 		type="button"
-		class="plaque-slot show-tracks z-[26]"
+		class="plaque-slot map-toggle z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
 		class:drawer-open={drawerOpen}
 		aria-pressed={showTracks}
@@ -75,6 +81,18 @@
 	>
 		<HudIcon name="rail" />
 		{i18n.t('mapRenderer.showTracks')}
+	</button>
+{:else if view === 'retail' && activeCityHasStore && !ui.isMenuOpen && !objectivesExpanded}
+	<button
+		type="button"
+		class="plaque-slot map-toggle z-[26]"
+		class:opening-guidance-visible={guidanceVisible}
+		class:drawer-open={drawerOpen}
+		aria-pressed={inspectLand}
+		onclick={onToggleInspectLand}
+	>
+		<HudIcon name="footsteps" />
+		{i18n.t('mapRenderer.inspectLand')}
 	</button>
 {/if}
 {#if ui.isMenuOpen && view !== 'world'}
@@ -153,7 +171,7 @@
 		font-style: italic;
 	}
 
-	.show-tracks {
+	.map-toggle {
 		min-height: 48px;
 		padding: 0 16px 0 10px;
 		border: 2px solid var(--frame-outline);
@@ -170,20 +188,20 @@
 		cursor: pointer;
 	}
 
-	.show-tracks:hover,
-	.show-tracks:focus-visible {
+	.map-toggle:hover,
+	.map-toggle:focus-visible {
 		color: #fff;
 	}
 
-	.show-tracks[aria-pressed='true'] {
+	.map-toggle[aria-pressed='true'] {
 		background: #2c1a0d;
 		box-shadow:
 			inset 0 0 0 3px var(--frame-brass-light),
 			0 4px 0 var(--frame-outline);
 	}
 
-	.show-tracks :global(svg),
-	.show-tracks :global(img) {
+	.map-toggle :global(svg),
+	.map-toggle :global(img) {
 		width: 28px;
 		height: 28px;
 	}
@@ -196,7 +214,7 @@
 
 	/* The drawer leaves no room beside it here, or is a bottom sheet over the whole width. */
 	@media (max-width: 700px) {
-		.show-tracks.drawer-open {
+		.map-toggle.drawer-open {
 			display: none;
 		}
 	}

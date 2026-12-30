@@ -167,7 +167,10 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		drawerOpen: false,
 		objectivesExpanded: false,
 		showTracks: false,
+		inspectLand: false,
+		activeCityHasStore: true,
 		onToggleTracks: vi.fn(),
+		onToggleInspectLand: vi.fn(),
 		onOpenAdvisor: () => {}
 	});
 	return { ui, commands, selections, counters, sfx, holder: live };

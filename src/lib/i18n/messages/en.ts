@@ -985,7 +985,8 @@ export const en = {
 		industryMapAriaLabel: 'Industry map',
 		cityMapUnavailable: 'Map renderer unavailable.',
 		industryMapUnavailable: 'Industry map renderer unavailable.',
-		showTracks: 'Show tracks'
+		showTracks: 'Show tracks',
+		inspectLand: 'Inspect land'
 	},
 	atlas: {
 		categoryIndex: {

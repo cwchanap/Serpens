@@ -12,6 +12,9 @@ import { createNewGame } from '$lib/game/state';
 import { refreshWorldProgress } from '$lib/game/world';
 import type { GameState, RecurringRoute, TransferOrder, WorldCityId } from '$lib/game/types';
 import { createBrowserSaveRepository } from '$lib/persistence/browserSaveRepository';
+import { createBrowserScenarioRepository } from '$lib/persistence/browserScenarioRepository';
+import { resolveScenarioDefinition } from '$lib/scenarios/catalog';
+import { startScenario } from '$lib/scenarios/runtime';
 import { createSaveRepository } from '$lib/persistence/saveRepositoryFactory';
 import { calculateStockHealth } from '$lib/game/stock';
 import { DEFAULT_AUDIO_PREFERENCES } from '$lib/audio/audioPreferences';
@@ -316,6 +319,23 @@ it('replaces game, locale, availability and allowed cities live without losing v
 	expect(session.allowedWorldCityIds).toEqual(['harbor-city']);
 	// Visited renderer instances survive every live replacement.
 	expect(session.visitedMapViews).toEqual({ world: true, retail: true, industry: false });
+});
+
+it('keeps Inspect land as its own toggle beside Show tracks', () => {
+	const mounted = mountSession();
+	const { session } = mounted;
+	expect(session.inspectLand).toBe(false);
+	expect(session.showTracks).toBe(false);
+
+	session.setInspectLand(true);
+	expect(session.inspectLand).toBe(true);
+	expect(session.showTracks).toBe(false);
+
+	session.setShowTracks(true);
+	expect(session.showTracks).toBe(true);
+	session.setInspectLand(false);
+	expect(session.inspectLand).toBe(false);
+	expect(session.showTracks).toBe(true);
 });
 
 it('delivers the latest transfer and selected route views live', async () => {
@@ -777,6 +797,68 @@ it('an unavailable warehouse fix falls back to inspection', async () => {
 		expect(session.selectedIndustryTileId).toBe(withPump.industrialBuildings[0]!.tileId);
 	} finally {
 		await view.unmount();
+	}
+});
+
+it('resets Inspect land when a placement starts and when a game loads', async () => {
+	const game = { ...createNewGame('convenience', 20260814), cash: 5_000_000 };
+	const { repository, ready } = isolatedRepository(game);
+	await ready;
+	vi.mocked(createSaveRepository).mockResolvedValue(repository);
+	const view = render(RetailSimulationPage);
+	try {
+		await loadAutosaveThroughPage();
+		const { session } = inspectorProps();
+		const inspectButton = page.getByRole('button', { name: 'Inspect land', exact: true });
+		await expect.element(inspectButton).toBeVisible();
+		await inspectButton.click();
+		expect(session.inspectLand).toBe(true);
+		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'true');
+
+		// Build tray hides the button; arming a retail placement turns it off.
+		await page.getByRole('button', { name: /^build\b/i }).click();
+		await expect.element(inspectButton).not.toBeInTheDocument();
+		await page.getByRole('button', { name: /Grocery Market/i }).click();
+		expect(session.inspectLand).toBe(false);
+		await page.getByRole('button', { name: /^cancel$/i }).click();
+		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'false');
+
+		// Loading a game turns it off too.
+		await inspectButton.click();
+		expect(session.inspectLand).toBe(true);
+		await loadAutosaveThroughPage();
+		await expect.poll(() => session.inspectLand).toBe(false);
+		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'false');
+	} finally {
+		await view.unmount();
+	}
+});
+
+it('resets Inspect land when a scenario restarts', async () => {
+	localStorage.clear();
+	const definition = resolveScenarioDefinition({ scenarioId: 'first-profit', version: 1 })!;
+	const started = startScenario(definition, definition.officialSeed);
+	if (!started.ok) throw new Error('invalid scenario fixture');
+	await createBrowserScenarioRepository(localStorage).saveActiveRun(started.value);
+	const { repository, ready } = isolatedRepository(createNewGame('convenience', 20260815));
+	await ready;
+	vi.mocked(createSaveRepository).mockResolvedValue(repository);
+	const view = render(RetailSimulationPage);
+	try {
+		await expect.poll(() => inspectorProps().mode).toBe('scenario');
+		const { session } = inspectorProps();
+		const inspectButton = page.getByRole('button', { name: 'Inspect land', exact: true });
+		await expect.element(inspectButton).toBeVisible();
+		await inspectButton.click();
+		expect(session.inspectLand).toBe(true);
+
+		await page.getByRole('button', { name: /^menu$/i }).click();
+		await page.getByRole('button', { name: /^restart challenge$/i }).click();
+		await expect.poll(() => session.inspectLand).toBe(false);
+		await expect.element(inspectButton).toHaveAttribute('aria-pressed', 'false');
+	} finally {
+		await view.unmount();
+		localStorage.clear();
 	}
 });
 

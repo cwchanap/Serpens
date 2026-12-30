@@ -12,6 +12,7 @@ const i18n: I18nBundle = createI18n('en');
 const mockUpdateSnapshot = vi.fn();
 const mockSetEventHandler = vi.fn();
 const mockSetKeyboardEnabled = vi.fn();
+const mockSetInspectLand = vi.fn();
 const mockGameConfig = vi.fn();
 const mockSetParentSize = vi.fn();
 const mockPause = vi.fn();
@@ -51,6 +52,7 @@ vi.mock('$lib/phaser/cityMapScene', () => {
 			return {
 				setEventHandler: mockSetEventHandler,
 				setKeyboardEnabled: mockSetKeyboardEnabled,
+				setInspectLand: mockSetInspectLand,
 				updateSnapshot: mockUpdateSnapshot,
 				showMapActivity: mockShowMapActivity,
 				setReducedMotion: mockSetReducedMotion,
@@ -269,6 +271,23 @@ describe('CityMap', () => {
 		expect(mockGameConfig).toHaveBeenCalledWith(
 			expect.objectContaining({ render: { maxTextures: 1 } })
 		);
+	});
+
+	it('hands Inspect land to the scene', async () => {
+		const { rerender } = await render(CityMap, {
+			snapshot: stubSnapshot,
+			onTileSelected: vi.fn(),
+			inspectLand: true,
+			i18n
+		});
+		await expect.poll(() => mockSetInspectLand.mock.lastCall).toEqual([true]);
+		await rerender({
+			snapshot: stubSnapshot,
+			onTileSelected: vi.fn(),
+			inspectLand: false,
+			i18n
+		});
+		await expect.poll(() => mockSetInspectLand.mock.lastCall).toEqual([false]);
 	});
 });
 

@@ -20,6 +20,8 @@
 		keyboardEnabled?: boolean;
 		/** Measured height of the guidance card over the map, 0 when none shows. */
 		guidanceHeight?: number;
+		/** Fades the city, shows stores see-through and lets clicks reach the ground. */
+		inspectLand?: boolean;
 		/** Latest route batch. Each new seq is consumed once and forwarded only to an eligible scene. */
 		activity?: MapActivityBatch;
 		i18n: I18nBundle;
@@ -34,6 +36,7 @@
 		paused = false,
 		keyboardEnabled = true,
 		guidanceHeight = 0,
+		inspectLand = false,
 		activity = NO_ACTIVITY,
 		i18n
 	}: Props = $props();
@@ -72,6 +75,10 @@
 
 	$effect(() => {
 		scene?.setKeyboardEnabled(keyboardEnabled);
+	});
+
+	$effect(() => {
+		scene?.setInspectLand(inspectLand);
 	});
 
 	// Follows the OS reduced-motion setting live. The scene draws static activity rings

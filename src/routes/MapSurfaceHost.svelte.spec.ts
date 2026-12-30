@@ -10,9 +10,14 @@ import type { MutationAvailability } from './gameRouteController';
 import { createI18n, type I18nBundle } from '$lib/i18n';
 import { createRoutePreviewGame } from './routePreviewGame';
 import { createMapSession, type MapSessionCommands } from './mapSession.svelte';
+import CityMap from '$lib/components/game/CityMap.svelte';
 import MapSurfaceHost from './MapSurfaceHost.svelte';
 
 vi.mock('phaser');
+vi.mock('$lib/components/game/CityMap.svelte', async (importOriginal) => {
+	const original = await importOriginal<typeof import('$lib/components/game/CityMap.svelte')>();
+	return { ...original, default: vi.fn(original.default) };
+});
 vi.mock('$lib/game/mapRender', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/game/mapRender')>();
 	return { ...actual, createCityMapSnapshot: vi.fn(actual.createCityMapSnapshot) };
@@ -277,5 +282,22 @@ describe('MapSurfaceHost', () => {
 		expect(vi.mocked(createIndustryMapSnapshot).mock.lastCall?.[0]).toBe(mounted.holder.fallback);
 		// Placement previews thread straight through to the render inputs.
 		expect(vi.mocked(createIndustryMapSnapshot).mock.lastCall?.[3]).toBeNull();
+	});
+
+	it('forwards Inspect land from the session to the city map', async () => {
+		const mounted = mountSurface();
+		await expect.element(page.getByRole('region', { name: /city map/i })).toBeVisible();
+		const inspectLand = () => vi.mocked(CityMap).mock.calls.at(-1)![1] as { inspectLand?: boolean };
+		expect(inspectLand().inspectLand).toBe(false);
+
+		mounted.session.setInspectLand(true);
+		await vi.waitFor(() => {
+			expect(inspectLand().inspectLand).toBe(true);
+		});
+
+		mounted.session.setInspectLand(false);
+		await vi.waitFor(() => {
+			expect(inspectLand().inspectLand).toBe(false);
+		});
 	});
 });
