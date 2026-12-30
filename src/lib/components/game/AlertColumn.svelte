@@ -49,7 +49,6 @@
 	// open state go with it, so stale lists cannot reopen on a later return.
 	class ListDisclosure {
 		open = $state(false);
-		trigger: HTMLElement | null = null;
 		readonly group: DisclosureGroup;
 		readonly alertCount: (() => number) | null;
 		node: HTMLElement | null = null;
@@ -315,10 +314,7 @@
 					aria-label={pictureLabel(picture)}
 					title={pictureLabel(picture)}
 					aria-expanded={picture.alerts.length > 1 ? disclosure.open : undefined}
-					onclick={(event) => {
-						disclosure.trigger = event.currentTarget;
-						selectPicture(picture, disclosure);
-					}}
+					onclick={() => selectPicture(picture, disclosure)}
 				>
 					<span class="alert-art">{@render pictureArt(picture.art)}</span>
 					{#if badge !== null}
@@ -343,10 +339,7 @@
 					aria-label={moreLabel}
 					title={moreLabel}
 					aria-expanded={disclosure.open}
-					onclick={(event) => {
-						disclosure.trigger = event.currentTarget;
-						disclosure.toggle();
-					}}
+					onclick={() => disclosure.toggle()}
 				>
 					+{i18n.format.integer(hiddenCount)}
 				</button>

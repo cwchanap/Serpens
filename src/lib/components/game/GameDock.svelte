@@ -291,7 +291,7 @@
 	}
 
 	/* Taller than the frame's 480px limit: the full-size frame leaves the tray less room. */
-	@media (min-width: 601px) and (max-height: 560px) {
+	@media (width > 600px) and (max-height: 560px) {
 		.tray {
 			max-height: calc(100dvh - var(--frame-edge-top) - var(--frame-float-bottom));
 			gap: 0.25rem;
@@ -302,6 +302,7 @@
 			display: flex;
 			align-items: center;
 			gap: 0.5rem;
+			padding-right: 1.25rem;
 		}
 
 		.tray .game-dock-header {
