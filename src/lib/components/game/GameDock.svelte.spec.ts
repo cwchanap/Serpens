@@ -281,6 +281,27 @@ describe('Tray layout', () => {
 		}
 	});
 
+	it('rises above the save-read Retry row in compact landscape windows', async () => {
+		const tallContent = createRawSnippet(() => ({
+			render: () => '<div style="height: 2000px">Tall tray body</div>'
+		}));
+		await page.viewport(844, 390);
+		document.body.style.setProperty('--retry-height', '40px');
+		try {
+			for (const kind of ['drawer', 'tray'] as const) {
+				const { unmount } = render(GameDock, baseProps(kind, { children: tallContent }));
+				const rect = page.getByRole('dialog', { name: 'Stores' }).element().getBoundingClientRect();
+
+				// Float clearance 152 + the Retry row; the top stays below the 70px strip.
+				expect(rect.bottom).toBeCloseTo(390 - 152 - 40, 0);
+				expect(rect.top).toBeGreaterThanOrEqual(70);
+				await unmount();
+			}
+		} finally {
+			document.body.style.removeProperty('--retry-height');
+		}
+	});
+
 	it('keeps the Supply body usable in short landscape windows', async () => {
 		const tallContent = createRawSnippet(() => ({
 			render: () => '<div style="height: 2000px">Tall tray body</div>'
