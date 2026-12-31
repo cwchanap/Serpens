@@ -1,9 +1,9 @@
 {
-  "method": "390x844, CPU throttled 4x, fully zoomed-out angled map, mouse dragged continuously ~4s; rAF callback duration = time to prepare a frame; WebGL drawArrays/drawElements calls counted per frame.",
+  "method": "390x844, CPU throttled 4x, fully zoomed-out angled map, mouse dragged continuously ~4s; rAF callback duration = time to prepare a frame; WebGL drawArrays/drawElements calls counted per frame. fps = (frames - 1) / seconds, using the span between first and last rAF callback start.",
   "zoom": "0.6000",
   "frames": 10,
   "seconds": 5.1531999998092655,
-  "fps": 1.9405417993421812,
+  "fps": 1.7465,
   "framePrepareMsMedian": 81.5,
   "framePrepareMsMean": 79.08999991416931,
   "drawCallsMedian": 915,
