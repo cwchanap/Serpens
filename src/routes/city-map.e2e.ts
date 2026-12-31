@@ -3,6 +3,7 @@ import { DISTRICT_GROUND_ART } from '../lib/assets/gameArt';
 import { createFoundingGameAtTile } from '../lib/game/placement';
 import { createNewGame } from '../lib/game/state';
 import type { GameState } from '../lib/game/types';
+import { createI18n } from '../lib/i18n';
 import { getFrameMargin } from '../lib/phaser/mapCameraFrame';
 import {
 	MAP_TILE_WIDTH,
@@ -50,6 +51,13 @@ function downtownGroceryGame(): GameState {
 		tileId: DOWNTOWN_STORE_TILE,
 		seed: 12
 	});
+}
+
+function fixtureTileAt(game: GameState, x: number, y: number) {
+	const city = game.cities.find(({ id }) => id === game.activeCityId);
+	const tile = city?.tiles.find((candidate) => candidate.x === x && candidate.y === y);
+	if (!tile) throw new Error(`Fixture tile ${x}, ${y} missing`);
+	return tile;
 }
 
 /** A point in a grocery store's picture, addressed by its source image pixel. */
@@ -306,8 +314,21 @@ for (const [name, options] of [
 		await expect(
 			tileInspector.getByRole('heading', { name: 'Tile 25, 18', exact: true })
 		).toBeVisible();
-		for (const label of ['Demand', 'Rent', 'Foot traffic', 'Customer fit']) {
-			await expect(tileInspector.getByText(label, { exact: true })).toBeVisible();
+		const inspectedTile = fixtureTileAt(game, 25, 18);
+		const i18n = createI18n('en');
+		const expectedStats: [string, string][] = [
+			[i18n.t('tileInspector.demand'), String(inspectedTile.demand)],
+			[i18n.t('tileInspector.rent'), i18n.format.currency(inspectedTile.rent)],
+			[i18n.t('tileInspector.footTraffic'), String(inspectedTile.footTraffic)],
+			[i18n.t('tileInspector.customerFit'), String(inspectedTile.customerFit)]
+		];
+		const statRows = tileInspector.locator('.tile-stats > div');
+		await expect(statRows).toHaveCount(expectedStats.length);
+		for (const [label, value] of expectedStats) {
+			const row = statRows.filter({ has: page.locator('dt', { hasText: label }) });
+			await expect(row).toHaveCount(1);
+			await expect(row.locator('dt')).toHaveText(label);
+			await expect(row.locator('dd')).toHaveText(value);
 		}
 		await expect(storeDrawer(page)).toHaveCount(0);
 		expect((await readAutoSave(page)).stores.length).toBe(storesBefore);
