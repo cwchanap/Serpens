@@ -175,6 +175,18 @@ const RETIRED_TERRAIN_PICTURES = [
 	'campus-tile-3.png',
 	'tree-decoration.png'
 ] as const;
+const RETIRED_TERRAIN_STEMS = [
+	'commercial-tile',
+	'residential-tile',
+	'downtown-tile',
+	'mall-tile',
+	'campus-tile',
+	'tree-decoration'
+] as const;
+const RETIRED_TERRAIN_STEM_PATTERN = new RegExp(
+	`(?<![a-z0-9-])(?:${RETIRED_TERRAIN_STEMS.join('|')})(?![a-z])`,
+	'g'
+);
 
 function staticPath(assetPath: string): string {
 	return join(process.cwd(), 'static', assetPath.replace(/^\//, ''));
@@ -186,6 +198,25 @@ function productionSourceFiles(directory: string): string[] {
 		if (entry.isDirectory()) return productionSourceFiles(path);
 		return /\.(spec|test|e2e)\./.test(entry.name) ? [] : [path];
 	});
+}
+
+function retiredTerrainStemMatches(source: string): string[] {
+	return [...source.matchAll(RETIRED_TERRAIN_STEM_PATTERN)].map((match) => match[0]);
+}
+
+function collectGameAssetPaths(value: unknown, paths = new Set<string>()): Set<string> {
+	if (typeof value === 'string') {
+		if (value.startsWith('/assets/game/')) paths.add(value);
+		return paths;
+	}
+	if (Array.isArray(value)) {
+		for (const item of value) collectGameAssetPaths(item, paths);
+		return paths;
+	}
+	if (value && typeof value === 'object') {
+		for (const nested of Object.values(value)) collectGameAssetPaths(nested, paths);
+	}
+	return paths;
 }
 
 function imageStats(assetPath: string): {
@@ -473,16 +504,35 @@ describe('game art asset constants', () => {
 		}
 	});
 
+	it('matches retired terrain stems at name boundaries', () => {
+		expect(retiredTerrainStemMatches('/assets/game/terrain/residential-tile-${n}.png')).toEqual([
+			'residential-tile'
+		]);
+		expect(retiredTerrainStemMatches('/assets/game/terrain/not-residential-tile.png')).toEqual([]);
+		expect(retiredTerrainStemMatches('/assets/game/terrain/residential-tiles.png')).toEqual([]);
+	});
+
 	it('keeps retired terrain pictures out of production source files', () => {
 		expect(RETIRED_TERRAIN_PICTURES).toHaveLength(17);
 		const references = productionSourceFiles(join(process.cwd(), 'src')).flatMap((file) => {
 			const source = readFileSync(file, 'utf8');
-			return RETIRED_TERRAIN_PICTURES.filter((picture) => source.includes(picture)).map(
-				(picture) => `${file}: ${picture}`
-			);
+			return retiredTerrainStemMatches(source).map((stem) => `${file}: ${stem}`);
 		});
 
 		expect(references).toEqual([]);
+	});
+
+	it('exports no paths for retired terrain pictures', () => {
+		const paths = new Set<string>();
+		for (const exported of Object.values(gameArt)) {
+			collectGameAssetPaths(exported, paths);
+		}
+
+		expect(paths.size).toBeGreaterThan(100);
+		const retired = [...paths].flatMap((path) =>
+			retiredTerrainStemMatches(path).map((stem) => `${path}: ${stem}`)
+		);
+		expect(retired).toEqual([]);
 	});
 
 	it('defines styled road and river connector art without using the legacy road intersection tile', () => {
