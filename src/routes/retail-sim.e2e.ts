@@ -2972,11 +2972,22 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 		.toEqual({ top: Math.round(smallestStripBottom), bottom: Math.round(smallestBottomBarBox.y) });
 
 	expect(Number(await smallestCanvas.getAttribute('data-map-world-height'))).toBeGreaterThan(0);
+	await expect(page.locator('[data-frame-part="top-strip"]')).toBeVisible();
+	await expect(timeControls(page)).toBeVisible();
+	await expect(page.locator('[data-frame-part="bottom-bar"]')).toBeVisible();
 	await clickCanvasTile(page, smallestCanvas, 0, 47);
 	const cornerInspector = page.getByRole('dialog', { name: /tile details/i });
 	await expect(cornerInspector).toBeVisible();
 	await expect(
 		cornerInspector.getByRole('heading', { name: 'Tile 0, 47', exact: true })
+	).toBeVisible();
+	await page.getByRole('button', { name: /close tile inspector/i }).click();
+	await expect(cornerInspector).toHaveCount(0);
+
+	await clickCanvasTile(page, smallestCanvas, 55, 47);
+	await expect(cornerInspector).toBeVisible();
+	await expect(
+		cornerInspector.getByRole('heading', { name: 'Tile 55, 47', exact: true })
 	).toBeVisible();
 	await page.getByRole('button', { name: /close tile inspector/i }).click();
 	await expect(cornerInspector).toHaveCount(0);
