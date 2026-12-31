@@ -556,7 +556,7 @@ test('wheel, pan keys, Escape and right-click', async ({ browser }) => {
 	// Right-click cancels a rail route, as before the angled view.
 	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
 	await expect(status).toBeVisible();
-	const { x, y } = await exposeMapPoint(page, canvas, await tileMapPoint(canvas, 28, 24));
+	const { x, y } = await exposeMapPoint(page, canvas, tileMapPoint(28, 24));
 	await page.mouse.click(x, y, { button: 'right' });
 	await expect(status).toHaveCount(0);
 	await expect(inspector).toHaveCount(0);

@@ -1365,76 +1365,68 @@ test('desktop map runs edge to edge behind the opening guidance card', async ({ 
 	}
 });
 
-/** Holds a pan key until the camera stops, then returns the world's top and bottom edges on screen. */
-async function panToWorldEdge(
-	page: Page,
-	key: 'w' | 's'
-): Promise<{ top: number; bottom: number }> {
+/** Holds a pan key until the camera stops. */
+async function panToWorldEdge(page: Page, key: 'w' | 's' | 'a' | 'd'): Promise<void> {
 	const canvas = activeMapCanvas(page);
-	const viewY = () => canvas.getAttribute('data-map-view-y');
-	const start = await viewY();
+	const attribute = key === 'w' || key === 's' ? 'data-map-view-y' : 'data-map-view-x';
+	const view = () => canvas.getAttribute(attribute);
+	const start = await view();
 	await page.keyboard.down(key);
 	try {
 		let previous = start;
+		let stableReads = 0;
 		await expect
 			.poll(
 				async () => {
-					const current = await viewY();
-					const stopped = current !== start && current === previous;
+					const current = await view();
+					stableReads = current !== start && current === previous ? stableReads + 1 : 0;
 					previous = current;
-					return stopped;
+					return stableReads >= 2;
 				},
-				{ timeout: 60_000, intervals: [400] }
+				{ timeout: 60_000, intervals: [250] }
 			)
 			.toBe(true);
 	} finally {
 		await page.keyboard.up(key);
 	}
-	return canvas.evaluate((node) => {
-		const read = (name: string) => Number(node.getAttribute(name));
-		const originY =
-			node.getBoundingClientRect().y - read('data-map-view-y') * read('data-map-zoom');
-		return {
-			top: originY,
-			bottom: originY + read('data-map-world-height') * read('data-map-zoom')
-		};
-	});
 }
 
-test('retail map edges stop at the visible area with and without the guidance card', async ({
+test('retail map corners come out from under the frame with and without the guidance card', async ({
 	browser
 }) => {
 	test.slow();
-	const { context, page } = await openGame(browser, { game: createNewGame('convenience', 42) });
+	test.setTimeout(300_000);
+	const game = createNewGame('convenience', 42);
+	const { width, height } = game.cities[0]!;
+	const { context, page } = await openGame(browser, { game });
 	try {
 		await waitRetailReady(page);
 		await pauseActiveSimulation(page);
 		const guidance = page.getByTestId('opening-guidance');
 		await expect(guidance).toBeVisible();
+		const canvas = activeMapCanvas(page);
+		const isExposed = async (x: number, y: number) =>
+			(await locateMapPoint(canvas, tileCenter(x, y))).exposed;
 
-		// Desktop: the last row can always be panned out from under the card.
-		for (const viewport of [DEFAULT_VIEWPORT, { width: 683, height: 720 }]) {
+		for (const viewport of [
+			DEFAULT_VIEWPORT,
+			{ width: 683, height: 720 },
+			{ width: 390, height: 844 }
+		]) {
 			await page.setViewportSize(viewport);
-			await waitForCamera(page, activeMapCanvas(page));
+			if (viewport.width === 390) await dismissGuidance(page);
+			await waitForCamera(page, canvas);
 			await panToWorldEdge(page, 'w');
-			const { bottom } = await panToWorldEdge(page, 's');
-			const card = (await guidance.boundingBox())!;
-			expect.soft(bottom, `${viewport.width}px`).toBeLessThanOrEqual(card.y + 1);
-			expect.soft(bottom, `${viewport.width}px`).toBeGreaterThan(card.y - 32);
+			expect.soft(await isExposed(0, 0), `back corner, ${viewport.width}px`).toBe(true);
+			await panToWorldEdge(page, 'd');
+			expect.soft(await isExposed(width - 1, 0), `right corner, ${viewport.width}px`).toBe(true);
+			await panToWorldEdge(page, 's');
+			expect
+				.soft(await isExposed(width - 1, height - 1), `front corner, ${viewport.width}px`)
+				.toBe(true);
+			await panToWorldEdge(page, 'a');
+			expect.soft(await isExposed(0, height - 1), `left corner, ${viewport.width}px`).toBe(true);
 		}
-
-		// Phone: the canvas is already inset, so no empty band opens past the edges.
-		await page.setViewportSize({ width: 390, height: 844 });
-		await dismissGuidance(page);
-		await waitForCamera(page, activeMapCanvas(page));
-		// Up first: the camera may already rest on the bottom edge, where `s` cannot move it.
-		const { top } = await panToWorldEdge(page, 'w');
-		const canvas = (await activeMapCanvas(page).boundingBox())!;
-		expect.soft(Math.abs(top - canvas.y), 'phone top').toBeLessThanOrEqual(2);
-		const { bottom } = await panToWorldEdge(page, 's');
-		const time = (await timeControls(page).boundingBox())!;
-		expect.soft(bottom, 'phone bottom').toBeLessThanOrEqual(time.y + 1);
-		expect.soft(bottom, 'phone bottom').toBeGreaterThan(time.y - 32);
 	} finally {
 		await context.close();
 	}

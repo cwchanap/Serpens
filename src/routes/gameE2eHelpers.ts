@@ -228,11 +228,9 @@ export async function waitForCamera(page: Page, canvas: Locator): Promise<void> 
 	throw new Error(`Camera attributes never settled: ${previous}`);
 }
 
-/** The middle of a tile on the map that this canvas shows: angled or flat. */
-export async function tileMapPoint(canvas: Locator, x: number, y: number): Promise<MapPoint> {
-	return (await canvas.getAttribute('data-map-projection')) === 'isometric'
-		? tileCenter(x, y)
-		: { x: x * 32 + 16, y: y * 32 + 16 };
+/** The middle of a tile on the angled map. */
+export function tileMapPoint(x: number, y: number): MapPoint {
+	return tileCenter(x, y);
 }
 
 /** Where a map point is on the page now, and whether a click there reaches the canvas. */
@@ -323,7 +321,7 @@ export async function clickCanvasTile(
 	x: number,
 	y: number
 ): Promise<void> {
-	await clickMapPoint(page, canvas, await tileMapPoint(canvas, x, y));
+	await clickMapPoint(page, canvas, tileMapPoint(x, y));
 }
 
 // ---- Panels --------------------------------------------------------------
