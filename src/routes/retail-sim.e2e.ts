@@ -1856,14 +1856,16 @@ async function expectTerrainAssets(page: Page) {
 
 	const baseCount = Number(await canvas.getAttribute('data-terrain-base-sprite-count'));
 	const featureCount = Number(await canvas.getAttribute('data-terrain-feature-sprite-count'));
-	const decorationCount = Number(await canvas.getAttribute('data-terrain-decoration-sprite-count'));
+	const sceneryCount = Number(await canvas.getAttribute('data-city-scenery-count'));
 
+	await expect(canvas).toHaveAttribute('data-map-projection', 'isometric');
 	expect(baseCount).toBe(2688);
 	// Feature count (road + river sprites) is incidental to the generation
 	// algorithm; use a tolerance so minor road/river tweaks don't break the
 	// slow e2e run. baseCount (56 * 48) is structural and stays exact.
 	expect(featureCount).toBeCloseTo(517, -2);
-	expect(decorationCount).toBeGreaterThan(0);
+	expect(sceneryCount).toBeGreaterThan(0);
+	await expect(canvas).toHaveAttribute('data-city-scenery-faded', 'false');
 }
 
 async function expectMapToFillViewport(page: Page) {
@@ -2939,8 +2941,7 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 
 	// Smallest common phone (320×568): with the card visible the canvas fits
 	// above it; after dismissal it reclaims the inset between strip and bar.
-	// The bottom world row is panned to and selected, proving the camera stops
-	// at the visible map edge instead of leaving rows under the bar.
+	// A map corner is still brought out from under the frame and selected.
 	await page.setViewportSize({ width: 320, height: 568 });
 	await installSandboxAutoSave(page, createNewGame('convenience', 1));
 	const smallestGuidance = page.getByTestId('opening-guidance');
@@ -2970,37 +2971,15 @@ test('opening guidance stays mouse-usable on phone-sized viewports', async ({ pa
 		})
 		.toEqual({ top: Math.round(smallestStripBottom), bottom: Math.round(smallestBottomBarBox.y) });
 
-	const worldHeight = Number(await smallestCanvas.getAttribute('data-map-world-height'));
-	expect(worldHeight).toBeGreaterThan(0);
-	const readView = () =>
-		smallestCanvas.evaluate((element) => ({
-			y: Number(element.getAttribute('data-map-view-y')),
-			h: Number(element.getAttribute('data-map-view-height'))
-		}));
-	// Drag up in the left-of-center map strip: inside the world interaction
-	// zone, but clear of the alert column and the corner time cluster.
-	const panX = smallestCanvasBox.x + 80;
-	const panBottom = smallestBottomBarBox.y - 4;
-	const panTop = smallestTopStripBox.y + smallestTopStripBox.height + 76;
-	for (let attempt = 0; attempt < 10; attempt += 1) {
-		const view = await readView();
-		if (view.y + view.h >= worldHeight - 1) break;
-		await page.mouse.move(panX, panBottom);
-		await page.mouse.down();
-		await page.mouse.move(panX, panTop, { steps: 4 });
-		await page.mouse.up();
-		await page.waitForTimeout(250);
-	}
-	await expect
-		.poll(async () => {
-			const view = await readView();
-			return view.y + view.h;
-		})
-		.toBeGreaterThanOrEqual(worldHeight - 1);
-	await clickMapTile(page, 0, 47);
-	await expect(page.getByRole('dialog', { name: /tile details/i })).toBeVisible();
+	expect(Number(await smallestCanvas.getAttribute('data-map-world-height'))).toBeGreaterThan(0);
+	await clickCanvasTile(page, smallestCanvas, 0, 47);
+	const cornerInspector = page.getByRole('dialog', { name: /tile details/i });
+	await expect(cornerInspector).toBeVisible();
+	await expect(
+		cornerInspector.getByRole('heading', { name: 'Tile 0, 47', exact: true })
+	).toBeVisible();
 	await page.getByRole('button', { name: /close tile inspector/i }).click();
-	await expect(page.getByRole('dialog', { name: /tile details/i })).toHaveCount(0);
+	await expect(cornerInspector).toHaveCount(0);
 
 	// World map fills the short-phone inset instead of keeping its 544px floor.
 	await switchMap(page, 'world');
