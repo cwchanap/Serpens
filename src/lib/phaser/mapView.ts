@@ -170,7 +170,7 @@ export class MapView {
 
 	private mapSize = { width: 0, height: 0 };
 	private standing: { picture: MapPicture; image: Phaser.GameObjects.Image | null }[] = [];
-	private scenery: { picture: MapSceneryPicture; image: Phaser.GameObjects.Image }[] = [];
+	private scenery: Phaser.GameObjects.Image[] = [];
 	private sceneryFaded = false;
 	private hoverPointer: MapPoint | null = null;
 	private hoverTile: MapPoint | null = null;
@@ -346,21 +346,17 @@ export class MapView {
 	}
 
 	/** Replaces the scenery. Scenery stays put across setPictures and has its own shadows. */
-	setScenery(pictures: readonly MapSceneryPicture[]): void {
+	setScenery(pictures: readonly MapSceneryPicture[]): number {
 		this.clearScenery();
-		const scenery: { picture: MapSceneryPicture; image: Phaser.GameObjects.Image }[] = [];
+		this.sceneryShadows.clear();
 		for (const picture of pictures) {
 			const image = this.addSceneryImage(picture);
-			if (image) scenery.push({ picture, image });
-		}
-		this.scenery = scenery.sort(
-			(a, b) => footprintDepth(b.picture.footprint) - footprintDepth(a.picture.footprint)
-		);
-		this.sceneryShadows.clear();
-		for (const { picture } of this.scenery) {
+			if (!image) continue;
+			this.scenery.push(image);
 			if (picture.castsShadow) this.drawShadow(this.sceneryShadows, picture.footprint);
 		}
 		this.sceneryShadows.setVisible(!this.sceneryFaded);
+		return this.scenery.length;
 	}
 
 	/** Fades the scenery without rebuilding it, and hides its shadows while faded. */
@@ -368,7 +364,7 @@ export class MapView {
 		if (this.sceneryFaded === faded) return;
 		this.sceneryFaded = faded;
 		const alpha = faded ? SCENERY_FADED_ALPHA : 1;
-		for (const { image } of this.scenery) image.setAlpha(alpha);
+		for (const image of this.scenery) image.setAlpha(alpha);
 		this.sceneryShadows.setVisible(!faded);
 	}
 
@@ -438,7 +434,7 @@ export class MapView {
 	}
 
 	private clearScenery(): void {
-		for (const { image } of this.scenery) image.destroy();
+		for (const image of this.scenery) image.destroy();
 		this.scenery = [];
 	}
 
