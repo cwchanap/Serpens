@@ -542,7 +542,7 @@ describe('game art asset constants', () => {
 		}
 		const registered = [...paths].filter((path) => path.startsWith('/assets/game/terrain/')).sort();
 		const disk = readdirSync(staticPath('/assets/game/terrain'))
-			.filter((name) => !name.startsWith('.'))
+			.filter((name) => name !== '.DS_Store' && name !== 'Thumbs.db')
 			.map((name) => `/assets/game/terrain/${name}`)
 			.sort();
 
