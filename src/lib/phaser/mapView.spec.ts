@@ -235,10 +235,12 @@ describe('scenery', () => {
 	test('keeps its painted size, stands in the same depth order and is never measured', () => {
 		const { mock, view, measurePicture, sceneryShadows } = setup({ textures: TEXTURES });
 		expect(measurePicture).toHaveBeenCalledTimes(1);
-		view.setScenery([
-			scenery(4, 4, { textureKey: 'tower', size: 2, castsShadow: true }),
-			scenery(10, 10, { textureKey: 'tree' })
-		]);
+		expect(
+			view.setScenery([
+				scenery(4, 4, { textureKey: 'tower', size: 2, castsShadow: true }),
+				scenery(10, 10, { textureKey: 'tree' })
+			])
+		).toBe(2);
 		expect(measurePicture).toHaveBeenCalledTimes(1);
 		expect(view.hasPicture('tree')).toBe(false);
 		expect(mock.frames.get('tree')?.visible).toBeUndefined();

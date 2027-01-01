@@ -182,6 +182,7 @@ export class CityMapScene extends Phaser.Scene {
 
 	/** On: the city fades, stores are see-through and a click means the ground tile. */
 	setInspectLand(show: boolean): void {
+		if (this.inspectLand === show) return;
 		this.inspectLand = show;
 		this.renderSnapshot();
 	}
@@ -316,15 +317,24 @@ export class CityMapScene extends Phaser.Scene {
 
 		let expectedFeatureTileCount = 0;
 		let featureSpriteCount = 0;
+		const featureGroups = new Map<string, CityMapTileRender[]>();
 		for (const tile of snapshot.tiles) {
 			if (tile.feature === null) continue;
 			expectedFeatureTileCount += 1;
 			const art = getFeatureTerrainArt(tile);
 			if (!art) continue;
 			const textureKey = cityTextureKey(art.path);
+			const group = featureGroups.get(textureKey);
+			if (group) group.push(tile);
+			else featureGroups.set(textureKey, [tile]);
+		}
+
+		for (const [textureKey, tiles] of featureGroups) {
 			if (!this.textures.exists(textureKey)) continue;
-			view.addTilePicture(features, textureKey, tile.x, tile.y, getTerrainTextureAngle(tile));
-			featureSpriteCount += 1;
+			for (const tile of tiles) {
+				view.addTilePicture(features, textureKey, tile.x, tile.y, getTerrainTextureAngle(tile));
+				featureSpriteCount += 1;
+			}
 		}
 
 		this.publish({
@@ -358,10 +368,7 @@ export class CityMapScene extends Phaser.Scene {
 			});
 		}
 
-		this.objects!.view.setScenery(pictures);
-		this.sceneryCount = pictures.filter((picture) =>
-			this.textures.exists(picture.textureKey)
-		).length;
+		this.sceneryCount = this.objects!.view.setScenery(pictures);
 	}
 
 	// ---- Stores, rivals and previews -------------------------------------------

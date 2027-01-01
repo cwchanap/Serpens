@@ -471,7 +471,7 @@ describe('ground and features', () => {
 		}
 	});
 
-	test('uses connector art and rotation rules for roads and the river', () => {
+	test('uses connector art and rotation rules for roads and the river, grouped by picture', () => {
 		expect.assertions(3);
 		const tiles = [
 			makeTile({
@@ -483,22 +483,6 @@ describe('ground and features', () => {
 				roadVariant: 'horizontal'
 			}),
 			makeTile({
-				id: 'road-v',
-				x: 1,
-				y: 0,
-				terrain: 'transit',
-				feature: 'road',
-				roadVariant: 'vertical'
-			}),
-			makeTile({
-				id: 'road-x',
-				x: 2,
-				y: 0,
-				terrain: 'transit',
-				feature: 'road',
-				roadVariant: 'intersection'
-			}),
-			makeTile({
 				id: 'river-v',
 				x: 3,
 				y: 0,
@@ -507,12 +491,28 @@ describe('ground and features', () => {
 				riverVariant: 'vertical'
 			}),
 			makeTile({
+				id: 'road-v',
+				x: 1,
+				y: 0,
+				terrain: 'transit',
+				feature: 'road',
+				roadVariant: 'vertical'
+			}),
+			makeTile({
 				id: 'river-h',
 				x: 4,
 				y: 0,
 				terrain: 'green',
 				feature: 'river',
 				riverVariant: 'horizontal'
+			}),
+			makeTile({
+				id: 'road-x',
+				x: 2,
+				y: 0,
+				terrain: 'transit',
+				feature: 'road',
+				roadVariant: 'intersection'
 			}),
 			makeTile({
 				id: 'river-corner',
@@ -529,12 +529,12 @@ describe('ground and features', () => {
 		expect(images.map((image) => image.textureKey)).toEqual([
 			`city:${TERRAIN_ART.road.path}`,
 			`city:${TERRAIN_ART.road.path}`,
+			`city:${TERRAIN_ART.river.path}`,
+			`city:${TERRAIN_ART.river.path}`,
 			`city:${ROAD_TERRAIN_CONNECTOR_ART.intersection.path}`,
-			`city:${TERRAIN_ART.river.path}`,
-			`city:${TERRAIN_ART.river.path}`,
 			`city:${RIVER_TERRAIN_CONNECTOR_ART['corner-ne'].path}`
 		]);
-		expect(images.map((image) => image.last('setAngle')?.[0])).toEqual([45, 135, 45, 45, 135, 45]);
+		expect(images.map((image) => image.last('setAngle')?.[0])).toEqual([45, 135, 45, 135, 45, 45]);
 		expect(canvas).toMatchObject({
 			terrainAssetMode: 'image',
 			terrainFeatureSpriteCount: '6'
@@ -880,6 +880,19 @@ describe('inspect land', () => {
 		events.length = 0;
 		tapPoint(roof);
 		expect(events).toEqual([{ type: 'tileSelected', tileId: 't-4-4' }]);
+	});
+
+	test('does not redraw for the state Inspect land already has', () => {
+		expect.assertions(2);
+		const { scene, mock } = setup(makeSnapshot({ stores: [makeStore('s1', 4, 4)] }));
+		const solid = storeImage(mock)[0];
+		scene.setInspectLand(false);
+		expect(storeImage(mock)[0]).toBe(solid);
+
+		scene.setInspectLand(true);
+		const faded = storeImage(mock)[0];
+		scene.setInspectLand(true);
+		expect(storeImage(mock)[0]).toBe(faded);
 	});
 });
 
