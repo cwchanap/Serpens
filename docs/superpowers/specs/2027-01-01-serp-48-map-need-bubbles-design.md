@@ -1,0 +1,96 @@
+# SERP-48: Need bubbles on the map design
+
+- **Ticket:** [SERP-48 - [UI] 9. Need bubbles over stores and factories on the map](https://app.plane.so/cwchanap/browse/SERP-48/)
+- **Parent:** [SERP-36 - Redesign the game screen](https://app.plane.so/cwchanap/browse/SERP-36/)
+- **Mockups:** `need-bubbles-shops.jpg`, `need-bubbles-industry.jpg`, `need-bubbles-phone.jpg` and `need-bubbles-zoom-and-kinds.jpg`, attached to the ticket, with a clickable HTML version linked there. They show the bubbles on real captures of both angled maps, and replace the flat-map mockup for this ticket.
+- **Builds on:** SERP-58, [PR #99](https://github.com/cwchanap/Serpens/pull/99). Start after it is merged. File names below are those of that branch.
+- **Plan:** [2027-01-01-serp-48-map-need-bubbles.md](../plans/2027-01-01-serp-48-map-need-bubbles.md)
+
+## Goal
+
+The player sees on the map itself which store or building needs help, and with what. One picture floats over it, and a click on the picture opens that store or building.
+
+## Scope
+
+In scope:
+
+- One bubble per store on the shops map, and per building on the industry map, for the most urgent alert about it.
+- The same bubble on both maps: look, size, draw order, hover and click.
+- Canvas attributes that let tests count, find and click bubbles.
+
+Not in scope:
+
+- New alert kinds, and any change to alert rules, the alert column, panels, saves or balance.
+- New art. All pictures exist.
+- Counts, days left or animation on a bubble, and bubbles on the world map.
+- New text. The alert column already names the same alerts for screen readers.
+
+## What a bubble shows
+
+Only alerts that name a store or a building can have a bubble. That is six of today's kinds. The order is the one of `ALERT_KIND_TABLE`, so the map agrees with the alert column.
+
+| Order | Alert | Picture | Map |
+| --- | --- | --- | --- |
+| 1 | A product is sold out or too low (`store-stock`) | That product | Shops |
+| 2 | Factory blocked (`factory-blocked`) | The alert icon | Industry |
+| 3 | No warehouse in the city (`industry-warehouse-missing`) | A warehouse | Industry |
+| 4 | No rail link (`industry-rail-disconnected`) | The rail icon | Industry |
+| 5 | Too few workers (`store-understaffed`) | The people icon | Shops |
+| 6 | A product will run short or spoil (`store-stock-risk`) | That product | Shops |
+
+- **The picture is not always the one in the alert column.** For alerts 2 to 5, the column shows the store or the building itself. Above that same building it would say nothing. So the bubble shows what is missing, as the ticket asks.
+- **Several products low:** the product is the one that the alert column shows for that store.
+- **Factory blocked has no product to show.** Missing inputs are imported today, so a factory is only blocked when its city or recipe data is missing. That is rare, and the alert icon is honest about it.
+- **Missing warehouse or rail** stays one alert per city, on one building. The other unlinked buildings keep their status dot.
+- A stalled building raises no alert, so it keeps its dot too.
+
+## When bubbles show
+
+Bubbles show in the normal view only. They are hidden:
+
+- while a store or building is placed, as the ticket says;
+- while a rail route is drawn, because a click then means a waypoint;
+- while **Inspect land** or **Show tracks** is on. This is new. Both buttons came after the ticket, and they exist to show and click the ground behind a building, which a bubble would cover.
+
+So one rule covers all cases: no bubble while the map is in a mode where clicks are meant for the ground. Drawers, trays and the running clock don't matter. On the industry map the status dot comes back while the bubble is hidden.
+
+## Look and behavior
+
+- A cream card with rounded corners and a small tail that points at the top of the picture below it. The border has the alert's color from `ALERT_KIND_TABLE`, which is red for all six kinds today.
+- **Always 44 screen pixels wide**, at every zoom, like the status dots. That is readable at the furthest zoom, and large enough to tap on a phone. The earlier mockup let it grow a little with the zoom; a fixed size is simpler and was about the same at the first view.
+- It is drawn over everything else on the map: city, stores, factories, dots and outlines.
+- At the furthest zoom, bubbles of stores that touch can overlap. The one nearer the viewer is on top, for drawing and for clicks. Both stay visible in part. Spreading them out is not worth the code.
+- **Click and hover:** the card belongs to its store or building, even over land or another building. It uses the same tile event as a click on the building, so nothing new is needed outside the map. A click beside the card works as before. Land under a card can be read with Inspect land.
+- On the industry map the bubble replaces that building's status dot.
+
+## Architecture
+
+```text
+page: one alert list ──┬─→ alert column (as today)
+                       └─→ mapNeeds.ts ─→ map snapshots ─→ scenes ─→ bubble layer in the map view
+```
+
+| Part | Responsibility | Knows about |
+| --- | --- | --- |
+| `src/lib/game/mapNeeds.ts`, new and pure | Picks the most urgent alert per store and building, and its picture | Alerts, stock contexts, `gameArt.ts` |
+| `alerts.ts` | Owns the one urgency comparison. It moves here from `alertReadModel.ts`, which keeps using it | Alert kinds |
+| `mapRender.ts`, `industryMapRender.ts` | Each store and building in a snapshot gains `need`: the picture, the kind and the color, or null | The result of `mapNeeds.ts` |
+| `src/lib/phaser/mapBubbles.ts`, new | Draws the cards, keeps their size when the zoom changes, and answers "which bubble is at this point" | Phaser, a footprint and a texture. No stores, factories or alerts |
+| `mapView.ts` | Owns the bubble layer, and asks it first when picking | The bubble layer |
+| The two scenes | Say which bubbles exist and when they are hidden. The industry scene skips the dot under a bubble | Their snapshot |
+
+Decisions:
+
+- **Alerts are worked out once.** The page already derives the alert list and the stock contexts. It derives the needs from those same values and hands them to `MapSurfaceHost.svelte`. The snapshot builders don't collect alerts again, so the map and the column can't disagree, and no day costs more.
+- **The snapshot always holds the need.** Hiding is up to the scene, because Inspect land and Show tracks are scene switches that are not in the snapshot.
+- **Bubbles are Phaser objects, not HTML over the canvas.** HTML would need its own copy of the camera, and would block dragging.
+- **The card is drawn by code**, like the status dots and outlines. It is a frame, not game art. Only the picture inside is art.
+- **One list of pictures** in `gameArt.ts` holds everything that a bubble can show. Both scenes load it. A need with a picture outside that list fails a test.
+- Bubbles are rebuilt with each snapshot, like the standing pictures. There are a few dozen at most.
+
+Two attributes on both canvases, for tests: `data-map-bubble-count` is the number of bubbles drawn now, so it is 0 while they are hidden. `data-map-bubbles` lists the id, the picture and the middle of the card for each.
+
+## Risks
+
+- **Existing E2E tests click on land and on status dots.** A bubble can now sit there. `readMarker` in `industry-map.e2e.ts` in particular looks for a dot over buildings that will have a rail or warehouse bubble. The plan handles this as its own step.
+- **More textures.** Both maps draw one texture per call (`render.maxTextures: 1`), so each bubble adds a few draw calls. Against the 915 calls of the zoomed-out shops map, this is small. The PR records the number.
