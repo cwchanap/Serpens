@@ -123,6 +123,7 @@ Scenery is a second set of standing pictures, next to the pictures that can be c
 - **It keeps its painted scale.** The map view stretches the visible part of a building to the width of its footprint. That is right for stores and factories, but the narrow tree would become 168 map pixels high instead of 74, taller than any building. City pieces were all painted at one scale, so the width of the whole file is the width of the footprint. Scenery is therefore not measured when the map starts. That also saves 19 pixel masks that nothing would read.
 - **It stays until it changes.** `setPictures` rebuilds every picture for each new snapshot, which is fine for 50 buildings. About 1,000 scenery pieces are only rebuilt when their input changes, not on every game day or selection. See below for what counts as a change.
 - **It has its own fade.** Fading changes the strength of the pieces that are there, and rebuilds nothing.
+- **It is hidden off-screen.** Each frame the map view compares every piece's picture bounds with the current camera view and hides the rest. This is visibility only; fading still uses alpha.
 - **It has its own shadow layer.** `setPictures` clears the shared shadow layer on every snapshot, so city shadows can't live there. The scenery's shadows are only redrawn with the scenery. They are hidden while the city is faded, or they would darken the land colours.
 
 **When the scenery is rebuilt.** The scene compares two things, and keeps them apart:

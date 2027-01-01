@@ -59,6 +59,8 @@ const SLAB_COLOR = 0x4a3220;
 const SLAB_HEIGHT = 16;
 const SHADOW_COLOR = 0x140c18;
 const SHADOW_LAYERS = 4;
+/** Small rounding slack; the current camera rectangle below does not lag a frame behind. */
+const SCENERY_CULL_MARGIN = MAP_TILE_WIDTH / 8;
 const HOVER_COLOR = 0xb8862f;
 const SELECTION_COLOR = 0xd4a852;
 
@@ -235,6 +237,7 @@ export class MapView {
 		this.panWithKeys(deltaMs);
 		this.revealPending();
 		this.updateHover();
+		this.updateSceneryVisibility();
 		this.publishCamera();
 	}
 
@@ -436,6 +439,30 @@ export class MapView {
 	private clearScenery(): void {
 		for (const image of this.scenery) image.destroy();
 		this.scenery = [];
+	}
+
+	private updateSceneryVisibility(): void {
+		if (this.scenery.length === 0) return;
+		const camera = this.scene.cameras.main;
+		const { width, height } = this.scene.scale;
+		const zoom = this.zoom;
+		const viewWidth = width / zoom;
+		const viewHeight = height / zoom;
+		// worldView lags a frame behind scroll; derive the same rectangle from the current camera.
+		const left = camera.scrollX + width / 2 - viewWidth / 2 - SCENERY_CULL_MARGIN;
+		const top = camera.scrollY + height / 2 - viewHeight / 2 - SCENERY_CULL_MARGIN;
+		const right = left + viewWidth + SCENERY_CULL_MARGIN * 2;
+		const bottom = top + viewHeight + SCENERY_CULL_MARGIN * 2;
+
+		for (const image of this.scenery) {
+			const halfWidth = image.displayWidth / 2;
+			const visible =
+				image.x + halfWidth >= left &&
+				image.x - halfWidth <= right &&
+				image.y >= top &&
+				image.y - image.displayHeight <= bottom;
+			if (image.visible !== visible) image.setVisible(visible);
+		}
 	}
 
 	/** Soft edge from a few stacked squares, moved to the right of the building. */

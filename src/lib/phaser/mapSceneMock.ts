@@ -15,6 +15,9 @@ export interface MockObject {
 	/** The number of children, as in a Phaser container. */
 	readonly length: number;
 	destroyed: boolean;
+	visible: boolean;
+	displayWidth: number;
+	displayHeight: number;
 	x: number;
 	y: number;
 	textureKey?: string;
@@ -34,6 +37,9 @@ function createMockObject(kind: MockObject['kind'], fields: Partial<MockObject> 
 			return target.children.length;
 		},
 		destroyed: false,
+		visible: true,
+		displayWidth: 0,
+		displayHeight: 0,
 		x: 0,
 		y: 0,
 		last: (method) =>
@@ -56,6 +62,11 @@ function createMockObject(kind: MockObject['kind'], fields: Partial<MockObject> 
 			return (...args: unknown[]) => {
 				object.calls.push([property, ...args]);
 				if (property === 'destroy') object.destroyed = true;
+				if (property === 'setVisible') object.visible = args[0] as boolean;
+				if (property === 'setDisplaySize') {
+					object.displayWidth = args[0] as number;
+					object.displayHeight = args[1] as number;
+				}
 				if (property === 'add') object.children.push(args[0] as MockObject);
 				if (property === 'removeAll') {
 					for (const child of object.children) child.destroyed = true;

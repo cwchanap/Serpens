@@ -50,8 +50,6 @@ export interface MapPlacementOptions<T extends MapPlacementTile> {
 	size: MapSiteSize;
 	tileById: (tileId: string) => T | undefined;
 	tileAt: (x: number, y: number) => T | undefined;
-	/** Valid and invalid tile fill alpha. Defaults to `PLACEMENT_PREVIEW_ALPHA`. */
-	alpha?: number;
 }
 
 /** The footprint that contains a tile, if any. */
@@ -117,16 +115,15 @@ export class MapPlacement<T extends MapPlacementTile = MapPlacementTile> {
 			for (const { x, y } of tiles) graphics.tiles.fillRect(x + 0.03, y + 0.03, 0.94, 0.94);
 		};
 		const isEmphasized = Boolean(preview.emphasized);
-		const alpha = this.options.alpha ?? PLACEMENT_PREVIEW_ALPHA;
 		fill(
 			[...invalid].filter((tile) => !valid.has(tile)),
 			PLACEMENT_PREVIEW_INVALID_COLOR,
-			isEmphasized ? PLACEMENT_PREVIEW_EMPHASIS_INVALID_ALPHA : alpha
+			isEmphasized ? PLACEMENT_PREVIEW_EMPHASIS_INVALID_ALPHA : PLACEMENT_PREVIEW_ALPHA
 		);
 		fill(
 			[...valid],
 			isEmphasized ? PLACEMENT_PREVIEW_EMPHASIS_COLOR : PLACEMENT_PREVIEW_VALID_COLOR,
-			isEmphasized ? PLACEMENT_PREVIEW_EMPHASIS_ALPHA : alpha
+			isEmphasized ? PLACEMENT_PREVIEW_EMPHASIS_ALPHA : PLACEMENT_PREVIEW_ALPHA
 		);
 
 		if (isEmphasized) {

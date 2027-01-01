@@ -57,14 +57,13 @@ function filledTiles(graphicsObject: MockObject) {
 	return filled;
 }
 
-function setupPlacement(alpha?: number) {
+function setupPlacement() {
 	const mock = createMapSceneMock();
 	const tiles = mock.services.add.graphics();
 	const outlines = mock.services.add.graphics();
 	const placement = new MapPlacement({
 		size: { width: 2, height: 2 },
-		...makeTiles(),
-		...(alpha === undefined ? {} : { alpha })
+		...makeTiles()
 	});
 	const draw = (
 		preview: Parameters<MapPlacement['draw']>[0],
@@ -129,13 +128,6 @@ describe('map placement', () => {
 		]);
 		expect(strokes[0]![0]).toEqual(footprintOutline(box(2, 2), 0.06));
 		expect(strokes[1]![0]).toEqual(footprintOutline(occupied, 0.09));
-	});
-
-	test('uses a custom fill alpha', () => {
-		const { draw, tiles } = setupPlacement(0.28);
-		draw({ validTileIds: ['t-2-2'], invalidTileIds: ['t-5-5'] });
-		expect(filledTiles(tiles).get('2,2')?.alpha).toBe(0.28);
-		expect(filledTiles(tiles).get('5,5')?.alpha).toBe(0.28);
 	});
 
 	test('resolves the footprint a click uses to the valid anchor covering the tile', () => {
