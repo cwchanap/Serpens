@@ -357,6 +357,32 @@ describe('scenery', () => {
 		expect(tree.last('setAlpha')).toEqual([1]);
 		expect(sceneryShadows.last('setVisible')).toEqual([true]);
 	});
+
+	test('hides scenery outside the camera view and shows it again as the view moves', () => {
+		const { mock, view } = setup({ textures: TEXTURES });
+		view.setScenery([scenery(0, 0), scenery(28, 24)]);
+		view.update(0);
+
+		const far = mock.live('image').find((image) => image.x === 0 && image.y === 32)!;
+		const near = mock.live('image').find((image) => image.x === 128 && image.y === 864)!;
+		expect(far.visible).toBe(false);
+		expect(near.visible).toBe(true);
+
+		view.revealOnce('far', [box(0, 0, 1)]);
+		view.update(16);
+		expect(far.visible).toBe(true);
+		expect(near.visible).toBe(false);
+	});
+
+	test('keeps a tall piece whose picture reaches into the bottom of the view', () => {
+		const { mock, view } = setup({ textures: TEXTURES });
+		view.setScenery([scenery(30, 41, { textureKey: 'tower', size: 2, castsShadow: true })]);
+		view.update(0);
+
+		const tower = mock.live('image').find((image) => image.textureKey === 'tower')!;
+		expect(tower.y).toBe(1200);
+		expect(tower.visible).toBe(true);
+	});
 });
 
 describe('picking', () => {

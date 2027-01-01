@@ -27,6 +27,7 @@ import {
 	ACTIVITY_PULSE_DURATION_MS,
 	ACTIVITY_RING_COLOR,
 	OCCUPIED_COLOR,
+	PLACEMENT_PREVIEW_ALPHA,
 	PLACEMENT_PREVIEW_INVALID_COLOR,
 	PLACEMENT_PREVIEW_VALID_COLOR
 } from './mapOverlay';
@@ -46,7 +47,6 @@ const STORE_TEXTURE_KEYS = new Set(STORE_ART_LIST.map((art) => art.textureKey));
 const SCENERY_TEXTURE_KEYS = new Set(CITY_SCENERY_ART_LIST.map((path) => `city:${path}`));
 const LOCKED_TINT = 0x8a909c;
 const RIVAL_COLOR = 0xd97706;
-const PREVIEW_ALPHA = 0.28;
 const TERRAIN_VARIANT_HASH_PRIME = 31;
 
 const box = (x: number, y: number, width = 2, height = width): MapFootprint => ({
@@ -745,15 +745,15 @@ describe('placing a store', () => {
 		);
 		expect(filled.get('1,1')).toEqual({
 			color: PLACEMENT_PREVIEW_VALID_COLOR,
-			alpha: PREVIEW_ALPHA
+			alpha: PLACEMENT_PREVIEW_ALPHA
 		});
 		expect(filled.get('3,2')).toEqual({
 			color: PLACEMENT_PREVIEW_INVALID_COLOR,
-			alpha: PREVIEW_ALPHA
+			alpha: PLACEMENT_PREVIEW_ALPHA
 		});
 		expect(filled.get('2,2')).toEqual({
 			color: PLACEMENT_PREVIEW_VALID_COLOR,
-			alpha: PREVIEW_ALPHA
+			alpha: PLACEMENT_PREVIEW_ALPHA
 		});
 		expect(canvas).toMatchObject({
 			placementPreviewMode: 'active',

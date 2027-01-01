@@ -42,8 +42,6 @@ export type CityMapEventHandler = (event: CityMapEvent) => void;
 
 const LOCKED_TINT = 0x8a909c;
 const COMPETITOR_MARKER_COLOR = 0xd97706;
-/** Keeps the flat map's preview fill strength. */
-const PLACEMENT_PREVIEW_ALPHA = 0.28;
 /** Classic prime multiplier (cf. Java's String.hashCode) used to derive a stable, well-distributed variant index per tile coordinate. */
 const TERRAIN_VARIANT_HASH_PRIME = 31;
 
@@ -114,7 +112,6 @@ export class CityMapScene extends Phaser.Scene {
 				width: RETAIL_STORE_FOOTPRINT_WIDTH,
 				height: RETAIL_STORE_FOOTPRINT_HEIGHT
 			},
-			alpha: PLACEMENT_PREVIEW_ALPHA,
 			tileById: (id) => this.tileById.get(id),
 			tileAt: (x, y) => this.getTile(x, y)
 		});

@@ -7,5 +7,6 @@
   "framePrepareMsMedian": 81.5,
   "framePrepareMsMean": 79.08999991416931,
   "drawCallsMedian": 915,
-  "drawCallsMean": 915
+  "drawCallsMean": 915,
+  "note": "Captured before viewport culling was added in review follow-up; see README.md for the post-culling draw-call counts."
 }

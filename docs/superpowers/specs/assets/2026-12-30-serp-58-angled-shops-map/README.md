@@ -31,6 +31,8 @@ Method: 390×844, CPU throttled 4×, fully zoomed out at zoom 0.6, mouse dragged
 
 The container has no graphics card, so the plan's ≥30 FPS check on real hardware remains open.
 
+After the first measurement, review added viewport culling for off-screen scenery. A same-method production-preview drag at 390×844 measured median draw calls of 215 at the opening zoom (0.75) and 313 at zoom 0.6 (means 210.7 and 309.8). Frame times in that follow-up run are not comparable because the shared VM was heavily loaded; the draw-call counts are the useful result.
+
 ## Other one-time checks
 
 - Determinism: loading the same save twice gave identical city pixels; the only 7 differing pixels were inside the animated time controls.
