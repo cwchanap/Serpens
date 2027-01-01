@@ -535,6 +535,21 @@ describe('game art asset constants', () => {
 		expect(retired).toEqual([]);
 	});
 
+	it('keeps the terrain folder equal to the registered terrain files', () => {
+		const paths = new Set<string>();
+		for (const exported of Object.values(gameArt)) {
+			collectGameAssetPaths(exported, paths);
+		}
+		const registered = [...paths].filter((path) => path.startsWith('/assets/game/terrain/')).sort();
+		const disk = readdirSync(staticPath('/assets/game/terrain'))
+			.filter((name) => !name.startsWith('.'))
+			.map((name) => `/assets/game/terrain/${name}`)
+			.sort();
+
+		expect(registered).toHaveLength(27);
+		expect(disk).toEqual(registered);
+	});
+
 	it('defines styled road and river connector art without using the legacy road intersection tile', () => {
 		expect.assertions(114);
 		const connectorVariants = [

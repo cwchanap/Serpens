@@ -1,6 +1,6 @@
 outs:
-- md5: 8db5dc97de40b0b22b080cd32489bb48.dir
-  size: 462136
-  nfiles: 44
+- md5: e0bc71476d7ea0eb070e44dd91015a7d.dir
+  size: 282075
+  nfiles: 27
   hash: md5
   path: terrain
