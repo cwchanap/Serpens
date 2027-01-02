@@ -31,6 +31,8 @@
 		guidanceHeight?: number;
 		/** Tints the rail tracks and lets clicks reach the ground behind buildings. */
 		showTracks?: boolean;
+		/** True from Build rail until rail building ends or is cancelled. */
+		railActive?: boolean;
 		/** Latest route batch. Each new seq is consumed once and forwarded only to an eligible scene. */
 		activity?: MapActivityBatch;
 		i18n: I18nBundle;
@@ -47,6 +49,7 @@
 		keyboardEnabled = true,
 		guidanceHeight = 0,
 		showTracks = false,
+		railActive = false,
 		activity = NO_ACTIVITY,
 		i18n
 	}: Props = $props();
@@ -121,6 +124,10 @@
 
 	$effect(() => {
 		scene?.setShowTracks(showTracks);
+	});
+
+	$effect(() => {
+		scene?.setRailActive(railActive);
 	});
 
 	// Follows the OS reduced-motion setting live. The scene draws static rings instead of

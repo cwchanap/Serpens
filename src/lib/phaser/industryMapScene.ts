@@ -154,6 +154,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	private tileById = new Map<string, IndustryMapTileRender>();
 	private keyboardEnabled = true;
 	private showTracks = false;
+	private railActive = false;
 	private frameMargin: FrameMargin | null = null;
 	private lastFrameTime: number | null = null;
 
@@ -249,6 +250,13 @@ export class IndustryMapScene extends Phaser.Scene {
 	/** On: tracks are tinted, everything is see-through and a click means the ground tile. */
 	setShowTracks(show: boolean): void {
 		this.showTracks = show;
+		this.renderSnapshot();
+	}
+
+	/** On: rail build mode is active, from Build rail until done or cancelled. */
+	setRailActive(active: boolean): void {
+		if (this.railActive === active) return;
+		this.railActive = active;
 		this.renderSnapshot();
 	}
 

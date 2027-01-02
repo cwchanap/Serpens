@@ -963,6 +963,8 @@ it('surface activity filters split production from retail movements', async () =
 		},
 		isMapPaused: false,
 		railKeyboardEnabled: false,
+		needs: { stores: new Map(), buildings: new Map() },
+		railActive: false,
 		disabledReason: null,
 		onCancelRailBuild: () => {}
 	});

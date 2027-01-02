@@ -1,4 +1,5 @@
 import type { ArchetypeId, CityTile, GameState, MarketCompetitor, Store } from './types';
+import type { MapNeed, MapNeeds } from './mapNeeds';
 import type { PlacementPreview } from './placementPreview';
 import { storeNameOrOrdinal } from './state';
 import {
@@ -54,6 +55,7 @@ export interface CityMapStoreRender {
 	y: number;
 	width: number;
 	height: number;
+	need: MapNeed | null;
 }
 
 export interface CityMapCompetitorRender {
@@ -78,7 +80,8 @@ export interface CityMapSnapshot {
 export function createCityMapSnapshot(
 	game: GameState,
 	selectedTileId: string | null,
-	placementPreview: PlacementPreview | null = null
+	placementPreview: PlacementPreview | null = null,
+	needs: MapNeeds | null = null
 ): CityMapSnapshot {
 	const city = game.cities.find((candidate) => candidate.id === game.activeCityId);
 
@@ -122,7 +125,11 @@ export function createCityMapSnapshot(
 			createTileRender(tile, roadCoordinates, riverCoordinates, ownedTileIds, selectedTileId)
 		),
 		stores: activeCityStores.map((store) =>
-			createStoreRender(store, game.stores.findIndex((candidate) => candidate.id === store.id) + 1)
+			createStoreRender(
+				store,
+				game.stores.findIndex((candidate) => candidate.id === store.id) + 1,
+				needs?.stores.get(store.id) ?? null
+			)
 		),
 		competitors: activeCityCompetitors.map(createCompetitorRender)
 	};
@@ -210,7 +217,11 @@ function getFeatureRenderVariant(
 	return 'intersection';
 }
 
-function createStoreRender(store: Store, ordinal: number): CityMapStoreRender {
+function createStoreRender(
+	store: Store,
+	ordinal: number,
+	need: MapNeed | null
+): CityMapStoreRender {
 	return {
 		id: store.id,
 		name: storeNameOrOrdinal(store, ordinal),
@@ -219,7 +230,8 @@ function createStoreRender(store: Store, ordinal: number): CityMapStoreRender {
 		x: store.mapX,
 		y: store.mapY,
 		width: RETAIL_STORE_FOOTPRINT_WIDTH,
-		height: RETAIL_STORE_FOOTPRINT_HEIGHT
+		height: RETAIL_STORE_FOOTPRINT_HEIGHT,
+		need
 	};
 }
 

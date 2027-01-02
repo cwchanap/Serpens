@@ -116,7 +116,8 @@ function makeStore(
 		x,
 		y,
 		width: 2,
-		height: 2
+		height: 2,
+		need: null
 	};
 }
 

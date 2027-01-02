@@ -36,7 +36,17 @@ function makeBuilding(
 	y: number,
 	status: IndustryMapBuildingRender['status'] = 'produced'
 ): IndustryMapBuildingRender {
-	return { id, name: id, typeId: 'grain-farm', tileId: `t-${x}-${y}`, x, y, ...size2, status };
+	return {
+		id,
+		name: id,
+		typeId: 'grain-farm',
+		tileId: `t-${x}-${y}`,
+		x,
+		y,
+		...size2,
+		status,
+		need: null
+	};
 }
 const size2 = { width: 2, height: 2 };
 

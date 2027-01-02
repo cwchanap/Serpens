@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
+import { UI_ICON_ART } from '$lib/assets/gameArt';
 import { DEFAULT_RETAIL_CITY_HEIGHT, DEFAULT_RETAIL_CITY_WIDTH } from './city';
 import { getIndustryTilesByResource } from './industry';
 import { buildIndustrialBuilding } from './industryPlacement';
 import { createIndustryMapSnapshot } from './industryMapRender';
+import type { MapNeed, MapNeeds } from './mapNeeds';
 import { emptyLogisticsReport } from './logisticsReport.testUtils';
 import { emptyProductionReport } from './productionReport.testUtils';
 import { railUsageKey } from './rail';
@@ -164,6 +166,52 @@ describe('industry map render snapshot', () => {
 		expect(building.y).toBe(grainTile.y);
 		expect(building).toMatchObject({ width: 2, height: 2 });
 		expect(building.status).toBe('idle');
+	});
+
+	test('adds each need only to its matching active-city building and drops it when cleared', () => {
+		expect.assertions(5);
+		const baseGame = { ...createNewGame('convenience', 20260512), cash: 100_000 };
+		const city = baseGame.industryCities[0]!;
+		const grainTile = getIndustryTilesByResource(city, 'grain-field')[0]!;
+		const withFarm = buildIndustrialBuilding(baseGame, {
+			tileId: grainTile.id,
+			buildingTypeId: 'grain-farm'
+		});
+		const building = withFarm.industrialBuildings[0]!;
+		const otherCityBuilding = {
+			...building,
+			id: 'industry-building-other-city',
+			cityId: 'breadbasket-basin'
+		};
+		const need: MapNeed = {
+			kind: 'industry-rail-disconnected',
+			picture: UI_ICON_ART.rail,
+			tone: 'danger'
+		};
+		const needs: MapNeeds = {
+			stores: new Map(),
+			buildings: new Map([
+				[building.id, need],
+				[otherCityBuilding.id, { ...need, picture: UI_ICON_ART.alert }]
+			])
+		};
+		const gameWithBoth = {
+			...withFarm,
+			industrialBuildings: [building, otherCityBuilding]
+		};
+
+		const snapshot = createIndustryMapSnapshot(gameWithBoth, null, null, null, needs);
+
+		expect(snapshot.buildings).toHaveLength(1);
+		expect(snapshot.buildings[0]?.id).toBe(building.id);
+		expect(snapshot.buildings[0]?.need).toEqual(need);
+
+		const cleared = createIndustryMapSnapshot(gameWithBoth, null, null, null, {
+			stores: new Map(),
+			buildings: new Map()
+		});
+		expect(cleared.buildings[0]?.need).toBeNull();
+		expect(createIndustryMapSnapshot(withFarm, null).buildings[0]?.need).toBeNull();
 	});
 
 	test('renders an L-shaped rail network with per-cell connection bitmasks', () => {
