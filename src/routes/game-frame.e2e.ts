@@ -1658,6 +1658,32 @@ for (const scenario of [
 	});
 }
 
+test('sandbox Inspect land stays tappable after rotating with opening guidance visible', async ({
+	browser
+}) => {
+	test.slow();
+	const { context, page } = await openGame(browser, {
+		game: createNewGame('convenience', 42),
+		viewport: { width: 390, height: 844 },
+		hasTouch: true
+	});
+	try {
+		await waitRetailReady(page);
+		await pauseActiveSimulation(page);
+		await expect(page.getByTestId('opening-guidance')).toBeVisible();
+		const inspectLand = page.getByRole('button', { name: 'Inspect land', exact: true });
+		await expect(inspectLand).toHaveAttribute('aria-pressed', 'false');
+
+		await page.setViewportSize({ width: 812, height: 375 });
+		await expect.poll(() => ownsHitPoint(inspectLand)).toBe(true);
+		const box = (await inspectLand.boundingBox())!;
+		await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+		await expect(inspectLand).toHaveAttribute('aria-pressed', 'true');
+	} finally {
+		await context.close();
+	}
+});
+
 test('normal world list keeps the last city tappable after rotating to a landscape phone', async ({
 	browser
 }) => {
