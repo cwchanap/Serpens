@@ -42,7 +42,7 @@ Only alerts that name a store or a building can have a bubble. That is six of to
 - **Several products low:** the product is the one that the alert column shows for that store.
 - **Factory blocked has no product to show.** Missing inputs are imported today, so a factory is only blocked when its city or recipe data is missing. That is rare, and the alert icon is honest about it.
 - **Missing warehouse or rail** stays one alert per city, on one building. The other unlinked buildings keep their status dot.
-- A stalled building raises no alert, so it keeps its dot too.
+- **Stalled alone is no alert.** A stalled building keeps its dot, unless it also has one of the alerts above. A factory without a warehouse or a rail link is often stalled too, because its goods pile up, and then the bubble shows. The dot goes exactly when a bubble is drawn, whatever the status.
 
 ## When bubbles show
 
@@ -68,29 +68,29 @@ The industry scene gets rail mode as its own on/off value, from the page's `cons
 ## Architecture
 
 ```text
-page: one alert list ──┬─→ alert column (as today)
-                       └─→ mapNeeds.ts ─→ map snapshots ─→ scenes ─→ bubble layer in the map view
+page: alert read model ──┬─→ alert column (as today)
+                         └─→ mapNeeds.ts ─→ map snapshots ─→ scenes ─→ bubble layer in the map view
 ```
 
 | Part | Responsibility | Knows about |
 | --- | --- | --- |
-| `src/lib/game/mapNeeds.ts`, new and pure | Picks the most urgent alert per store and building, and its picture. Its table covers every alert kind, with null for those without a bubble, so a new kind fails the type check until someone decides | Alerts, stock contexts, `gameArt.ts` |
-| `alerts.ts` | Owns the one urgency comparison. It moves here from `alertReadModel.ts`, which keeps using it | Alert kinds |
+| `src/lib/game/mapNeeds.ts`, new and pure | Turns the alert read model into one need per store and building: its most urgent alert and the picture for it. Its table covers every alert kind, with null for those without a bubble, so a new kind fails the type check until someone decides | The alert read model, `gameArt.ts` |
 | `mapRender.ts`, `industryMapRender.ts` | Each store and building in a snapshot gains `need`: the kind, the picture and the tone, or null. No colors | The result of `mapNeeds.ts` |
-| `src/lib/phaser/mapBubbles.ts`, new | Draws the cards, loads their pictures, and answers "which bubble is at this point" | Phaser, a footprint, a texture and a border color. No stores, factories or alerts |
+| `src/lib/phaser/mapBubbles.ts`, new | Draws the cards, and answers "which bubble is at this point" | Phaser types only, a footprint, a texture name and a border color. No loading, and no stores, factories or alerts |
 | `mapView.ts` | Owns the bubble layer: asks it first when picking, resizes it on every zoom change, publishes its attributes, and removes it on shutdown | The bubble layer |
-| The two scenes | Say which bubbles exist and when they are hidden, and turn the tone into a color with one shared table. The industry scene skips the dot under a bubble | Their snapshot |
+| The two scenes | Load the pictures, say which bubbles exist and when they are hidden, and turn the tone into a color with one shared table. The industry scene skips the dot under a bubble | Their snapshot |
 
 Decisions:
 
-- **Alerts are worked out once.** The page already derives the alert list and the stock contexts. It derives the needs from those same values and hands them to `MapSurfaceHost.svelte`. The snapshot builders don't collect alerts again, so the map and the column can't disagree, and no day costs more.
+- **The needs come from the alert read model that the page already has.** It is sorted by urgency, and it has already chosen the product for each stock alert. `mapNeeds.ts` goes through its visible pictures, then its hidden ones, and through every alert in each. The first alert that fits a store or building is its need. So nothing is sorted or chosen twice, `alerts.ts` and `alertReadModel.ts` don't change, and the map and the column can't disagree.
+- **Grouping and the limit of five are for the column only.** Two stores that lack the same product share one picture there, but each has its own bubble. A need behind "+N" has one too.
 - **The snapshot always holds the need.** Hiding is up to the scene, because Inspect land and Show tracks are scene switches that are not in the snapshot.
 - **Bubbles are Phaser objects, not HTML over the canvas.** HTML would need its own copy of the camera, and would block dragging.
 - **The card is drawn by code**, like the status dots and outlines. It is a frame, not game art. Only the picture inside is art.
 - **Each bubble is one container** with its card and its picture, standing on the top of the building. A zoom change only changes its scale, and nearer bubbles cover farther ones whole. One drawing for all cards would put a far picture over a near card.
 - **The map view, not the scenes, follows the zoom.** A wheel zoom doesn't draw the snapshot again, so clicks and the published centers use the live zoom. Otherwise both would be wrong after a zoom.
-- **The product for a stock alert** is the first of `getAffectedStockProductIds`, as in the alert column. No new helper.
-- **One list of pictures** in `gameArt.ts` holds everything that a bubble can show. Both scenes load it through one helper in `mapBubbles.ts`, which also names the textures. The warehouse picture is then loaded under two names on the industry map, which costs one small texture. A need with a picture outside that list fails a test.
+- **One list of pictures** in `gameArt.ts` holds everything that a bubble can show. Each scene adds it to the pictures that it loads today, under its own texture names, and leaves out doubles first: the industry map already has the warehouse and the electronic accessories. A need with a picture outside that list fails a test.
+- **`mapBubbles.ts` loads nothing.** The E2E tests import a distance from it, and they run in Node, where `$app/paths` and Phaser itself can't be imported. `mapOverlay.ts` already follows this rule.
 - Bubbles are rebuilt with each snapshot, like the standing pictures. There are a few dozen at most.
 
 Two attributes on both canvases, for tests: `data-map-bubble-count` is the number of bubbles drawn now, so it is 0 while they are hidden. `data-map-bubbles` lists the id, the picture and the middle of the card for each, also after a zoom. `data-industry-status-markers` lists only the dots that are drawn.

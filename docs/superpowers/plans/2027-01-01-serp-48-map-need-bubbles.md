@@ -6,8 +6,8 @@
 
 ## Ground rules
 
-- No change to alert rules, the alert column, game rules or saves.
-- Shared map code does not import alert, retail or industry types.
+- No change to alert rules, `alerts.ts`, `alertReadModel.ts`, the alert column, game rules or saves.
+- Shared map code does not import alert, retail or industry types. `mapBubbles.ts` imports Phaser as a type only, and nothing from `$app`.
 - No new art and no new text.
 
 ## Steps
@@ -20,28 +20,28 @@
 
 ### 2. Needs from alerts
 
-- [ ] Move the urgency comparison next to `ALERT_KIND_TABLE` in `alerts.ts`. `alertReadModel.ts` uses it from there, with unchanged results.
-- [ ] Add the list of bubble pictures to `gameArt.ts`, and `mapNeeds.ts` on top of it. Its table covers every alert kind, with null where there is no bubble. The product of a stock alert comes from `getAffectedStockProductIds`, as in the alert column.
-- [ ] Unit tests: the picture for each of the six kinds; the most urgent alert wins when a store has several; alerts about money, events, managers and routes give no need; the same product as in the alert column; every picture is in the list.
+- [ ] Add the list of bubble pictures to `gameArt.ts`, and the pure `mapNeeds.ts`. It reads the alert read model: visible pictures, then hidden ones, every alert in each, first fit per store or building. Stock alerts keep the picture's product art. A table over every alert kind gives the other pictures, with null where there is no bubble.
+- [ ] Unit tests: the picture for each of the six kinds; the most urgent alert wins when a store has several; alerts about money, events, managers and routes give no need; two stores that share one picture in the column each get a need; a need among the hidden pictures is found; every picture is in the list.
 
 ### 3. Snapshots
 
 - [ ] Add `need` (kind, picture, tone) to the stores and buildings of the two snapshots.
-- [ ] Derive the needs once in `+page.svelte`, from the alert list and stock contexts that are there, and pass them through `MapSurfaceHost.svelte`. Before founding there are none.
+- [ ] Derive the needs once in `+page.svelte`, from the alert read model that is there, and pass them through `MapSurfaceHost.svelte`. Before founding there are none.
 - [ ] Pass `construction.isRailActive` the same way to the industry scene, next to `showTracks`.
 - [ ] Unit and component tests: the need reaches the right store and building in the active city only, and goes away with the alert.
 
 ### 4. Bubble layer and scenes
 
 - [ ] Add `mapBubbles.ts`, and let `mapView.ts` own it: one container per bubble, above all other layers, 44 screen pixels at every zoom, nearest on top, and first in picking and hover. It follows a zoom without a new snapshot, and goes away on shutdown.
-- [ ] Use it in both scenes, with the spec's rule for when bubbles are hidden. Skip the status dot of a building whose bubble is drawn.
+- [ ] Use it in both scenes, with the spec's rule for when bubbles are hidden. Each scene adds the bubble pictures to those it loads, without doubles, and passes its own texture names. Skip the status dot exactly when that building's bubble is drawn, whatever its status.
 - [ ] Publish `data-map-bubble-count` and `data-map-bubbles` from the map view, again on each zoom change. `data-industry-status-markers` lists only the dots that are drawn.
-- [ ] Unit tests with `mapSceneMock.ts`: size at zooms 0.6, 1.2 and 2.2; a click on a card over another building or over land gives the card's own building; a click just beside it does not; the nearer of two overlapping cards wins, and covers the other's card and picture; hover over a card outlines its own building; after a wheel zoom without a new snapshot, the published center and the click area are right; no bubbles while placing, with Inspect land or Show tracks on, or in rail mode, also before a start is picked and when there is no path; the dot comes back when the bubble is hidden; shutdown leaves no bubble behind.
+- [ ] Unit tests with `mapSceneMock.ts`: size at zooms 0.6, 1.2 and 2.2; a click on a card over another building or over land gives the card's own building; a click just beside it does not; the nearer of two overlapping cards wins, and covers the other's card and picture; hover over a card outlines its own building; after a wheel zoom without a new snapshot, the published center and the click area are right; no bubbles while placing, with Inspect land or Show tracks on, or in rail mode, also before a start is picked and when there is no path; the dot comes back when the bubble is hidden; a stalled building has a dot without a need and a bubble with one; no picture is loaded twice; shutdown leaves no bubble behind.
 
 ### 5. E2E tests and notes
 
 - [ ] Fix the E2E tests whose click or dot now lies under a bubble. `readMarker` in `industry-map.e2e.ts` reads the top of a building from its bubble when there is no dot, with the distance exported by `mapBubbles.ts`. Other tests move to a free tile or use a game without that alert. Keep what each test protects.
 - [ ] In the test for a click on a status marker in `industry-map.e2e.ts`, make the front warehouse stalled with 0 blocked days instead of blocked, so that it keeps a dot to click through. The plant behind it has no rail link, so it will have a rail bubble.
+- [ ] Check with `bun run test:e2e -- --list` that Playwright can still load every test file, before the first full run.
 - [ ] Add the permanent tests below.
 - [ ] Update the map and alert notes in `CLAUDE.md`.
 - [ ] Put before and after screenshots of both maps in the PR.
@@ -57,11 +57,11 @@ In `city-map.e2e.ts` and `industry-map.e2e.ts`:
 - [ ] **Low product:** a saved game with one low product shows one bubble with that product over that store. After the product is restocked, the count is 0.
 - [ ] **Missing worker:** a second store without workers has the people picture. After the missing workers are hired and assigned, that bubble is gone.
 - [ ] **Most urgent first:** a store with a low product and too few workers shows the product.
-- [ ] **Warehouse and rail:** a lone factory shows the warehouse picture and no status dot. With a warehouse but no track it shows the rail picture. Once they are linked, the bubble is gone and the dot is back.
+- [ ] **Warehouse, rail, dot:** a packaging plant that is stalled because its storage is full (seed 42, tile 28,10, after 11 production days) shows the warehouse picture and no status dot. With a warehouse at 30,12 but no track, the same plant shows the rail picture. Once they are linked, no bubble is left and the plant's dot is back. It is stalled all the time.
 - [ ] **Same as the alert column:** for each of these games, the alert that the column lists for the store or building is the one that its bubble shows.
 - [ ] **Click:** a click on a bubble opens the drawer of its store or building, also where the card covers another building or free land. Checked with the mouse at 1440×900 and with touch at 390×844, on both maps.
 - [ ] **No alerts:** a game without store or building alerts has a count of 0 on both maps.
-- [ ] **Hidden:** the count is 0 while a store or a building is placed, from the press on Build rail until rail building ends, and with Inspect land and Show tracks on. It is back to its old value after each one ends.
+- [ ] **Hidden:** the count is 0 while a store or a building is placed, from the press on Build rail until rail building ends, and with Inspect land and Show tracks on. It is back to its old value after placing or rail building is cancelled and after each button is turned off. Completing the only missing rail link leaves 0.
 
 ### One-time checks for the PR
 
