@@ -1,0 +1,66 @@
+{
+  "method": "1440x900, production preview, paused, zoom 0.6, 12 rAF intervals; WebGL drawArrays/drawElements calls per rAF interval after settle. Inspect land hides bubbles without changing stores or camera.",
+  "withBubbles": {
+    "label": "with-bubbles",
+    "zoom": "0.6000",
+    "bubbleCount": "2",
+    "frames": [
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766
+    ],
+    "drawCallsMedian": 766,
+    "drawCallsMean": 766
+  },
+  "withoutBubbles": {
+    "label": "without-bubbles (Inspect land on)",
+    "zoom": "0.6000",
+    "bubbleCount": "0",
+    "frames": [
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763,
+      763
+    ],
+    "drawCallsMedian": 763,
+    "drawCallsMean": 763
+  },
+  "restored": {
+    "label": "with-bubbles restored",
+    "zoom": "0.6000",
+    "bubbleCount": "2",
+    "frames": [
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766,
+      766
+    ],
+    "drawCallsMedian": 766,
+    "drawCallsMean": 766
+  }
+}
