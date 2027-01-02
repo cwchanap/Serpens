@@ -1,66 +1,128 @@
 {
-  "method": "1440x900, production preview, paused, zoom 0.6, 12 rAF intervals; WebGL drawArrays/drawElements calls per rAF interval after settle. Inspect land hides bubbles without changing stores or camera.",
-  "withBubbles": {
-    "label": "with-bubbles",
-    "zoom": "0.6000",
-    "bubbleCount": "2",
-    "frames": [
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766
-    ],
-    "drawCallsMedian": 766,
-    "drawCallsMean": 766
+  "isolatedBubbleComparison": {
+    "method": "Production previews of baseline a97e91c1 (no bubble code) and final build, same retail save, desktop 1440x900, paused, opening guidance dismissed, zoom 0.6 about the canvas centre; 12 rAF intervals after settle; WebGL drawArrays/drawElements calls per rAF interval; camera attrs recorded to confirm identical view.",
+    "baseline": {
+      "label": "baseline a97e91c1 (no bubbles)",
+      "url": "http://127.0.0.1:4174",
+      "camera": [
+        "-1037.6667",
+        "62.0000",
+        "2400.0000",
+        "1500.0000",
+        "0.6000"
+      ],
+      "bubbleCount": null,
+      "frames": [
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763
+      ],
+      "drawCallsMedian": 763,
+      "drawCallsMean": 763
+    },
+    "final": {
+      "label": "final (with bubbles)",
+      "url": "http://127.0.0.1:4173",
+      "camera": [
+        "-1037.6667",
+        "62.0000",
+        "2400.0000",
+        "1500.0000",
+        "0.6000"
+      ],
+      "bubbleCount": "2",
+      "frames": [
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766
+      ],
+      "drawCallsMedian": 766,
+      "drawCallsMean": 766
+    },
+    "bubbleDrawCallDifference": 3
   },
-  "withoutBubbles": {
-    "label": "without-bubbles (Inspect land on)",
-    "zoom": "0.6000",
-    "bubbleCount": "0",
-    "frames": [
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763,
-      763
-    ],
-    "drawCallsMedian": 763,
-    "drawCallsMean": 763
-  },
-  "restored": {
-    "label": "with-bubbles restored",
-    "zoom": "0.6000",
-    "bubbleCount": "2",
-    "frames": [
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766,
-      766
-    ],
-    "drawCallsMedian": 766,
-    "drawCallsMean": 766
+  "inspectLandModeComparison": {
+    "method": "1440x900, final production preview, paused, zoom 0.6, 12 rAF intervals after settle. Inspect land hides bubbles but also fades scenery and stores, hides scenery shadows and draws occupied outlines, so this is a difference between display modes, not isolated bubble overhead.",
+    "withBubbles": {
+      "label": "with-bubbles",
+      "zoom": "0.6000",
+      "bubbleCount": "2",
+      "frames": [
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766
+      ],
+      "drawCallsMedian": 766,
+      "drawCallsMean": 766
+    },
+    "withoutBubblesInspectLand": {
+      "label": "without-bubbles (Inspect land on)",
+      "zoom": "0.6000",
+      "bubbleCount": "0",
+      "frames": [
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763,
+        763
+      ],
+      "drawCallsMedian": 763,
+      "drawCallsMean": 763
+    },
+    "restored": {
+      "label": "with-bubbles restored",
+      "zoom": "0.6000",
+      "bubbleCount": "2",
+      "frames": [
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766,
+        766
+      ],
+      "drawCallsMedian": 766,
+      "drawCallsMean": 766
+    }
   }
 }
