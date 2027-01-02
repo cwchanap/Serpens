@@ -12,6 +12,7 @@ const mockUpdateSnapshot = vi.fn();
 const mockSetEventHandler = vi.fn();
 const mockSetKeyboardEnabled = vi.fn();
 const mockSetShowTracks = vi.fn();
+const mockSetRailActive = vi.fn();
 const mockGameConfig = vi.fn();
 const mockSetParentSize = vi.fn();
 const mockPause = vi.fn();
@@ -50,6 +51,7 @@ vi.mock('$lib/phaser/industryMapScene', () => {
 			setEventHandler: mockSetEventHandler,
 			setKeyboardEnabled: mockSetKeyboardEnabled,
 			setShowTracks: mockSetShowTracks,
+			setRailActive: mockSetRailActive,
 			updateSnapshot: mockUpdateSnapshot,
 			showMapActivity: mockShowMapActivity,
 			setReducedMotion: mockSetReducedMotion,
@@ -319,6 +321,13 @@ describe('IndustryMap angled view', () => {
 		await expect.poll(() => mockSetShowTracks.mock.lastCall).toEqual([true]);
 		await view.rerender(mapProps({ showTracks: false }));
 		expect(mockSetShowTracks).toHaveBeenLastCalledWith(false);
+	});
+
+	it('hands rail build mode to the scene', async () => {
+		const view = await render(IndustryMap, mapProps({ railActive: true }));
+		await expect.poll(() => mockSetRailActive.mock.lastCall).toEqual([true]);
+		await view.rerender(mapProps({ railActive: false }));
+		expect(mockSetRailActive).toHaveBeenLastCalledWith(false);
 	});
 });
 

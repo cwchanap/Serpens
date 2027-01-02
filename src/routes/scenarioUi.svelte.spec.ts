@@ -2,6 +2,8 @@ import '$lib/styles/tokens.css';
 import { flushSync } from 'svelte';
 import { page } from 'vitest/browser';
 import { createI18n } from '$lib/i18n';
+import type { MapNeeds } from '$lib/game/mapNeeds';
+import { createNewGame } from '$lib/game/state';
 import type { ScenarioResult, ScenarioRun, ScenarioOperationError } from '$lib/scenarios/types';
 import { encodeScenarioShareCode } from '$lib/scenarios/shareCode';
 import { createScenarioUi, type ScenarioUiCommands } from './scenarioUi.svelte';
@@ -100,6 +102,48 @@ function officialRun() {
 	if (!result.ok) throw new Error('invalid official fixture');
 	return result.value;
 }
+
+it('derives map needs from alerts and forwards rail build mode to the map surface', async () => {
+	vi.mocked(createScenarioRepository).mockResolvedValue(repository());
+	const view = render(RetailSimulationPage);
+	try {
+		await expect.poll(() => controllers.at(-1)?.controller.state.scenariosReady).toBe(true);
+		const { controller } = controllers.at(-1)!;
+		const base = createNewGame('convenience', 42);
+		const store = base.stores[0]!;
+		const surface = () =>
+			vi.mocked(MapSurfaceHost).mock.calls.at(-1)![1] as {
+				needs: MapNeeds;
+				railActive: boolean;
+				session: { setView(view: 'industry'): void };
+			};
+
+		controller.loadSandboxGame({ ...base, staff: [] });
+		flushSync();
+		await vi.waitFor(() => {
+			expect(surface().needs.stores.get(store.id)?.kind).toBe('store-understaffed');
+		});
+
+		controller.loadSandboxGame(base);
+		flushSync();
+		await vi.waitFor(() => {
+			expect(surface().needs.stores.size).toBe(0);
+		});
+
+		surface().session.setView('industry');
+		flushSync();
+		const bar = vi.mocked(BottomBar).mock.calls.at(-1)![1] as { onToggleRailBuild: () => void };
+		bar.onToggleRailBuild();
+		flushSync();
+		await vi.waitFor(() => expect(surface().railActive).toBe(true));
+
+		bar.onToggleRailBuild();
+		flushSync();
+		await vi.waitFor(() => expect(surface().railActive).toBe(false));
+	} finally {
+		await view.unmount();
+	}
+});
 
 it('local command preserves UI but external adoption resets synchronously', async () => {
 	const repo = repository();

@@ -1,21 +1,30 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { UI_ICON_ART } from '$lib/assets/gameArt';
+import { getIndustryTilesByResource } from '$lib/game/industry';
+import { buildIndustrialBuilding } from '$lib/game/industryPlacement';
+import type { MapNeed, MapNeeds } from '$lib/game/mapNeeds';
 import { createNewGame } from '$lib/game/state';
 import type { GameState, RecurringRoute, TransferOrder, WorldCityId } from '$lib/game/types';
-import { createCityMapSnapshot } from '$lib/game/mapRender';
-import { createIndustryMapSnapshot } from '$lib/game/industryMapRender';
+import { createCityMapSnapshot, type CityMapSnapshot } from '$lib/game/mapRender';
+import { createIndustryMapSnapshot, type IndustryMapSnapshot } from '$lib/game/industryMapRender';
 import type { MapActivityBatch } from '$lib/game/mapActivityFeedback';
 import type { MutationAvailability } from './gameRouteController';
 import { createI18n, type I18nBundle } from '$lib/i18n';
 import { createRoutePreviewGame } from './routePreviewGame';
 import { createMapSession, type MapSessionCommands } from './mapSession.svelte';
 import CityMap from '$lib/components/game/CityMap.svelte';
+import IndustryMap from '$lib/components/game/IndustryMap.svelte';
 import MapSurfaceHost from './MapSurfaceHost.svelte';
 
 vi.mock('phaser');
 vi.mock('$lib/components/game/CityMap.svelte', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/components/game/CityMap.svelte')>();
+	return { ...original, default: vi.fn(original.default) };
+});
+vi.mock('$lib/components/game/IndustryMap.svelte', async (importOriginal) => {
+	const original = await importOriginal<typeof import('$lib/components/game/IndustryMap.svelte')>();
 	return { ...original, default: vi.fn(original.default) };
 });
 vi.mock('$lib/game/mapRender', async (importOriginal) => {
@@ -117,6 +126,20 @@ function baseHolder(): Holder {
 	};
 }
 
+function emptyNeeds(): MapNeeds {
+	return { stores: new Map(), buildings: new Map() };
+}
+
+function gameWithStoreAndBuilding(): GameState {
+	const base = { ...worldGame(), cash: 100_000 };
+	const city = base.industryCities[0]!;
+	const grainTile = getIndustryTilesByResource(city, 'grain-field')[0]!;
+	return buildIndustrialBuilding(base, {
+		tileId: grainTile.id,
+		buildingTypeId: 'grain-farm'
+	});
+}
+
 interface SurfaceProps {
 	session: ReturnType<typeof createMapSession>;
 	game: GameState | null;
@@ -128,6 +151,8 @@ interface SurfaceProps {
 	activity: MapActivityBatch;
 	isMapPaused: boolean;
 	railKeyboardEnabled: boolean;
+	needs: MapNeeds;
+	railActive: boolean;
 	disabledReason: string | null;
 	onCancelRailBuild: () => void;
 }
@@ -167,6 +192,8 @@ function mountSurface(holder: Holder = baseHolder(), overrides: Partial<SurfaceP
 		activity: { seq: 0, activities: [] },
 		isMapPaused: false,
 		railKeyboardEnabled: true,
+		needs: emptyNeeds(),
+		railActive: false,
 		disabledReason: null,
 		onCancelRailBuild: vi.fn(),
 		...overrides
@@ -282,6 +309,97 @@ describe('MapSurfaceHost', () => {
 		expect(vi.mocked(createIndustryMapSnapshot).mock.lastCall?.[0]).toBe(mounted.holder.fallback);
 		// Placement previews thread straight through to the render inputs.
 		expect(vi.mocked(createIndustryMapSnapshot).mock.lastCall?.[3]).toBeNull();
+	});
+
+	it('passes store and building needs into the active snapshots and clears them with the alert', async () => {
+		const game = gameWithStoreAndBuilding();
+		const store = game.stores[0]!;
+		const building = game.industrialBuildings[0]!;
+		const otherCityStore = { ...store, id: 'store-other-city', cityId: 'campus-junction' };
+		const otherCityBuilding = {
+			...building,
+			id: 'building-other-city',
+			cityId: 'breadbasket-basin'
+		};
+		const storeNeed: MapNeed = {
+			kind: 'store-understaffed',
+			picture: UI_ICON_ART.people,
+			tone: 'danger'
+		};
+		const buildingNeed: MapNeed = {
+			kind: 'industry-rail-disconnected',
+			picture: UI_ICON_ART.rail,
+			tone: 'danger'
+		};
+		const otherNeed: MapNeed = {
+			kind: 'store-stock',
+			picture: UI_ICON_ART.alert,
+			tone: 'danger'
+		};
+		const needs: MapNeeds = {
+			stores: new Map([
+				[store.id, storeNeed],
+				[otherCityStore.id, otherNeed]
+			]),
+			buildings: new Map([
+				[building.id, buildingNeed],
+				[otherCityBuilding.id, otherNeed]
+			])
+		};
+		const mounted = mountSurface(
+			{
+				...baseHolder(),
+				game: {
+					...game,
+					stores: [store, otherCityStore],
+					industrialBuildings: [building, otherCityBuilding]
+				}
+			},
+			{ needs }
+		);
+		await expect.element(page.getByRole('region', { name: /city map/i })).toBeVisible();
+		mounted.session.setView('industry');
+		await expect.element(page.getByRole('region', { name: /industry map/i })).toBeVisible();
+
+		const cityProps = () =>
+			vi.mocked(CityMap).mock.calls.at(-1)![1] as { snapshot?: CityMapSnapshot };
+		const industryProps = () =>
+			vi.mocked(IndustryMap).mock.calls.at(-1)![1] as { snapshot?: IndustryMapSnapshot };
+
+		await vi.waitFor(() => {
+			const snapshot = cityProps().snapshot;
+			expect(snapshot?.stores.map((entry) => entry.id)).toEqual([store.id]);
+			expect(snapshot?.stores[0]?.need).toEqual(storeNeed);
+		});
+		await vi.waitFor(() => {
+			const snapshot = industryProps().snapshot;
+			expect(snapshot?.buildings.map((entry) => entry.id)).toEqual([building.id]);
+			expect(snapshot?.buildings[0]?.need).toEqual(buildingNeed);
+		});
+
+		await mounted.result.rerender({ ...mounted.props, needs: emptyNeeds() });
+		await vi.waitFor(() => {
+			expect(cityProps().snapshot?.stores[0]?.need).toBeNull();
+		});
+		await vi.waitFor(() => {
+			expect(industryProps().snapshot?.buildings[0]?.need).toBeNull();
+		});
+	});
+
+	it('forwards rail build mode to the industry map', async () => {
+		const mounted = mountSurface();
+		await expect.element(page.getByRole('region', { name: /city map/i })).toBeVisible();
+		mounted.session.setView('industry');
+		await expect.element(page.getByRole('region', { name: /industry map/i })).toBeVisible();
+		const railActive = () =>
+			(vi.mocked(IndustryMap).mock.calls.at(-1)![1] as { railActive?: boolean }).railActive;
+		expect(railActive()).toBe(false);
+
+		await mounted.result.rerender({ ...mounted.props, railActive: true });
+		await vi.waitFor(() => expect(railActive()).toBe(true));
+
+		await mounted.result.rerender({ ...mounted.props, railActive: false });
+		await vi.waitFor(() => expect(railActive()).toBe(false));
 	});
 
 	it('forwards Inspect land from the session to the city map', async () => {

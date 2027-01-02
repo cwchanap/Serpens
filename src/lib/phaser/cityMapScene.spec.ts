@@ -4,6 +4,8 @@ import {
 	CITY_SCENERY_ART_LIST,
 	DISTRICT_GROUND_ART,
 	DISTRICT_GROUND_ART_LIST,
+	MAP_BUBBLE_ART_LIST,
+	PRODUCT_ART,
 	RIVER_TERRAIN_CONNECTOR_ART,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	STORE_ART_LIST,
@@ -23,6 +25,7 @@ import {
 	tileToMap
 } from './mapProjection';
 import type { MapFootprint } from './mapProjection';
+import { MAP_BUBBLE_RISE } from './mapBubbles';
 import {
 	ACTIVITY_PULSE_DURATION_MS,
 	ACTIVITY_RING_COLOR,
@@ -106,7 +109,8 @@ function makeStore(
 	id: string,
 	x: number,
 	y: number,
-	archetypeId: CityMapStoreRender['archetypeId'] = 'convenience'
+	archetypeId: CityMapStoreRender['archetypeId'] = 'convenience',
+	need: CityMapStoreRender['need'] = null
 ): CityMapStoreRender {
 	return {
 		id,
@@ -116,8 +120,21 @@ function makeStore(
 		x,
 		y,
 		width: 2,
-		height: 2
+		height: 2,
+		need
 	};
+}
+
+const STORE_NEED: NonNullable<CityMapStoreRender['need']> = {
+	kind: 'store-stock',
+	picture: PRODUCT_ART.produce.path,
+	tone: 'danger'
+};
+
+function bubbleContainers(mock: ReturnType<typeof createMapSceneMock>): MockObject[] {
+	return mock
+		.live('container')
+		.filter((object) => (object.last('setDepth')?.[0] as number) >= MAP_VIEW_DEPTH.bubbles);
 }
 
 function makeRival(id: string, x: number, y: number) {
@@ -282,6 +299,7 @@ describe('scene life', () => {
 			...STORE_ART_LIST.map((art) => art.textureKey),
 			...DISTRICT_GROUND_ART_LIST.map((path) => `city:${path}`),
 			...CITY_SCENERY_ART_LIST.map((path) => `city:${path}`),
+			...MAP_BUBBLE_ART_LIST.map((path) => `city:${path}`),
 			...featureKeys
 		]);
 		expected.delete('shop-storefront-grocery');
@@ -1082,5 +1100,123 @@ describe('what rebuilds the scenery', () => {
 		scene.updateSnapshot(laterDay);
 		expect(isSameScenery()).toBe(true);
 		expect(sceneryShadows.drawn('fillRect')).toEqual(shadowFills);
+	});
+});
+
+describe('need bubbles', () => {
+	const baseSnapshot = () =>
+		makeSnapshot({
+			width: 12,
+			height: 12,
+			stores: [makeStore('s1', 6, 6, 'convenience', STORE_NEED)]
+		});
+
+	test('shows a bubble for a store need, publishes its center, and rebuilds with the snapshot', () => {
+		expect.assertions(15);
+		const { mock, scene, canvas } = setup(baseSnapshot());
+		expect(canvas.mapBubbleCount).toBe('1');
+		const list = JSON.parse(canvas.mapBubbles!) as {
+			id: string;
+			picture: string;
+			x: number;
+			y: number;
+		}[];
+		const containers = bubbleContainers(mock);
+		expect(containers).toHaveLength(1);
+		const container = containers[0]!;
+		expect(container.last('setDepth')![0]).toBeGreaterThan(MAP_VIEW_DEPTH.outlines + 1);
+		expect(list).toEqual([
+			{
+				id: 's1',
+				picture: STORE_NEED.picture,
+				x: Math.round(container.x),
+				y: Math.round(container.y - MAP_BUBBLE_RISE / mock.camera.zoom)
+			}
+		]);
+
+		const [graphics, image] = container.children;
+		expect(graphics!.kind).toBe('graphics');
+		expect(image!.kind).toBe('image');
+		expect(image!.textureKey).toBe(`city:${STORE_NEED.picture}`);
+		expect(graphics!.drawn('fillStyle')[0]?.[0]).toBe(0xcf4a37);
+
+		const withoutNeed = makeSnapshot({
+			width: 12,
+			height: 12,
+			stores: [makeStore('s1', 6, 6, 'convenience', null)]
+		});
+		scene.updateSnapshot(withoutNeed);
+		expect(container.destroyed).toBe(true);
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(canvas.mapBubbles).toBe('[]');
+		expect(bubbleContainers(mock)).toEqual([]);
+
+		scene.updateSnapshot(baseSnapshot());
+		expect(canvas.mapBubbleCount).toBe('1');
+		const rebuilt = bubbleContainers(mock);
+		expect(rebuilt).toHaveLength(1);
+		expect(rebuilt[0]).not.toBe(container);
+	});
+
+	test('hides bubbles while placing or Inspect land is on, and shows them again', () => {
+		expect.assertions(9);
+		const base = baseSnapshot();
+		const { mock, scene, canvas } = setup(base);
+		expect(canvas.mapBubbleCount).toBe('1');
+
+		scene.update(1000);
+		expect(canvas.mapBubbleCount).toBe('1');
+
+		scene.updateSnapshot({
+			...base,
+			placementPreview: { validTileIds: ['t-1-1'], invalidTileIds: [] }
+		});
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(canvas.mapBubbles).toBe('[]');
+		expect(bubbleContainers(mock)).toEqual([]);
+
+		scene.updateSnapshot(base);
+		expect(canvas.mapBubbleCount).toBe('1');
+		scene.setInspectLand(true);
+		expect(canvas.mapBubbleCount).toBe('0');
+		scene.setInspectLand(false);
+		expect(canvas.mapBubbleCount).toBe('1');
+		expect(bubbleContainers(mock)).toHaveLength(1);
+	});
+
+	test('a card over land belongs to its store, hover outlines the store, and beside the card is land', () => {
+		expect.assertions(6);
+		const { canvas, events, outlines, hoverPoint, tapPoint, mock } = setup(baseSnapshot());
+		const [bubble] = JSON.parse(canvas.mapBubbles!) as { x: number; y: number }[];
+		const center = { x: bubble!.x, y: bubble!.y };
+		const under = mapToTile(center.x, center.y);
+		expect(`t-${Math.floor(under.x)}-${Math.floor(under.y)}`).not.toBe('t-6-6');
+
+		tapPoint(center);
+		expect(events.at(-1)).toEqual({ type: 'tileSelected', tileId: 't-6-6' });
+
+		const beside = { x: center.x + 23 / mock.camera.zoom, y: center.y };
+		const besideTile = mapToTile(beside.x, beside.y);
+		const besideId = `t-${Math.floor(besideTile.x)}-${Math.floor(besideTile.y)}`;
+		tapPoint(beside);
+		expect(events.at(-1)).toEqual({ type: 'tileSelected', tileId: besideId });
+		expect(besideId).not.toBe('t-6-6');
+
+		hoverPoint(center);
+		expect(outlinedPoints(outlines)[0]?.points).toEqual(footprintOutline(box(6, 6), 0.06));
+		expect(outlinedPoints(outlines)[0]?.color).toBe(0xb8862f);
+	});
+
+	test('shutdown leaves no bubble or bubble attribute behind', () => {
+		expect.assertions(4);
+		const { mock, canvas } = setup(baseSnapshot());
+		const container = bubbleContainers(mock)[0]!;
+		const image = container.children.find((child) => child.kind === 'image')!;
+
+		mock.sceneEvents.emit('shutdown');
+		expect(container.destroyed).toBe(true);
+		expect(image.destroyed).toBe(true);
+		expect(canvas.mapBubbleCount).toBeUndefined();
+		expect(canvas.mapBubbles).toBeUndefined();
 	});
 });

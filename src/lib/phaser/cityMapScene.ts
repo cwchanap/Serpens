@@ -5,6 +5,7 @@ import {
 	CITY_SCENERY_ART_LIST,
 	DISTRICT_GROUND_ART,
 	DISTRICT_GROUND_ART_LIST,
+	MAP_BUBBLE_ART_LIST,
 	RIVER_TERRAIN_CONNECTOR_ART,
 	ROAD_TERRAIN_CONNECTOR_ART,
 	STORE_ART_LIST,
@@ -26,6 +27,7 @@ import {
 	RETAIL_STORE_FOOTPRINT_HEIGHT,
 	RETAIL_STORE_FOOTPRINT_WIDTH
 } from '../game/storeFootprint';
+import { MAP_BUBBLE_BORDER_COLORS } from './mapBubbles';
 import type { FrameMargin } from './mapCameraFrame';
 import {
 	MapActivityRings,
@@ -35,7 +37,7 @@ import {
 } from './mapOverlay';
 import type { MapFootprint } from './mapProjection';
 import { MAP_VIEW_DEPTH, MapView } from './mapView';
-import type { MapPicture, MapSceneryPicture, MapViewOptions } from './mapView';
+import type { MapBubble, MapPicture, MapSceneryPicture, MapViewOptions } from './mapView';
 
 export type CityMapEvent = { type: 'tileSelected'; tileId: string } | { type: 'sceneReady' };
 export type CityMapEventHandler = (event: CityMapEvent) => void;
@@ -60,9 +62,12 @@ const FEATURE_ART_PATHS = [
 ];
 
 const CITY_ART_PATHS = [
-	...DISTRICT_GROUND_ART_LIST,
-	...CITY_SCENERY_ART_LIST,
-	...FEATURE_ART_PATHS
+	...new Set([
+		...DISTRICT_GROUND_ART_LIST,
+		...CITY_SCENERY_ART_LIST,
+		...FEATURE_ART_PATHS,
+		...MAP_BUBBLE_ART_LIST
+	])
 ];
 
 /** Everything create() makes. Missing until Phaser has started the scene. */
@@ -223,6 +228,7 @@ export class CityMapScene extends Phaser.Scene {
 
 	private renderSnapshot(): void {
 		if (!this.objects || !this.snapshot) {
+			this.objects?.view.setBubbles([]);
 			this.objects?.preview.clear();
 			this.objects?.rivalMarkers.clear();
 			this.objects?.footprints.clear();
@@ -238,7 +244,9 @@ export class CityMapScene extends Phaser.Scene {
 				placementValidTileCount: '0',
 				placementInvalidTileCount: '0',
 				citySceneryCount: '0',
-				citySceneryFaded: this.inspectLand ? 'true' : 'false'
+				citySceneryFaded: this.inspectLand ? 'true' : 'false',
+				mapBubbleCount: '0',
+				mapBubbles: '[]'
 			});
 			return;
 		}
@@ -270,8 +278,34 @@ export class CityMapScene extends Phaser.Scene {
 		this.drawPreviews(snapshot);
 		if (isNewMap) view.setMap(snapshot.width, snapshot.height);
 		view.setSelection(this.getSelectedFootprint(snapshot));
+		view.setBubbles(this.getBubbles(snapshot));
 		this.publishCounts(snapshot);
 		this.drawActivity(this.lastFrameTime);
+	}
+
+	/** Bubbles show in the normal view only; placing a store and Inspect land aim clicks at the ground. */
+	private areBubblesShown(snapshot: CityMapSnapshot): boolean {
+		return !this.inspectLand && snapshot.placementPreview === null;
+	}
+
+	private getBubbles(snapshot: CityMapSnapshot): MapBubble[] {
+		if (!this.objects || !this.areBubblesShown(snapshot)) return [];
+		const { view } = this.objects;
+		return snapshot.stores.flatMap((store) => {
+			const need = store.need;
+			if (!need) return [];
+			const footprint = getStoreFootprint(store);
+			return [
+				{
+					id: store.id,
+					picture: need.picture,
+					textureKey: cityTextureKey(need.picture),
+					footprint,
+					roofTop: view.getPictureTop(getStoreArt(store.archetypeId).textureKey, footprint),
+					borderColor: MAP_BUBBLE_BORDER_COLORS[need.tone]
+				}
+			];
+		});
 	}
 
 	private getTile(x: number, y: number): CityMapTileRender | undefined {

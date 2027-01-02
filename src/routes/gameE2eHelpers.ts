@@ -324,6 +324,21 @@ export async function clickCanvasTile(
 	await clickMapPoint(page, canvas, tileMapPoint(x, y));
 }
 
+// ---- Map bubbles ----------------------------------------------------------
+
+export interface MapBubbleReadout {
+	id: string;
+	picture: string;
+	/** Rounded middle of the bubble card, in map coordinates. */
+	x: number;
+	y: number;
+}
+
+export async function readMapBubbles(canvas: Locator): Promise<MapBubbleReadout[]> {
+	const raw = await canvas.getAttribute('data-map-bubbles');
+	return raw ? (JSON.parse(raw) as MapBubbleReadout[]) : [];
+}
+
 // ---- Panels --------------------------------------------------------------
 
 function barButtonName(label: string): RegExp {

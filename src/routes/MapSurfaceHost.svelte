@@ -8,6 +8,7 @@
 		type IndustryMapRailPreviewRender
 	} from '$lib/game/industryMapRender';
 	import type { MapActivityBatch } from '$lib/game/mapActivityFeedback';
+	import type { MapNeeds } from '$lib/game/mapNeeds';
 	import { shouldRenderMapView } from '$lib/game/mapViewKeepAlive';
 	import type { PlacementPreview } from '$lib/game/placementPreview';
 	import { isWorldCityId } from '$lib/game/world';
@@ -28,6 +29,10 @@
 		activity: MapActivityBatch;
 		isMapPaused: boolean;
 		railKeyboardEnabled: boolean;
+		/** Need per store and building id, or empty before founding. */
+		needs: MapNeeds;
+		/** True from Build rail until rail building ends or is cancelled. */
+		railActive: boolean;
 		/** Measured height of the visible guidance card, 0 when none shows. */
 		guidanceHeight?: number;
 		disabledReason: string | null;
@@ -45,6 +50,8 @@
 		activity,
 		isMapPaused,
 		railKeyboardEnabled,
+		needs,
+		railActive,
 		guidanceHeight = 0,
 		disabledReason,
 		onCancelRailBuild
@@ -53,14 +60,15 @@
 	// Render inputs are derived here from the live game/fallback, not built
 	// by the page: the hosts own their snapshot/activity projections.
 	const mapSnapshot = $derived(
-		createCityMapSnapshot(game ?? fallback, session.selectedTileId, retailPlacementPreview)
+		createCityMapSnapshot(game ?? fallback, session.selectedTileId, retailPlacementPreview, needs)
 	);
 	const industryMapSnapshot = $derived(
 		createIndustryMapSnapshot(
 			game ?? fallback,
 			session.selectedIndustryTileId,
 			industryPlacementPreview,
-			railPreviewRender
+			railPreviewRender,
+			needs
 		)
 	);
 	const retailMapActivity = $derived({
@@ -131,6 +139,7 @@
 				keyboardEnabled={railKeyboardEnabled}
 				{guidanceHeight}
 				showTracks={session.showTracks}
+				{railActive}
 				{i18n}
 			/>
 		</div>

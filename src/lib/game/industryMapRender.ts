@@ -5,6 +5,7 @@ import {
 	createIndustryTileLookup,
 	getOccupiedIndustryTileIds
 } from './industryFootprint';
+import type { MapNeed, MapNeeds } from './mapNeeds';
 import type { PlacementPreview } from './placementPreview';
 import {
 	buildRailNetwork,
@@ -46,6 +47,7 @@ export interface IndustryMapBuildingRender {
 	width: number;
 	height: number;
 	status: IndustrialBuildingStatus;
+	need: MapNeed | null;
 }
 
 export interface IndustryMapRailRender {
@@ -76,7 +78,8 @@ export function createIndustryMapSnapshot(
 	game: GameState,
 	selectedTileId: string | null,
 	placementPreview: PlacementPreview | null = null,
-	railPreview: IndustryMapRailPreviewRender | null = null
+	railPreview: IndustryMapRailPreviewRender | null = null,
+	needs: MapNeeds | null = null
 ): IndustryMapSnapshot {
 	const city = game.industryCities.find((candidate) => candidate.id === game.activeIndustryCityId);
 
@@ -109,7 +112,9 @@ export function createIndustryMapSnapshot(
 		selectedTileId,
 		placementPreview: clonePlacementPreview(placementPreview),
 		tiles: city.tiles.map((tile) => createTileRender(tile, occupiedTileIds, selectedTileId)),
-		buildings: activeCityBuildings.map(createBuildingRender),
+		buildings: activeCityBuildings.map((building) =>
+			createBuildingRender(building, needs?.buildings.get(building.id) ?? null)
+		),
 		rails: city.rails.map((cell) => createRailRender(cell, city.id, railNetwork, railUsage)),
 		railPreview
 	};
@@ -185,7 +190,10 @@ function createRailRender(
 	};
 }
 
-function createBuildingRender(building: IndustrialBuilding): IndustryMapBuildingRender {
+function createBuildingRender(
+	building: IndustrialBuilding,
+	need: MapNeed | null
+): IndustryMapBuildingRender {
 	return {
 		id: building.id,
 		name: INDUSTRIAL_BUILDING_TYPES[building.typeId]?.name ?? building.typeId,
@@ -195,6 +203,7 @@ function createBuildingRender(building: IndustrialBuilding): IndustryMapBuilding
 		y: building.mapY,
 		width: INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH,
 		height: INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT,
-		status: building.status
+		status: building.status,
+		need
 	};
 }

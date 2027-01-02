@@ -22,6 +22,7 @@
 	import type { DestinationEntry, DestinationOpenContext } from '$lib/game/navigation';
 	import { localizeGameAlert } from '$lib/i18n/gameCopy';
 	import type { LocalizedGameAlert } from '$lib/i18n/localizedTypes';
+	import { buildMapNeeds } from '$lib/game/mapNeeds';
 	import type { MapViewId } from '$lib/game/mapViewKeepAlive';
 	import { encodeIndustrialPlacementKey } from '$lib/game/supplyPlannerActions';
 	import { WORLD_CITY_CATALOG } from '$lib/game/world';
@@ -349,6 +350,7 @@
 			? buildAlertReadModel(game, alerts, stockContextsByStore)
 			: EMPTY_ALERT_READ_MODEL
 	);
+	let mapNeeds = $derived(buildMapNeeds(alertReadModel));
 	let { openingGuidanceHint, showOpeningGuidance, cashRecoveryPlan } = $derived(
 		selectRouteGuidance({
 			game,
@@ -931,6 +933,8 @@
 				activity={mapActivity}
 				{isMapPaused}
 				railKeyboardEnabled={mapKeyboardEnabled}
+				needs={mapNeeds}
+				railActive={construction.isRailActive}
 				guidanceHeight={showOpeningGuidance || showCashRecovery ? openingGuidanceCardHeight : 0}
 				disabledReason={mutationDisabledReason}
 				onCancelRailBuild={construction.cancelRailStep}

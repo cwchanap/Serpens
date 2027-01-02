@@ -8,6 +8,7 @@ import {
 	INDUSTRY_RESOURCE_ART_LIST,
 	INDUSTRY_TERRAIN_ART,
 	INDUSTRY_TERRAIN_ART_LIST,
+	MAP_BUBBLE_ART_LIST,
 	RAIL_ART,
 	RAIL_ART_LIST
 } from '$lib/assets/gameArt';
@@ -23,6 +24,7 @@ import {
 	INDUSTRIAL_BUILDING_FOOTPRINT_HEIGHT,
 	INDUSTRIAL_BUILDING_FOOTPRINT_WIDTH
 } from '../game/industryFootprint';
+import { MAP_BUBBLE_BORDER_COLORS } from './mapBubbles';
 import type { FrameMargin } from './mapCameraFrame';
 import type { MapFootprint } from './mapProjection';
 import {
@@ -32,7 +34,7 @@ import {
 	findFootprintAt
 } from './mapOverlay';
 import { MapView, MAP_VIEW_DEPTH } from './mapView';
-import type { MapPicture, MapViewOptions } from './mapView';
+import type { MapBubble, MapPicture, MapViewOptions } from './mapView';
 
 export type IndustryMapEvent =
 	| { type: 'tileSelected'; tileId: string }
@@ -114,6 +116,18 @@ const STATUS_COLORS: Record<IndustryMapBuildingRender['status'], number> = {
 };
 const STATUS_GLYPH_COLOR = 0xfff4dc;
 
+/** Bubble art already loaded for buildings or materials is left out once. */
+const INDUSTRY_PRELOAD_PATHS = [
+	...new Set([
+		...INDUSTRY_TERRAIN_ART_LIST,
+		...INDUSTRY_RESOURCE_ART_LIST,
+		...INDUSTRY_MATERIAL_ART_LIST,
+		...INDUSTRIAL_BUILDING_ART_LIST,
+		...RAIL_ART_LIST,
+		...MAP_BUBBLE_ART_LIST
+	])
+];
+
 function industryTextureKey(path: string): string {
 	return `industry:${path}`;
 }
@@ -154,6 +168,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	private tileById = new Map<string, IndustryMapTileRender>();
 	private keyboardEnabled = true;
 	private showTracks = false;
+	private railActive = false;
 	private frameMargin: FrameMargin | null = null;
 	private lastFrameTime: number | null = null;
 
@@ -173,15 +188,7 @@ export class IndustryMapScene extends Phaser.Scene {
 	}
 
 	preload(): void {
-		for (const path of [
-			...INDUSTRY_TERRAIN_ART_LIST,
-			...INDUSTRY_RESOURCE_ART_LIST,
-			...INDUSTRY_MATERIAL_ART_LIST,
-			...INDUSTRIAL_BUILDING_ART_LIST,
-			...RAIL_ART_LIST
-		]) {
-			preloadIndustryAsset(this, path);
-		}
+		for (const path of INDUSTRY_PRELOAD_PATHS) preloadIndustryAsset(this, path);
 	}
 
 	create(): void {
@@ -249,6 +256,13 @@ export class IndustryMapScene extends Phaser.Scene {
 	/** On: tracks are tinted, everything is see-through and a click means the ground tile. */
 	setShowTracks(show: boolean): void {
 		this.showTracks = show;
+		this.renderSnapshot();
+	}
+
+	/** On: rail build mode is active, from Build rail until done or cancelled. */
+	setRailActive(active: boolean): void {
+		if (this.railActive === active) return;
+		this.railActive = active;
 		this.renderSnapshot();
 	}
 
@@ -321,8 +335,34 @@ export class IndustryMapScene extends Phaser.Scene {
 		this.drawPreviews(this.snapshot);
 		if (isNewMap) view.setMap(this.snapshot.width, this.snapshot.height);
 		view.setSelection(this.getSelectedFootprint(this.snapshot));
+		view.setBubbles(this.getBubbles(this.snapshot));
 		this.publishCounts(this.snapshot);
 		this.drawMarkers(this.lastFrameTime);
+	}
+
+	/** Bubbles show in the normal view only, never while placing, routing rail or Show tracks is on. */
+	private areBubblesShown(snapshot: IndustryMapSnapshot): boolean {
+		return !this.showTracks && !this.railActive && snapshot.placementPreview === null;
+	}
+
+	private getBubbles(snapshot: IndustryMapSnapshot): MapBubble[] {
+		if (!this.objects || !this.areBubblesShown(snapshot)) return [];
+		const { view } = this.objects;
+		return snapshot.buildings.flatMap((building) => {
+			const need = building.need;
+			if (!need) return [];
+			const footprint = getBuildingFootprint(building);
+			return [
+				{
+					id: building.id,
+					picture: need.picture,
+					textureKey: industryTextureKey(need.picture),
+					footprint,
+					roofTop: view.getPictureTop(getBuildingTextureKey(building), footprint),
+					borderColor: MAP_BUBBLE_BORDER_COLORS[need.tone]
+				}
+			];
+		});
 	}
 
 	private getTile(x: number, y: number): IndustryMapTileRender | undefined {
@@ -488,14 +528,16 @@ export class IndustryMapScene extends Phaser.Scene {
 			);
 		}
 
-		const positions = this.snapshot.buildings.map((building) => {
+		const showBubbles = this.areBubblesShown(this.snapshot);
+		const positions = this.snapshot.buildings.flatMap((building) => {
+			if (showBubbles && building.need) return [];
 			const top = view.getPictureTop(
 				getBuildingTextureKey(building),
 				getBuildingFootprint(building)
 			);
 			const y = top.y - 15 / view.zoom;
 			this.drawStatusMarker(markers, building.status, top.x, y, 12 / view.zoom);
-			return { id: building.id, x: Math.round(top.x), y: Math.round(y) };
+			return [{ id: building.id, x: Math.round(top.x), y: Math.round(y) }];
 		});
 		this.publish({ industryStatusMarkers: JSON.stringify(positions) });
 	}

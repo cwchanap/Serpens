@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { UI_ICON_ART } from '$lib/assets/gameArt';
 import { generateCity } from './city';
+import type { MapNeed, MapNeeds } from './mapNeeds';
 import { createFoundingGameAtTile } from './placement';
 import { createCityMapSnapshot } from './mapRender';
 import type { City, CityTile } from './types';
@@ -36,6 +38,45 @@ describe('city map render snapshot', () => {
 		expect(snapshot.stores[0]?.width).toBe(2);
 		expect(snapshot.stores[0]?.height).toBe(2);
 		expect(snapshot.competitors.length).toBe(2);
+	});
+
+	test('adds each need only to its matching active-city store and drops it when cleared', () => {
+		expect.assertions(5);
+		const city = createFlatCity(8, 8);
+		const game = createFoundingGameAtTile({
+			archetypeId: 'convenience',
+			city,
+			tileId: 'retail-city-0-0',
+			seed: 9
+		});
+		const store = game.stores[0]!;
+		const otherCityStore = { ...store, id: 'store-other-city', cityId: 'campus-junction' };
+		const need: MapNeed = {
+			kind: 'store-understaffed',
+			picture: UI_ICON_ART.people,
+			tone: 'danger'
+		};
+		const needs: MapNeeds = {
+			stores: new Map([
+				[store.id, need],
+				[otherCityStore.id, { ...need, picture: UI_ICON_ART.alert }]
+			]),
+			buildings: new Map()
+		};
+		const gameWithBothStores = { ...game, stores: [store, otherCityStore] };
+
+		const snapshot = createCityMapSnapshot(gameWithBothStores, null, null, needs);
+
+		expect(snapshot.stores).toHaveLength(1);
+		expect(snapshot.stores[0]?.id).toBe(store.id);
+		expect(snapshot.stores[0]?.need).toEqual(need);
+
+		const cleared = createCityMapSnapshot(gameWithBothStores, null, null, {
+			stores: new Map(),
+			buildings: new Map()
+		});
+		expect(cleared.stores[0]?.need).toBeNull();
+		expect(createCityMapSnapshot(game, null).stores[0]?.need).toBeNull();
 	});
 
 	test('renders only active rivals in the current retail city without changing ownership', () => {

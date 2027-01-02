@@ -5,11 +5,14 @@ import {
 	footprintCenter,
 	footprintDepth,
 	footprintOutline,
+	mapToTile,
 	tileCenter,
 	tileToMap
 } from './mapProjection';
 import type { MapFootprint, MapPoint } from './mapProjection';
+import { MAP_BUBBLE_RISE, MAP_BUBBLE_SIZE, getBubbleCenter } from './mapBubbles';
 import { createMapSceneMock, createMeasuredPicture } from './mapSceneMock';
+import type { MockObject } from './mapSceneMock';
 import {
 	MapView,
 	MAP_VIEW_DEPTH,
@@ -18,7 +21,13 @@ import {
 	SCENERY_PAINTED_SCALE,
 	SEE_THROUGH_ALPHA
 } from './mapView';
-import type { MapPicture, MapSceneryPicture, MapViewOptions, MeasuredPicture } from './mapView';
+import type {
+	MapBubble,
+	MapPicture,
+	MapSceneryPicture,
+	MapViewOptions,
+	MeasuredPicture
+} from './mapView';
 
 type Mock = ReturnType<typeof createMapSceneMock>;
 
@@ -868,5 +877,210 @@ describe('bringing a site into view', () => {
 		view.revealOnce('pump', [far]);
 		view.update(16);
 		expect(mock.center()).toEqual(footprintCenter(far));
+	});
+});
+
+describe('need bubbles', () => {
+	const BUBBLE_TEXTURE = { bubble: { width: 32, height: 32 } };
+	const BUBBLE_PICTURE = '/assets/game/products/produce.png';
+
+	function needBubble(overrides: Partial<MapBubble> = {}): MapBubble {
+		return {
+			id: 's1',
+			picture: BUBBLE_PICTURE,
+			textureKey: 'bubble',
+			footprint: box(4, 4),
+			roofTop: { x: 0, y: 40 },
+			borderColor: 0xcf4a37,
+			...overrides
+		};
+	}
+
+	const roofAt = (center: MapPoint, zoom: number): MapPoint => ({
+		x: center.x,
+		y: center.y + MAP_BUBBLE_RISE / zoom
+	});
+
+	const bubbleContainers = (mock: Mock): MockObject[] =>
+		mock
+			.live('container')
+			.filter((object) => (object.last('setDepth')?.[0] as number) >= MAP_VIEW_DEPTH.bubbles);
+
+	test('draws one container per bubble, above every layer, 44 screen px wide at every zoom', () => {
+		const { mock, view } = setup({ width: 1440, height: 600, textures: BUBBLE_TEXTURE });
+		expect(view.zoom).toBeCloseTo(1.2, 3);
+		view.setBubbles([needBubble()]);
+
+		const containers = bubbleContainers(mock);
+		expect(containers).toHaveLength(1);
+		const [container] = containers;
+		const depth = container!.last('setDepth')![0] as number;
+		expect(depth).toBeGreaterThan(MAP_VIEW_DEPTH.outlines + 1);
+		expect(depth).toBeGreaterThanOrEqual(MAP_VIEW_DEPTH.bubbles);
+
+		const [graphics, image] = container!.children;
+		expect(graphics!.kind).toBe('graphics');
+		expect(image!.kind).toBe('image');
+		const outer = graphics!.drawn('fillRoundedRect')[0]!;
+		expect(outer[2]).toBe(MAP_BUBBLE_SIZE);
+		expect(graphics!.drawn('fillStyle').slice(0, 2)).toEqual([
+			[0xcf4a37, 1],
+			[0xfff6df, 1]
+		]);
+		expect(graphics!.drawn('fillTriangle')).toHaveLength(1);
+		expect(image!.textureKey).toBe('bubble');
+		expect(image!.displayWidth).toBe(32);
+
+		for (const [zoom, wheel] of [
+			[1.2, null],
+			[0.6, 5000],
+			[2.2, -5000]
+		] as [number, number | null][]) {
+			if (wheel !== null) mock.input.emit('wheel', null, [], 0, wheel);
+			expect(view.zoom).toBeCloseTo(zoom, 3);
+			const scale = container!.last('setScale')![0] as number;
+			expect(MAP_BUBBLE_SIZE * scale * zoom).toBeCloseTo(44);
+			expect(image!.displayWidth * scale * zoom).toBeCloseTo(32);
+			expect(scale).toBeCloseTo(1 / zoom);
+		}
+	});
+
+	test('a click on a card over another building or land belongs to its own building; beside it does not', () => {
+		const { mock, view, onTap, tapMap } = setup({
+			width: 1440,
+			height: 600,
+			textures: BUBBLE_TEXTURE
+		});
+		view.setPictures([building(4, 4), building(20, 20)]);
+		const overBuilding = onPlant(20, 20, { x: 50, y: 50 });
+		view.setBubbles([
+			needBubble({ footprint: box(4, 4), roofTop: roofAt(overBuilding, view.zoom) })
+		]);
+
+		tapMap(overBuilding);
+		expect(onTap).toHaveBeenLastCalledWith(4, 4);
+		tapMap({ x: overBuilding.x + 23 / view.zoom, y: overBuilding.y });
+		expect(onTap).not.toHaveBeenLastCalledWith(4, 4);
+		expect(onTap).toHaveBeenLastCalledWith(20, 20);
+
+		const land = setup({ width: 1440, height: 600, textures: BUBBLE_TEXTURE });
+		land.view.setPictures([building(4, 4)]);
+		const overLand = tileCenter(30, 30);
+		land.view.setBubbles([
+			needBubble({ footprint: box(4, 4), roofTop: roofAt(overLand, land.view.zoom) })
+		]);
+		land.tapMap(overLand);
+		expect(land.onTap).toHaveBeenLastCalledWith(4, 4);
+
+		const beside = { x: overLand.x + 23 / land.view.zoom, y: overLand.y };
+		const besideTile = mapToTile(beside.x, beside.y);
+		land.tapMap(beside);
+		expect(land.onTap).toHaveBeenLastCalledWith(Math.floor(besideTile.x), Math.floor(besideTile.y));
+		expect(land.onTap).not.toHaveBeenLastCalledWith(4, 4);
+		expect(mock.canvas.dataset.mapBubbleCount).toBe('1');
+	});
+
+	test('the nearer of two overlapping cards wins and covers the other whole', () => {
+		const { mock, view, onTap, tapMap } = setup({
+			width: 1440,
+			height: 600,
+			textures: BUBBLE_TEXTURE
+		});
+		const roofTop = { x: 100, y: 200 };
+		view.setBubbles([
+			needBubble({ id: 'near', footprint: box(4, 6), roofTop }),
+			needBubble({ id: 'far', footprint: box(4, 4), roofTop })
+		]);
+
+		const containers = bubbleContainers(mock);
+		expect(containers).toHaveLength(2);
+		const [far, near] = containers;
+		const farDepth = far!.last('setDepth')![0] as number;
+		const nearDepth = near!.last('setDepth')![0] as number;
+		expect(nearDepth).toBeGreaterThan(farDepth);
+		expect(nearDepth).toBeGreaterThan(MAP_VIEW_DEPTH.outlines + 1);
+		for (const container of [far!, near!]) {
+			expect(container.children.map((child) => child.kind)).toEqual(['graphics', 'image']);
+		}
+
+		tapMap(getBubbleCenter(roofTop, view.zoom));
+		expect(onTap).toHaveBeenLastCalledWith(4, 6);
+	});
+
+	test('a wheel zoom without a new snapshot updates size, published center and click area', () => {
+		const { mock, view, onTap, tapMap } = setup({
+			width: 1440,
+			height: 600,
+			textures: BUBBLE_TEXTURE
+		});
+		const roofTop = tileCenter(10, 10);
+		view.setBubbles([needBubble({ footprint: box(4, 4), roofTop, borderColor: 0xcf4a37 })]);
+
+		const check = (zoom: number) => {
+			expect(view.zoom).toBeCloseTo(zoom, 3);
+			const list = JSON.parse(mock.canvas.dataset.mapBubbles!) as {
+				id: string;
+				picture: string;
+				x: number;
+				y: number;
+			}[];
+			expect(list).toEqual([
+				{
+					id: 's1',
+					picture: BUBBLE_PICTURE,
+					x: Math.round(roofTop.x),
+					y: Math.round(roofTop.y - MAP_BUBBLE_RISE / zoom)
+				}
+			]);
+			expect(mock.canvas.dataset.mapBubbleCount).toBe('1');
+
+			const center = getBubbleCenter(roofTop, zoom);
+			tapMap({ x: center.x + 20 / zoom, y: center.y });
+			expect(onTap).toHaveBeenLastCalledWith(4, 4);
+			tapMap({ x: center.x + 23 / zoom, y: center.y });
+			expect(onTap).not.toHaveBeenLastCalledWith(4, 4);
+		};
+
+		check(1.2);
+		mock.input.emit('wheel', null, [], 0, 5000);
+		check(0.6);
+		mock.input.emit('wheel', null, [], 0, -5000);
+		check(2.2);
+	});
+
+	test('rebuilds with the snapshot, clears on hiding, and leaves no bubble on destroy', () => {
+		const { mock, view } = setup({ width: 1440, height: 600, textures: BUBBLE_TEXTURE });
+		view.setBubbles([needBubble({ id: 'a', roofTop: { x: 0, y: 100 } })]);
+		const first = bubbleContainers(mock)[0]!;
+		const firstImage = first.children.find((child) => child.kind === 'image')!;
+
+		view.setBubbles([needBubble({ id: 'b', roofTop: { x: 0, y: 120 } })]);
+		expect(first.destroyed).toBe(true);
+		expect(firstImage.destroyed).toBe(true);
+		const second = bubbleContainers(mock)[0]!;
+		expect(second).not.toBe(first);
+		expect(JSON.parse(mock.canvas.dataset.mapBubbles!)).toEqual([
+			{
+				id: 'b',
+				picture: BUBBLE_PICTURE,
+				x: 0,
+				y: Math.round(120 - MAP_BUBBLE_RISE / view.zoom)
+			}
+		]);
+
+		view.setBubbles([]);
+		expect(bubbleContainers(mock)).toEqual([]);
+		expect(mock.canvas.dataset.mapBubbleCount).toBe('0');
+		expect(mock.canvas.dataset.mapBubbles).toBe('[]');
+
+		view.setBubbles([needBubble({ id: 'c', roofTop: { x: 0, y: 140 } })]);
+		const last = bubbleContainers(mock)[0]!;
+		const lastImage = last.children.find((child) => child.kind === 'image')!;
+		view.destroy();
+		expect(last.destroyed).toBe(true);
+		expect(lastImage.destroyed).toBe(true);
+		expect(bubbleContainers(mock)).toEqual([]);
+		expect(mock.canvas.dataset.mapBubbleCount).toBeUndefined();
+		expect(mock.canvas.dataset.mapBubbles).toBeUndefined();
 	});
 });
