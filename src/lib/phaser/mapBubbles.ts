@@ -121,7 +121,9 @@ export class MapBubbles {
 		container.add(graphics);
 
 		if (this.scene.textures.exists(spec.textureKey)) {
-			const image = this.scene.add.image(0, -MAP_BUBBLE_RISE, spec.textureKey);
+			// Standing pictures add a cropped 'visible' frame, which becomes the default frame.
+			// The bubble picture must use the whole texture, not the roof crop.
+			const image = this.scene.add.image(0, -MAP_BUBBLE_RISE, spec.textureKey, '__BASE');
 			image.setDisplaySize(MAP_BUBBLE_PICTURE_SIZE, MAP_BUBBLE_PICTURE_SIZE);
 			container.add(image);
 		}

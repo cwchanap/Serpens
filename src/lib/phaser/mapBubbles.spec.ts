@@ -1,12 +1,16 @@
+import type Phaser from 'phaser';
 import { describe, expect, test } from 'vitest';
 import {
 	MAP_BUBBLE_BORDER_COLORS,
+	MAP_BUBBLE_PICTURE_SIZE,
 	MAP_BUBBLE_RISE,
 	MAP_BUBBLE_SIZE,
+	MapBubbles,
 	getBubbleCenter,
 	isPointOnBubble
 } from './mapBubbles';
 import type { MapPoint } from './mapProjection';
+import { createMapSceneMock } from './mapSceneMock';
 
 const ROOF: MapPoint = { x: 120, y: 64 };
 
@@ -19,6 +23,28 @@ describe('map bubble geometry', () => {
 			expect((ROOF.y - center.y) * zoom).toBeCloseTo(MAP_BUBBLE_RISE);
 			expect(MAP_BUBBLE_RISE * zoom).not.toBe(0);
 		}
+	});
+
+	test('draws the bubble picture from the full __BASE frame at 32 by 32', () => {
+		const mock = createMapSceneMock();
+		const bubbles = new MapBubbles(mock.services as unknown as Phaser.Scene, 30);
+		bubbles.set([
+			{
+				footprint: { x: 4, y: 4, width: 2, height: 2 },
+				roofTop: ROOF,
+				textureKey: 'warehouse',
+				borderColor: 0xcf4a37
+			}
+		]);
+
+		const image = mock.live('container')[0]!.children.find((child) => child.kind === 'image')!;
+		expect(image).toMatchObject({
+			textureKey: 'warehouse',
+			frame: '__BASE',
+			displayWidth: MAP_BUBBLE_PICTURE_SIZE,
+			displayHeight: MAP_BUBBLE_PICTURE_SIZE
+		});
+		expect(MAP_BUBBLE_PICTURE_SIZE).toBe(32);
 	});
 
 	test.each([0.6, 1.2, 2.2])('hit area follows the card and tail at zoom %f', (zoom) => {
