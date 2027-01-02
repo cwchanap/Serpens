@@ -374,14 +374,12 @@
 	const guidanceStripGap = $derived(
 		(innerHeight.current ?? 0) -
 			SHORT_LANDSCAPE_FRAME_VERTICAL_PX -
-			scenarioStripHeight -
+			(scenarios.showProgress ? scenarioStripHeight : 0) -
 			openingGuidanceCardHeight
 	);
 	const mapToggleBelowGuidance = $derived(
 		shortLandscapeMapControls &&
-			scenarios.showProgress &&
 			(showOpeningGuidance || showCashRecovery) &&
-			scenarioStripHeight > 0 &&
 			openingGuidanceCardHeight > 0 &&
 			guidanceStripGap < MAP_TOGGLE_UPPER_SLOT_SPACE_PX
 	);
