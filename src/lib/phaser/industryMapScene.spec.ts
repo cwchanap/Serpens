@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { getIndustryMaterialArt, INDUSTRY_MATERIAL_ART_LIST } from '../assets/gameArt';
+import {
+	getIndustryMaterialArt,
+	INDUSTRIAL_BUILDING_ART,
+	INDUSTRY_MATERIAL_ART_LIST,
+	MAP_BUBBLE_ART_LIST,
+	UI_ICON_ART
+} from '../assets/gameArt';
 import type { IndustryMapBuildingRender, IndustryMapSnapshot } from '../game/industryMapRender';
 import { createIndustryMapSnapshot } from '../game/industryMapRender';
 import type { MapActivityBatch } from '../game/mapActivityFeedback';
@@ -9,6 +15,7 @@ import {
 } from '../game/placementPreview';
 import { createNewGame } from '../game/state';
 import type { IndustrialBuildingTypeId } from '../game/types';
+import { MAP_BUBBLE_RISE } from './mapBubbles';
 import { footprintOutline, tileCenter, tileToMap } from './mapProjection';
 import type { MapFootprint } from './mapProjection';
 import { createMapSceneMock, createMeasuredPicture } from './mapSceneMock';
@@ -34,7 +41,8 @@ function makeBuilding(
 	id: string,
 	x: number,
 	y: number,
-	status: IndustryMapBuildingRender['status'] = 'produced'
+	status: IndustryMapBuildingRender['status'] = 'produced',
+	need: IndustryMapBuildingRender['need'] = null
 ): IndustryMapBuildingRender {
 	return {
 		id,
@@ -45,10 +53,22 @@ function makeBuilding(
 		y,
 		...size2,
 		status,
-		need: null
+		need
 	};
 }
 const size2 = { width: 2, height: 2 };
+
+const RAIL_NEED: NonNullable<IndustryMapBuildingRender['need']> = {
+	kind: 'industry-rail-disconnected',
+	picture: UI_ICON_ART.rail,
+	tone: 'danger'
+};
+
+function bubbleContainers(mock: ReturnType<typeof createMapSceneMock>): MockObject[] {
+	return mock
+		.live('container')
+		.filter((object) => (object.last('setDepth')?.[0] as number) >= MAP_VIEW_DEPTH.bubbles);
+}
 
 function makeSnapshot(overrides: Partial<IndustryMapSnapshot> = {}): IndustryMapSnapshot {
 	const width = 12;
@@ -173,6 +193,22 @@ describe('scene life', () => {
 		expect(mock.loaded).toEqual(
 			expect.arrayContaining(INDUSTRY_MATERIAL_ART_LIST.slice(1).map((path) => `industry:${path}`))
 		);
+	});
+
+	test('preloads bubble art once, without repeating the warehouse or electronic accessories', () => {
+		const { mock, scene } = setup(null, { hasTexture: () => false });
+		scene.preload();
+
+		expect(new Set(mock.loaded).size).toBe(mock.loaded.length);
+		for (const path of MAP_BUBBLE_ART_LIST) {
+			expect(mock.loaded).toContain(`industry:${path}`);
+		}
+		const warehouse = `industry:${INDUSTRIAL_BUILDING_ART.warehouse}`;
+		const accessories = `industry:${MAP_BUBBLE_ART_LIST.find((path) =>
+			path.endsWith('electronic-accessories.png')
+		)}`;
+		expect(mock.loaded.filter((key) => key === warehouse)).toHaveLength(1);
+		expect(mock.loaded.filter((key) => key === accessories)).toHaveLength(1);
 	});
 
 	test('takes a snapshot before create() and reports sceneReady once, at the end', () => {
@@ -868,6 +904,136 @@ describe('status markers', () => {
 		mock.tap(mock.toScreen({ x, y: y - 8 }));
 		expect(events).toHaveLength(1);
 		expect(events).not.toContainEqual({ type: 'tileSelected', tileId: 't-4-4' });
+	});
+});
+
+describe('need bubbles and status dots', () => {
+	const statusIds = (canvas: Record<string, string>) =>
+		(JSON.parse(canvas.industryStatusMarkers!) as { id: string }[]).map(({ id }) => id);
+
+	test('shows a bubble for a need, publishes its center, replaces only that dot and opens its building', () => {
+		const keep = makeBuilding('b-keep', 1, 1, 'stalled');
+		const needed = makeBuilding('b-need', 4, 4, 'blocked', RAIL_NEED);
+		const { mock, canvas, events, markers, outlines } = setup(
+			makeSnapshot({ buildings: [keep, needed] })
+		);
+
+		expect(canvas.mapBubbleCount).toBe('1');
+		const containers = bubbleContainers(mock);
+		expect(containers).toHaveLength(1);
+		const container = containers[0]!;
+		expect(container.last('setDepth')![0]).toBeGreaterThan(MAP_VIEW_DEPTH.outlines + 1);
+		const list = JSON.parse(canvas.mapBubbles!) as {
+			id: string;
+			picture: string;
+			x: number;
+			y: number;
+		}[];
+		expect(list).toEqual([
+			{
+				id: 'b-need',
+				picture: RAIL_NEED.picture,
+				x: Math.round(container.x),
+				y: Math.round(container.y - MAP_BUBBLE_RISE / mock.camera.zoom)
+			}
+		]);
+
+		const image = container.children.find((child) => child.kind === 'image')!;
+		expect(image.textureKey).toBe(`industry:${RAIL_NEED.picture}`);
+		expect(statusIds(canvas)).toEqual(['b-keep']);
+		expect(markers.drawn('fillCircle')).toHaveLength(1);
+
+		mock.move(mock.toScreen({ x: list[0]!.x, y: list[0]!.y }));
+		expect(outlinedCenters(outlines)).toEqual([expect.objectContaining(middleOf(box(4, 4)))]);
+		mock.tap(mock.toScreen({ x: list[0]!.x, y: list[0]!.y }));
+		expect(events.at(-1)).toEqual({ type: 'tileSelected', tileId: 't-4-4' });
+	});
+
+	test('hides bubbles while placing, Show tracks or rail mode is on, and restores the dot', () => {
+		const building = makeBuilding('b-1', 4, 4, 'stalled', RAIL_NEED);
+		const base = makeSnapshot({ buildings: [building] });
+		const { mock, scene, canvas, markers } = setup(base);
+
+		expect(canvas.mapBubbleCount).toBe('1');
+		expect(statusIds(canvas)).toEqual([]);
+		expect(markers.drawn('fillCircle')).toEqual([]);
+
+		scene.update(1000);
+		expect(canvas.mapBubbleCount).toBe('1');
+
+		scene.updateSnapshot({
+			...base,
+			placementPreview: { validTileIds: ['t-1-1'], invalidTileIds: [] }
+		});
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(canvas)).toEqual(['b-1']);
+		expect(markers.drawn('fillCircle')).toHaveLength(1);
+		expect(bubbleContainers(mock)).toEqual([]);
+
+		scene.updateSnapshot(base);
+		expect(canvas.mapBubbleCount).toBe('1');
+		expect(statusIds(canvas)).toEqual([]);
+
+		scene.setShowTracks(true);
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(canvas)).toEqual(['b-1']);
+		expect(markers.drawn('fillCircle')).toHaveLength(1);
+		expect(bubbleContainers(mock)).toEqual([]);
+		scene.setShowTracks(false);
+		expect(canvas.mapBubbleCount).toBe('1');
+		expect(statusIds(canvas)).toEqual([]);
+		expect(markers.drawn('fillCircle')).toEqual([]);
+
+		// Build rail pressed, before a start is picked: railPreview is still null.
+		scene.setRailActive(true);
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(canvas)).toEqual(['b-1']);
+		expect(markers.drawn('fillCircle')).toHaveLength(1);
+		expect(bubbleContainers(mock)).toEqual([]);
+
+		// No path exists: railPreview stays null or empty while rail mode is still on.
+		scene.updateSnapshot(base);
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(canvas)).toEqual(['b-1']);
+		scene.updateSnapshot({ ...base, railPreview: { cells: [] } });
+		expect(canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(canvas)).toEqual(['b-1']);
+
+		scene.setRailActive(false);
+		expect(canvas.mapBubbleCount).toBe('1');
+		expect(statusIds(canvas)).toEqual([]);
+		expect(markers.drawn('fillCircle')).toEqual([]);
+		expect(bubbleContainers(mock)).toHaveLength(1);
+	});
+
+	test('a stalled building has a dot without a need and a bubble with one', () => {
+		const noNeed = setup(makeSnapshot({ buildings: [makeBuilding('b-1', 4, 4, 'stalled')] }));
+		expect(noNeed.canvas.mapBubbleCount).toBe('0');
+		expect(statusIds(noNeed.canvas)).toEqual(['b-1']);
+		expect(noNeed.markers.drawn('fillCircle')).toHaveLength(1);
+		expect(bubbleContainers(noNeed.mock)).toEqual([]);
+
+		const withNeed = setup(
+			makeSnapshot({ buildings: [makeBuilding('b-1', 4, 4, 'stalled', RAIL_NEED)] })
+		);
+		expect(withNeed.canvas.mapBubbleCount).toBe('1');
+		expect(statusIds(withNeed.canvas)).toEqual([]);
+		expect(withNeed.markers.drawn('fillCircle')).toEqual([]);
+		expect(bubbleContainers(withNeed.mock)).toHaveLength(1);
+	});
+
+	test('shutdown leaves no bubble or bubble attribute behind', () => {
+		const { mock, canvas } = setup(
+			makeSnapshot({ buildings: [makeBuilding('b-1', 4, 4, 'blocked', RAIL_NEED)] })
+		);
+		const container = bubbleContainers(mock)[0]!;
+		const image = container.children.find((child) => child.kind === 'image')!;
+
+		mock.sceneEvents.emit('shutdown');
+		expect(container.destroyed).toBe(true);
+		expect(image.destroyed).toBe(true);
+		expect(canvas.mapBubbleCount).toBeUndefined();
+		expect(canvas.mapBubbles).toBeUndefined();
 	});
 });
 

@@ -4,6 +4,8 @@
  */
 import type Phaser from 'phaser';
 import type { FrameMargin } from './mapCameraFrame';
+import { MapBubbles, getBubbleCenter } from './mapBubbles';
+import type { MapBubbleSpec } from './mapBubbles';
 import {
 	clampToMap,
 	footprintCenter,
@@ -25,7 +27,8 @@ export const MAP_VIEW_DEPTH = {
 	ground: 1,
 	shadows: 9,
 	pictures: 10,
-	outlines: 20
+	outlines: 20,
+	bubbles: 30
 } as const;
 
 export const SEE_THROUGH_ALPHA = 0.5;
@@ -90,6 +93,13 @@ export interface MapSceneryPicture {
 	textureKey: string;
 	footprint: MapFootprint;
 	castsShadow: boolean;
+}
+
+/** A need bubble over a store or building, plus the values tests read from the canvas. */
+export interface MapBubble extends MapBubbleSpec {
+	id: string;
+	/** Snapshot picture path, published for tests. */
+	picture: string;
 }
 
 export interface MapViewOptions {
@@ -167,10 +177,12 @@ export class MapView {
 	private readonly shadows: Phaser.GameObjects.Graphics;
 	private readonly sceneryShadows: Phaser.GameObjects.Graphics;
 	private readonly outlines: Phaser.GameObjects.Graphics;
+	private readonly bubbles: MapBubbles;
 	private readonly panKeys: PanKeys | null;
 	private readonly isCanvasExposed: NonNullable<MapViewOptions['isCanvasExposed']>;
 
 	private mapSize = { width: 0, height: 0 };
+	private bubbleRecords: readonly MapBubble[] = [];
 	private standing: { picture: MapPicture; image: Phaser.GameObjects.Image | null }[] = [];
 	private scenery: Phaser.GameObjects.Image[] = [];
 	private sceneryFaded = false;
@@ -198,6 +210,7 @@ export class MapView {
 		this.shadows = this.addTileGraphics(MAP_VIEW_DEPTH.shadows);
 		this.sceneryShadows = this.addTileGraphics(MAP_VIEW_DEPTH.shadows);
 		this.outlines = scene.add.graphics().setDepth(MAP_VIEW_DEPTH.outlines);
+		this.bubbles = new MapBubbles(scene, MAP_VIEW_DEPTH.bubbles);
 		this.panKeys =
 			(scene.input.keyboard?.addKeys?.('W,A,S,D', false) as PanKeys | undefined) ?? null;
 
@@ -227,9 +240,16 @@ export class MapView {
 		scale.off('resize', this.handleResize, this);
 		this.clearPictures();
 		this.clearScenery();
+		this.bubbles.destroy();
+		this.bubbleRecords = [];
 		for (const layer of this.layers) layer.destroy();
 		this.slab.destroy();
 		this.outlines.destroy();
+		const canvas = this.canvas;
+		if (canvas) {
+			delete canvas.dataset.mapBubbleCount;
+			delete canvas.dataset.mapBubbles;
+		}
 	}
 
 	/** Called on every frame, before it is drawn. */
@@ -477,10 +497,37 @@ export class MapView {
 		}
 	}
 
+	// ---- Need bubbles ---------------------------------------------------------
+
+	/** Replaces every bubble drawn over the map. An empty list hides them. */
+	setBubbles(bubbles: readonly MapBubble[]): void {
+		this.bubbleRecords = bubbles;
+		this.bubbles.setZoom(this.zoom);
+		this.bubbles.set(bubbles);
+		this.publishBubbles();
+	}
+
+	private publishBubbles(): void {
+		const canvas = this.canvas;
+		if (!canvas) return;
+		const zoom = this.zoom;
+		const list = this.bubbleRecords.map(({ id, picture, roofTop }) => {
+			const { x, y } = getBubbleCenter(roofTop, zoom);
+			return { id, picture, x: Math.round(x), y: Math.round(y) };
+		});
+		const count = String(list.length);
+		if (canvas.dataset.mapBubbleCount !== count) canvas.dataset.mapBubbleCount = count;
+		const json = JSON.stringify(list);
+		if (canvas.dataset.mapBubbles !== json) canvas.dataset.mapBubbles = json;
+	}
+
 	// ---- Picking and hover ----------------------------------------------------
 
 	/** The tile under a map point: the first tile of the front-most solid picture, or the ground. */
 	pick(point: MapPoint): MapPoint | null {
+		const bubble = this.bubbles.pick(point, this.zoom);
+		if (bubble) return { x: bubble.x, y: bubble.y };
+
 		const hit = this.standing.find(
 			({ picture }) => !picture.seeThrough && this.isPictureAt(picture, point)
 		);
@@ -758,6 +805,9 @@ export class MapView {
 		const cameraKey = [zoom, scrollX, scrollY, width, height, bounds.width, bounds.height].join();
 		if (cameraKey === this.lastCameraKey) return;
 		this.lastCameraKey = cameraKey;
+
+		this.bubbles.setZoom(zoom);
+		this.publishBubbles();
 
 		const { center, middle } = this;
 		const viewWidth = width / zoom;
