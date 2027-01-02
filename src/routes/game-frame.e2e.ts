@@ -1599,7 +1599,6 @@ for (const scenario of [
 		try {
 			await startChallenge(page, scenario.name);
 			await pauseActiveSimulation(page);
-			await switchMap(page, 'world');
 
 			const strip = page.locator('.scenario-progress');
 			const worldList = page.locator('.world-node-list');
@@ -1607,6 +1606,18 @@ for (const scenario of [
 			const harborCity = page.getByRole('button', { name: 'Harbor City', exact: true });
 			const quarryWorks = page.getByRole('button', { name: 'Quarry Works', exact: true });
 			const guidance = page.getByTestId('opening-guidance');
+			if (scenario.guidance) {
+				await page.setViewportSize({ width: 844, height: 390 });
+				const inspectLand = page.getByRole('button', { name: 'Inspect land', exact: true });
+				await expect(inspectLand).toHaveAttribute('aria-pressed', 'false');
+				expect(await ownsHitPoint(inspectLand), 'retail Inspect land hit point').toBe(true);
+				await toggle.click();
+				await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+				await toggle.click();
+				await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+				await expect(inspectLand).toHaveAttribute('aria-pressed', 'false');
+			}
+			await switchMap(page, 'world');
 			for (const viewport of [
 				{ width: 844, height: 390 },
 				{ width: 812, height: 375 }

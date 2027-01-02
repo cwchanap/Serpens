@@ -119,6 +119,7 @@ function mountedConstruction(fixture: RailFixture, commands: ConstructionUiComma
 		i18n: createI18n('en'),
 		view: 'industry',
 		guidanceVisible: false,
+		mapToggleBelowGuidance: false,
 		drawerOpen: false,
 		objectivesExpanded: false,
 		goalsOpen: false,
