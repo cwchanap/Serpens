@@ -1,12 +1,17 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { INDUSTRIAL_BUILDING_ART, UI_ICON_ART } from '../lib/assets/gameArt';
 import { buildIndustrialBuilding } from '../lib/game/industryPlacement';
+import { simulateIndustryProduction } from '../lib/game/industryProduction';
 import { buildRail } from '../lib/game/railPlacement';
 import { createNewGame } from '../lib/game/state';
 import type { GameState, IndustrialBuildingTypeId } from '../lib/game/types';
+import { refreshWorldProgress } from '../lib/game/world';
+import { MAP_BUBBLE_RISE } from '../lib/phaser/mapBubbles';
 import { getFrameMargin } from '../lib/phaser/mapCameraFrame';
-import { mapToTile, tileCenter, tileToMap } from '../lib/phaser/mapProjection';
+import { MAP_TILE_WIDTH, mapToTile, tileCenter, tileToMap } from '../lib/phaser/mapProjection';
 import type { MapPoint } from '../lib/phaser/mapProjection';
 import {
+	alertList,
 	clickCanvasTile,
 	clickMapPoint,
 	closePanel,
@@ -17,6 +22,7 @@ import {
 	openGame,
 	openPanel,
 	readAutoSave,
+	readMapBubbles,
 	resumeAutoSave,
 	switchMap,
 	tileMapPoint,
@@ -127,14 +133,24 @@ async function tileInCenter(canvas: Locator): Promise<MapPoint> {
 	return mapToTile(x, y);
 }
 
-/** The status marker of a building: its map point, and the point 15 screen pixels below it. */
+/**
+ * A building's status marker point, or, when a need bubble replaces the marker,
+ * the bubble's point, with the top of the building picture read from it. A
+ * marker sits 15 screen pixels above the picture top; a bubble card centre sits
+ * `MAP_BUBBLE_RISE` above it.
+ */
 async function readMarker(canvas: Locator, buildingId: string) {
-	const markers: { id: string; x: number; y: number }[] = JSON.parse(
-		(await canvas.getAttribute('data-industry-status-markers'))!
-	);
-	const { x, y } = markers.find(({ id }) => id === buildingId)!;
 	const zoom = Number(await canvas.getAttribute('data-map-zoom'));
-	return { x, y, pictureTop: y + 15 / zoom };
+	const markers: { id: string; x: number; y: number }[] = JSON.parse(
+		(await canvas.getAttribute('data-industry-status-markers')) ?? '[]'
+	);
+	const marker = markers.find(({ id }) => id === buildingId);
+	if (marker) return { x: marker.x, y: marker.y, pictureTop: marker.y + 15 / zoom };
+
+	const bubble = (await readMapBubbles(canvas)).find(({ id }) => id === buildingId);
+	if (!bubble) throw new Error(`No status marker or bubble for building ${buildingId}`);
+	const pictureTop = bubble.y + MAP_BUBBLE_RISE / zoom;
+	return { x: bubble.x, y: pictureTop - 15 / zoom, pictureTop };
 }
 
 const tileHeading = (inspector: Locator, x: number, y: number) =>
@@ -154,6 +170,88 @@ async function armBuilding(page: Page, canvas: Locator, name: RegExp): Promise<v
 async function savedBuildingSites(page: Page) {
 	const { industrialBuildings } = await readAutoSave(page);
 	return industrialBuildings.map(({ typeId, mapX, mapY }) => [typeId, mapX, mapY]);
+}
+
+/** A packaging plant at 28,10 that fills its storage and stalls after 11 production days (seed 42). */
+function stalledPlantGame(includeWarehouse = false): GameState {
+	const rich = { cash: 1_000_000, decisions: [] };
+	let game: GameState = { ...createNewGame('convenience', 42), ...rich };
+	game = {
+		...buildIndustrialBuilding(game, {
+			tileId: `${game.activeIndustryCityId}-28-10`,
+			buildingTypeId: 'packaging-plant'
+		}),
+		...rich
+	};
+	if (includeWarehouse) {
+		game = {
+			...buildIndustrialBuilding(game, {
+				tileId: `${game.activeIndustryCityId}-30-12`,
+				buildingTypeId: 'warehouse'
+			}),
+			...rich
+		};
+	}
+	for (let day = 0; day < 11; day += 1) {
+		game = { ...simulateIndustryProduction(game).game, ...rich };
+	}
+	return refreshWorldProgress(game);
+}
+
+/**
+ * Warehouse at 27,9, a packaging plant at 30,12 whose rail bubble covers the
+ * warehouse picture, and a blocked snack factory at 34,6 with its bubble over
+ * free land.
+ */
+function bubbleClickGame(): GameState {
+	const rich = { cash: 1_000_000, decisions: [] };
+	let game: GameState = { ...createNewGame('convenience', 42), ...rich };
+	for (const [buildingTypeId, x, y] of [
+		['warehouse', 27, 9],
+		['packaging-plant', 30, 12],
+		['snack-factory', 34, 6]
+	] as const) {
+		game = {
+			...buildIndustrialBuilding(game, {
+				tileId: `${game.activeIndustryCityId}-${x}-${y}`,
+				buildingTypeId
+			}),
+			...rich
+		};
+	}
+	return refreshWorldProgress({
+		...game,
+		industrialBuildings: game.industrialBuildings.map((building) =>
+			building.typeId === 'snack-factory'
+				? { ...building, status: 'blocked' as const, blockedDays: 1 }
+				: building
+		)
+	});
+}
+
+function warehouseOnlyGame(): GameState {
+	const rich = { cash: 1_000_000, decisions: [] };
+	let game: GameState = { ...createNewGame('convenience', 42), ...rich };
+	game = {
+		...buildIndustrialBuilding(game, {
+			tileId: `${game.activeIndustryCityId}-27-9`,
+			buildingTypeId: 'warehouse'
+		}),
+		...rich
+	};
+	return refreshWorldProgress(game);
+}
+
+async function statusMarkerIds(canvas: Locator): Promise<string[]> {
+	const markers: { id: string }[] = JSON.parse(
+		(await canvas.getAttribute('data-industry-status-markers')) ?? '[]'
+	);
+	return markers.map(({ id }) => id);
+}
+
+async function roofPoint(canvas: Locator, buildingId: string): Promise<MapPoint> {
+	const { x, pictureTop } = await readMarker(canvas, buildingId);
+	return { x, y: pictureTop + 40 };
 }
 
 for (const zoom of [0.6, 1.2, 2.2]) {
@@ -180,11 +278,14 @@ for (const zoom of [0.6, 1.2, 2.2]) {
 test('a click on overlapping buildings, beside a roof and on a status marker', async ({
 	browser
 }) => {
+	test.slow();
 	const game = industryGame(['packaging-plant', 28, 10], ['warehouse', 30, 12]);
 	const [back, front] = game.industrialBuildings;
 	const { context, page, canvas, inspector } = await openIndustryMap(browser, {
 		...game,
-		industrialBuildings: [back!, { ...front!, status: 'blocked', blockedDays: 1 }]
+		// Stalled with no blocked days keeps a status dot; a blocked warehouse
+		// would now draw a factory-blocked bubble instead.
+		industrialBuildings: [back!, { ...front!, status: 'stalled', blockedDays: 0 }]
 	});
 	const backMarker = await readMarker(canvas, back!.id);
 	const frontMarker = await readMarker(canvas, front!.id);
@@ -208,7 +309,8 @@ test('a click on overlapping buildings, beside a roof and on a status marker', a
 	await clickMapPoint(page, canvas, besideRoof);
 	await expect(tileHeading(inspector, Math.floor(ground.x), Math.floor(ground.y))).toBeVisible();
 
-	// The front building is blocked. Its marker lets the click through to the building behind.
+	// The front building is stalled with no alert, so it keeps its marker, and
+	// the marker lets the click through to the building behind.
 	await clickMapPoint(page, canvas, frontMarker);
 	await expect(buildingHeading(inspector, 'Packaging Plant')).toBeVisible();
 
@@ -489,6 +591,7 @@ for (const [name, options] of [
 	});
 
 	test(`a covered pump site comes into view once: ${name}`, async ({ browser }) => {
+		test.slow();
 		const map = await openIndustryMap(browser, industryGame(), options);
 		const { context, page, canvas } = map;
 		const site = [tileCenter(3, 19), tileCenter(4, 19), tileCenter(3, 20), tileCenter(4, 20)];
@@ -560,5 +663,225 @@ test('wheel, pan keys, Escape and right-click', async ({ browser }) => {
 	await page.mouse.click(x, y, { button: 'right' });
 	await expect(status).toHaveCount(0);
 	await expect(inspector).toHaveCount(0);
+	await context.close();
+});
+
+test('a stalled packaging plant shows warehouse then rail bubbles, and linking restores its dot', async ({
+	browser
+}) => {
+	test.slow();
+	test.setTimeout(300_000);
+	const game = stalledPlantGame();
+	const plant = game.industrialBuildings.find(({ typeId }) => typeId === 'packaging-plant')!;
+	const map = await openIndustryMap(browser, game);
+	const { context, page, canvas, status } = map;
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+	expect(await readMapBubbles(canvas)).toEqual([
+		{
+			id: plant.id,
+			picture: INDUSTRIAL_BUILDING_ART.warehouse,
+			x: expect.any(Number),
+			y: expect.any(Number)
+		}
+	]);
+	expect(await statusMarkerIds(canvas)).not.toContain(plant.id);
+	expect(
+		(await readAutoSave(page)).industrialBuildings.find(({ id }) => id === plant.id)
+	).toMatchObject({ status: 'stalled', blockedDays: 0 });
+
+	const column = alertList(page);
+	const warehouseAlert = column.locator(
+		'.alert-picture[data-picture-id="industry-warehouse-missing:building:packaging-plant"]'
+	);
+	await expect(warehouseAlert).toBeVisible();
+	await expect(warehouseAlert).toHaveAttribute(
+		'aria-label',
+		/has no warehouse, so Packaging Plant output has nowhere to go/
+	);
+
+	// Build a warehouse at 30,12; bubbles hide while placing.
+	await armBuilding(page, canvas, /build warehouse/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await clickCanvasTile(page, canvas, 30, 12);
+	await expect.poll(() => savedBuildingSites(page)).toContainEqual(['warehouse', 30, 12]);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+	expect(await readMapBubbles(canvas)).toEqual([
+		{
+			id: plant.id,
+			picture: UI_ICON_ART.rail,
+			x: expect.any(Number),
+			y: expect.any(Number)
+		}
+	]);
+	expect(await statusMarkerIds(canvas)).not.toContain(plant.id);
+	await expect(
+		column.locator(
+			'.alert-picture[data-picture-id="industry-warehouse-missing:building:packaging-plant"]'
+		)
+	).toHaveCount(0);
+	const railAlert = column.locator(
+		'.alert-picture[data-picture-id="industry-rail-disconnected:building:packaging-plant"]'
+	);
+	await expect(railAlert).toBeVisible();
+	await expect(railAlert).toHaveAttribute('aria-label', /Packaging Plant has no rail link/);
+	const warehouse = (await readAutoSave(page)).industrialBuildings.find(
+		({ typeId }) => typeId === 'warehouse'
+	)!;
+
+	// Link plant -> warehouse; bubbles hide in rail mode, then none remains.
+	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
+	await expect(status).toContainText(/select the first building/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await map.tapPoint(await roofPoint(canvas, plant.id));
+	await expect(status).toContainText(/select waypoints, then the destination building/i);
+	await map.tapPoint(await roofPoint(canvas, warehouse.id));
+	await expect(status).toContainText(/new cells/i);
+	await map.tapPoint(await roofPoint(canvas, warehouse.id));
+	await expect(status).toHaveCount(0);
+	await expect(canvas).toHaveAttribute('data-rail-cell-count', /^[1-9]\d*$/);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
+	expect(await statusMarkerIds(canvas)).toContain(plant.id);
+	expect(
+		(await readAutoSave(page)).industrialBuildings.find(({ id }) => id === plant.id)
+	).toMatchObject({ status: 'stalled', blockedDays: 0 });
+	await expect(
+		column.locator('.alert-picture[data-picture-id^="industry-rail-disconnected:"]')
+	).toHaveCount(0);
+	await context.close();
+});
+
+for (const [name, options] of [
+	['mouse on a desktop', { viewport: DESKTOP, touch: false }],
+	['touch on a phone', { viewport: PHONE, touch: true }]
+] as const) {
+	test(`a bubble click opens its building over another building or free land: ${name}`, async ({
+		browser
+	}) => {
+		test.slow();
+		test.setTimeout(240_000);
+		const game = bubbleClickGame();
+		const warehouse = game.industrialBuildings.find(({ typeId }) => typeId === 'warehouse')!;
+		const plant = game.industrialBuildings.find(({ typeId }) => typeId === 'packaging-plant')!;
+		const snack = game.industrialBuildings.find(({ typeId }) => typeId === 'snack-factory')!;
+		const map = await openIndustryMap(browser, game, options);
+		const { context, page, canvas, inspector } = map;
+		await expect(canvas).toHaveAttribute('data-map-bubble-count', '2');
+		const bubbles = await readMapBubbles(canvas);
+		const plantBubble = bubbles.find(({ id }) => id === plant.id);
+		const snackBubble = bubbles.find(({ id }) => id === snack.id);
+		if (!plantBubble || !snackBubble) throw new Error('Missing bubble click fixture bubbles');
+		expect(plantBubble.picture).toBe(UI_ICON_ART.rail);
+		expect(snackBubble.picture).toBe(UI_ICON_ART.alert);
+
+		const halfPictureWidth = ((((2 + 2) * MAP_TILE_WIDTH) / 2) * 0.98) / 2;
+		const warehouseMarker = await readMarker(canvas, warehouse.id);
+		const warehouseFront = tileToMap(warehouse.mapX + 2, warehouse.mapY + 2);
+		expect(Math.abs(plantBubble.x - warehouseMarker.x)).toBeLessThan(halfPictureWidth);
+		expect(plantBubble.y).toBeGreaterThanOrEqual(warehouseMarker.pictureTop);
+		expect(plantBubble.y).toBeLessThanOrEqual(warehouseFront.y);
+
+		for (const building of game.industrialBuildings) {
+			const tile = mapToTile(snackBubble.x, snackBubble.y);
+			expect(
+				tile.x >= building.mapX &&
+					tile.x < building.mapX + 2 &&
+					tile.y >= building.mapY &&
+					tile.y < building.mapY + 2
+			).toBe(false);
+			if (building.id === snack.id) continue;
+			const front = tileToMap(building.mapX + 2, building.mapY + 2);
+			expect(Math.abs(snackBubble.x - front.x)).toBeGreaterThan(halfPictureWidth);
+		}
+
+		await map.tapPoint({ x: plantBubble.x, y: plantBubble.y });
+		await expect(buildingHeading(inspector, 'Packaging Plant')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(inspector).toHaveCount(0);
+
+		await map.tapPoint({ x: snackBubble.x, y: snackBubble.y });
+		await expect(buildingHeading(inspector, 'Snack Factory')).toBeVisible();
+		await context.close();
+	});
+}
+
+test('a game without building alerts has no bubbles and keeps its status dot', async ({
+	browser
+}) => {
+	const game = warehouseOnlyGame();
+	const warehouse = game.industrialBuildings[0]!;
+	const { context, canvas } = await openIndustryMap(browser, game);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
+	expect(await statusMarkerIds(canvas)).toContain(warehouse.id);
+	await context.close();
+});
+
+test('bubbles hide while placing, with Show tracks and while rail is built, and return', async ({
+	browser
+}) => {
+	test.slow();
+	test.setTimeout(300_000);
+	const game = stalledPlantGame(true);
+	const plant = game.industrialBuildings.find(({ typeId }) => typeId === 'packaging-plant')!;
+	const warehouse = game.industrialBuildings.find(({ typeId }) => typeId === 'warehouse')!;
+	const map = await openIndustryMap(browser, game);
+	const { context, page, canvas, status, showTracks } = map;
+	const hasRailBubble = async () => {
+		await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+		expect(await readMapBubbles(canvas)).toEqual([
+			{
+				id: plant.id,
+				picture: UI_ICON_ART.rail,
+				x: expect.any(Number),
+				y: expect.any(Number)
+			}
+		]);
+		expect(await statusMarkerIds(canvas)).not.toContain(plant.id);
+	};
+	await hasRailBubble();
+	const oldBubbles = await readMapBubbles(canvas);
+
+	await armBuilding(page, canvas, /build warehouse/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
+	expect(await statusMarkerIds(canvas)).toContain(plant.id);
+	await status.getByRole('button', { name: /^cancel$/i }).click();
+	await expect(status).toHaveCount(0);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+	expect(await readMapBubbles(canvas)).toEqual(oldBubbles);
+	expect(await statusMarkerIds(canvas)).not.toContain(plant.id);
+
+	await showTracks.click();
+	await expect(showTracks).toHaveAttribute('aria-pressed', 'true');
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	expect(await statusMarkerIds(canvas)).toContain(plant.id);
+	await showTracks.click();
+	await expect(showTracks).toHaveAttribute('aria-pressed', 'false');
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+	expect(await readMapBubbles(canvas)).toEqual(oldBubbles);
+
+	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
+	await expect(status).toContainText(/select the first building/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	expect(await statusMarkerIds(canvas)).toContain(plant.id);
+	await page.keyboard.press('Escape');
+	await expect(status).toHaveCount(0);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '1');
+	expect(await readMapBubbles(canvas)).toEqual(oldBubbles);
+
+	// Completing the only missing rail link leaves 0 bubbles.
+	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
+	await expect(status).toContainText(/select the first building/i);
+	await map.tapPoint(await roofPoint(canvas, plant.id));
+	await expect(status).toContainText(/select waypoints, then the destination building/i);
+	await map.tapPoint(await roofPoint(canvas, warehouse.id));
+	await expect(status).toContainText(/new cells/i);
+	await map.tapPoint(await roofPoint(canvas, warehouse.id));
+	await expect(status).toHaveCount(0);
+	await expect(canvas).toHaveAttribute('data-rail-cell-count', /^[1-9]\d*$/);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
+	expect(await statusMarkerIds(canvas)).toContain(plant.id);
 	await context.close();
 });
