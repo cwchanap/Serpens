@@ -624,6 +624,20 @@ export const UI_ICON_ART: Readonly<Record<UiIconArtName, string>> &
 
 export const UI_ICON_ART_LIST: readonly string[] = Object.freeze(Object.values(UI_ICON_ART));
 
+/**
+ * Every picture a map need bubble can show: all product pictures plus the
+ * alert, people, rail and warehouse pictures.
+ */
+export const MAP_BUBBLE_ART_LIST: readonly string[] = Object.freeze([
+	...new Set([
+		...PRODUCT_ART_LIST.map((art) => art.path),
+		UI_ICON_ART.alert,
+		UI_ICON_ART.people,
+		UI_ICON_ART.rail,
+		INDUSTRIAL_BUILDING_ART.warehouse
+	])
+]);
+
 export function getStoreArt(archetypeId: ArchetypeId): StoreArt {
 	return ARCHETYPE_STORE_ART[archetypeId];
 }
