@@ -734,8 +734,12 @@ test('a stalled packaging plant shows warehouse then rail bubbles, and linking r
 	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
 	await map.tapPoint(await roofPoint(canvas, plant.id));
 	await expect(status).toContainText(/select waypoints, then the destination building/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
 	await map.tapPoint(await roofPoint(canvas, warehouse.id));
 	await expect(status).toContainText(/new cells/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
 	await map.tapPoint(await roofPoint(canvas, warehouse.id));
 	await expect(status).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-rail-cell-count', /^[1-9]\d*$/);
@@ -773,6 +777,14 @@ for (const [name, options] of [
 		if (!plantBubble || !snackBubble) throw new Error('Missing bubble click fixture bubbles');
 		expect(plantBubble.picture).toBe(UI_ICON_ART.rail);
 		expect(snackBubble.picture).toBe(UI_ICON_ART.alert);
+		const factoryBlockedAlert = alertList(page).locator(
+			'.alert-picture[data-picture-id="factory-blocked:building:snack-factory"]'
+		);
+		await expect(factoryBlockedAlert).toBeVisible();
+		await expect(factoryBlockedAlert).toHaveAttribute(
+			'aria-label',
+			'Snack Factory starved of inputs'
+		);
 
 		const halfPictureWidth = ((((2 + 2) * MAP_TILE_WIDTH) / 2) * 0.98) / 2;
 		const warehouseMarker = await readMarker(canvas, warehouse.id);
@@ -873,10 +885,15 @@ test('bubbles hide while placing, with Show tracks and while rail is built, and 
 	// Completing the only missing rail link leaves 0 bubbles.
 	await page.getByRole('button', { name: 'Build rail', exact: true }).click();
 	await expect(status).toContainText(/select the first building/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
 	await map.tapPoint(await roofPoint(canvas, plant.id));
 	await expect(status).toContainText(/select waypoints, then the destination building/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
 	await map.tapPoint(await roofPoint(canvas, warehouse.id));
 	await expect(status).toContainText(/new cells/i);
+	await expect(canvas).toHaveAttribute('data-map-bubble-count', '0');
+	await expect(canvas).toHaveAttribute('data-map-bubbles', '[]');
 	await map.tapPoint(await roofPoint(canvas, warehouse.id));
 	await expect(status).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-rail-cell-count', /^[1-9]\d*$/);
