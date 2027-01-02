@@ -13,6 +13,8 @@
 		view: MapViewId;
 		/** True while the guidance card owns the bottom strip: the plaque slots above it. */
 		guidanceVisible: boolean;
+		/** True when the strip-to-guidance gap cannot fit the map toggle. */
+		mapToggleBelowGuidance: boolean;
 		/** True while a side drawer owns the right edge: the plaque stays clear of it. */
 		drawerOpen: boolean;
 		/** True while the challenge objectives are open: they can reach down to the plaque's slot. */
@@ -32,6 +34,7 @@
 		i18n,
 		view,
 		guidanceVisible,
+		mapToggleBelowGuidance,
 		drawerOpen,
 		objectivesExpanded,
 		goalsOpen,
@@ -78,6 +81,7 @@
 		type="button"
 		class="plaque-slot map-toggle z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
+		class:below-guidance={mapToggleBelowGuidance}
 		class:drawer-open={drawerOpen}
 		aria-pressed={showTracks}
 		onclick={onToggleTracks}
@@ -90,6 +94,7 @@
 		type="button"
 		class="plaque-slot map-toggle z-[26]"
 		class:opening-guidance-visible={guidanceVisible}
+		class:below-guidance={mapToggleBelowGuidance}
 		class:drawer-open={drawerOpen}
 		aria-pressed={inspectLand}
 		onclick={onToggleInspectLand}
@@ -152,6 +157,14 @@
 	   the measured card height is inherited through --og-card-h from the root layout. */
 	.plaque-slot.opening-guidance-visible {
 		bottom: calc(var(--frame-float-bottom) + var(--og-card-h, 0px) + 0.5rem);
+	}
+
+	/* The page uses this only for cramped short-landscape layouts, where the
+	   lane below guidance is clear of the right-hand time controls. The card's
+	   bottom edge is frame-float-bottom from the viewport bottom, so subtracting
+	   the toggle height plus 0.5rem puts the toggle directly under it. */
+	.plaque-slot.map-toggle.below-guidance {
+		bottom: calc(var(--frame-float-bottom) - 48px - 0.5rem);
 	}
 
 	/* Above the phone breakpoint a side drawer owns the right edge of the map:

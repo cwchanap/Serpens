@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { innerHeight, innerWidth } from 'svelte/reactivity/window';
 	import AlertColumn from '$lib/components/game/AlertColumn.svelte';
 	import AudioSettings from '$lib/components/game/AudioSettings.svelte';
 	import BottomBar from '$lib/components/game/BottomBar.svelte';
@@ -91,6 +92,11 @@
 	let openingGuidanceCardHeight = $state(0);
 	// Measured height of the challenge strip, so the world city list starts below it.
 	let scenarioStripHeight = $state(0);
+	// shortcut: mirrors compact frame chrome (70px top + 152px bottom);
+	// measure the boxes if those tokens become content-dependent.
+	const SHORT_LANDSCAPE_FRAME_VERTICAL_PX = 222;
+	// 48px toggle plus an 8px gap to both the strip and the guidance card.
+	const MAP_TOGGLE_UPPER_SLOT_SPACE_PX = 64;
 	let scenarioCommandPending = $state(false);
 	let scenariosReady = $state(false);
 	let sandboxSaveRead = $state<'unresolved' | 'resolved' | 'failed'>('unresolved');
@@ -360,6 +366,25 @@
 		return false;
 	});
 	let showCashRecovery = $derived(cashRecoveryPlan !== null && !cashRecoveryDismissed);
+	const shortLandscapeMapControls = $derived(
+		(innerWidth.current ?? 1440) >= 601 &&
+			(innerWidth.current ?? 1440) <= 1140 &&
+			(innerHeight.current ?? 900) <= 480
+	);
+	const guidanceStripGap = $derived(
+		(innerHeight.current ?? 0) -
+			SHORT_LANDSCAPE_FRAME_VERTICAL_PX -
+			scenarioStripHeight -
+			openingGuidanceCardHeight
+	);
+	const mapToggleBelowGuidance = $derived(
+		shortLandscapeMapControls &&
+			scenarios.showProgress &&
+			(showOpeningGuidance || showCashRecovery) &&
+			scenarioStripHeight > 0 &&
+			openingGuidanceCardHeight > 0 &&
+			guidanceStripGap < MAP_TOGGLE_UPPER_SLOT_SPACE_PX
+	);
 	// Read-only projection of existing owners, not a second overlay state authority.
 	let overlaySnapshot = $derived.by<OverlaySnapshot>(() => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Rebuilt from owners, never mutated after publication.
@@ -951,6 +976,7 @@
 			{i18n}
 			view={session.activeMapView}
 			guidanceVisible={showOpeningGuidance || showCashRecovery}
+			{mapToggleBelowGuidance}
 			drawerOpen={sideDrawerOpen}
 			objectivesExpanded={scenarios.showProgress && scenarios.objectivesExpanded}
 			goalsOpen={management.activeDestination === 'goals'}

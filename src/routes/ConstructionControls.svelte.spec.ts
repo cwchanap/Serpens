@@ -61,6 +61,7 @@ function renderControls(
 		i18n,
 		view,
 		guidanceVisible: false,
+		mapToggleBelowGuidance: false,
 		drawerOpen,
 		objectivesExpanded,
 		goalsOpen,

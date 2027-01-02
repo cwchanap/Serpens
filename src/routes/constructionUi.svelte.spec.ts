@@ -164,6 +164,7 @@ function mountConstruction(holder: Holder = baseHolder()): Mounted {
 		i18n: createI18n('en'),
 		view: live.view,
 		guidanceVisible: false,
+		mapToggleBelowGuidance: false,
 		drawerOpen: false,
 		objectivesExpanded: false,
 		goalsOpen: false,
